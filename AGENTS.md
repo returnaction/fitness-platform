@@ -6,33 +6,18 @@ instructions in nested directories supplement the root instructions.
 
 ## SDD Scope and Workflow
 
-No specification is currently active. Completed specifications remain in `specs/`
-as historical requirements and verification records; they do not authorize new work.
-When the user selects the next specification, fill in the scope template below.
-Do not choose a feature or a system-design roadmap item on the user's behalf.
+### Active specification
 
-### Scope template for the next specification
+- **Specification and goal:** [021 — challenge creation and publication](specs/021-challenge-creation/spec.md).
+- **Branch:** `53-challenge-drafts-spec`. **Status:** approved.
+- **Included scope:** backend creation via Gateway, one catalog read and durable exercise snapshots before creator stake reservation, durable publication and creator stake reservation in Coins.
+- **Excluded scope:** server deployment and server database migrations (local verification only), Flutter, device-local forms and cross-device draft sync, discovery, joining by other players, start, video review and payouts.
+- **Plan and tasks:** [plan](specs/021-challenge-creation/plan.md), [tasks](specs/021-challenge-creation/tasks.md).
+- **Verification and decisions:** [verification](specs/021-challenge-creation/verification.md), [questions](specs/021-challenge-creation/questions.md).
+- **Authorized work:** prepare the initial specification only. Implementation requires separate authorization.
+- **Execution mode:** report evidence and stop for review after each authorized task.
 
-- **Specification:** not selected; directory format: `specs/<number>-<name>/`.
-- **Branch:** not selected; follow the Git Branches rules below.
-- **Status:** not started; use the specification's actual status once selected.
-- **Goal and acceptance criteria:** record in `spec.md`.
-- **Included scope:** record the agreed services, APIs, clients and deliverables.
-- **Excluded scope:** record explicit exclusions and agreed limitations.
-- **Plan and tasks:** link to `plan.md` and `tasks.md` in the selected directory.
-- **Verification:** record required checks and evidence in `verification.md`.
-- **Authorized work:** record whether the user authorized preparation, specific
-  tasks or continued implementation. Approval of requirements alone does not
-  authorize implementation.
-- **Execution mode:** after each task, report evidence and stop for review unless
-  the user explicitly authorizes continued work.
-- **Questions and decisions:** record in `questions.md`, with affected tasks,
-  evidence, options, recommendation and any blocked scope.
-
-Replace these placeholders only with information established by the user or
-verified in the repository. Do not create a specification or branch merely to
-fill in the template. Once the selected specification is complete, clear its
-active scope here and keep its history in its own directory.
+Clear the active scope after completion and keep its history in the specification directory.
 
 ### Before each authorized development step
 
