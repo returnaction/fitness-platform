@@ -117,25 +117,11 @@ variant's user-facing text; later catalog edits must not rewrite old challenges.
 
 ## Challenges
 
-Challenges owns `challenges`, `challenge_workout_rules`, `challenge_days`, and
-`challenge_workouts`. In the first narrow slice, a user creates a
-private-to-the-author `DRAFT` and one workout rule.
-`Challenge.creator_id` identifies the author. Publishing a draft creates the
-author's first `ChallengeParticipant` with status `JOINED`. An OPEN challenge
-has one `CoinHold` for that participant: the amount is moved from the wallet's
-available balance to its locked balance and is represented by an immutable
-`CHALLENGE_STAKE_LOCK` ledger entry. Cancelling an unfilled OPEN challenge
-releases that same hold through `CHALLENGE_STAKE_RELEASE`.
+For [specification 021](../../specs/021-challenge-creation/spec.md), the author submits a complete PUBLIC program through the Gateway. Challenge validates all tasks against one Catalog response and persists the creation operation and task snapshots before asking Coins to reserve the stake. A confirmed reservation allows Challenge to commit the OPEN challenge, its days and tasks, the author's JOINED participation and the successful operation together.
 
-Each rule stores external Catalog IDs and a snapshot of the exercise/variation
-codes, names, and primary metric; it does not have a cross-database FK to a
-live Catalog row. This keeps the draft understandable if Catalog text changes
-later. Catalog remains the source of active-state and target-range validation.
+The author occupies the first place. Joining an already published challenge is a separate operation for another player in a future specification. The [Challenge data model](../services/challenge/38-challenge-data-model.md) links to the publication schema and describes the proposed extensions.
 
-Clients explicitly choose `HEAD_TO_HEAD` or `GROUP`. H2H is the specialized
-`WHEN_FULL` case with exactly two players. GROUP accepts 2..20 players and uses
-either `WHEN_FULL` or `FIXED_DATE`; the latter stores min/max and an immutable
-scheduled UTC instant.
+The following modes and lifecycle scenarios include proposals beyond 021. Publication in 021 supports HEAD_TO_HEAD and GROUP with the scheduling rules in the specification.
 
 Challenge modes:
 
@@ -147,7 +133,6 @@ Challenge modes:
 
 Challenge statuses:
 
-- DRAFT
 - OPEN
 - MATCHED
 - ACTIVE
@@ -160,13 +145,10 @@ For `WHEN_FULL`, the last accepted join closes the roster (`MATCHED`) and a
 worker assigns the actual UTC `starts_at`. For `FIXED_DATE`, becoming full only
 closes the roster; activation still waits for `scheduled_starts_at`. At that
 instant an insufficient roster is cancelled and every active hold is returned.
-A background lifecycle worker moves eligible challenges to `ACTIVE`, and their
-participants from `JOINED` to
-`ACTIVE`, inside one PostgreSQL transaction. At that same point it materializes
-one 24-hour `ChallengeDay` per `duration_days` and `workouts_per_day`
-`ChallengeWorkout` rows. Each workout owns a full immutable snapshot of its
-exercise and load rule, so later catalog or draft changes cannot alter an
-active challenge. `Challenge.schedule_timezone` is the author's timezone
+A future lifecycle worker activates the challenge and moves participants from
+`JOINED` to `ACTIVE` inside one PostgreSQL transaction.
+The days, tasks and their immutable snapshots already exist at publication.
+The earlier lifecycle proposal also described an author's timezone
 snapshot from publication; it supports future player-facing timezone rules
 without mutating an existing schedule. No coin balance changes at start: both
 stakes were already locked.
@@ -264,7 +246,7 @@ splits only stakes forfeited earlier. Competition placement is 1,2,2,4.
 The mobile lifecycle projection is derived from the current `Challenge` and
 `ChallengeParticipant`; it is not stored as a second source of truth. It exposes
 server-authoritative `can_leave`/`can_cancel` permissions and maps the current
-state to the appropriate draft, upcoming, active, failed, review-waiting,
+state to the appropriate upcoming, active, failed, review-waiting,
 result, or cancelled presentation.
 
 Settlement reuses active `coin_holds` and immutable ledger entries. Holds end
