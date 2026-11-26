@@ -6,6 +6,14 @@
 
 ## Контракты и локальная подготовка
 
+### T1-01
+
+27 ноября 2026 года сверены [ответ Exercise Catalog](../../contracts/openapi/exercise-catalog-v1.yaml) и [поля снимка](../../system-design/services/exercise-catalog/49-task-metric-contract.md). Одного GET достаточно для всей программы. Упражнение даёт ID, название и метрику, выбранный вариант — ID, название, описание, инструкцию, границы и шаг цели. Значение цели берётся из POST, единица определяется по метрике, версию снимка задаёт Challenge. В локальной БД поле `instructions` заполнено у всех 12 вариантов.
+
+Все бизнес-исходы [проектного контракта Coins](../../system-design/contracts/coins-stake-v1.proto) сопоставлены с [таблицей ответов](spec.md#внутренний-grpc-контракт-резервирования-монет). При `RESERVED` Challenge продолжает финализацию, при `INSUFFICIENT_FUNDS` завершает попытку с отказом, при `ACTIVE_HOLD_EXISTS` передаёт операцию на ручную сверку. Подтверждённый `RELEASED` завершает возврат с сохранением исходной причины отказа публикации.
+
+### План проверки контрактов
+
 - **OpenAPI (T1).** Из корня репозитория выполнить `python -m openapi_spec_validator contracts/openapi/challenge-v1.yaml` и `python -m openapi_spec_validator contracts/openapi/gateway-v1.yaml` по [инструкции проверки контрактов](../../contracts/README.md#проверка-openapi). Сверить оба маршрута, ответы и примеры со spec.md и проверить разрешение ссылок Gateway на контракт Challenge.
 - **Protobuf (T1).** Из корня проекта выполнить `.\mvnw.cmd -pl contracts/grpc-contracts -am verify`. Проверить генерацию ChallengeCoinReservationServiceGrpc и классов сообщений для двух RPC: ReserveCoinsForParticipation и ReleaseReservedCoins.
 
