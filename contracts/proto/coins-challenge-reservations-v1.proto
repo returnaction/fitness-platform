@@ -1,0 +1,79 @@
+syntax = "proto3";
+
+package fitness.coins.challenge.reservations.v1;
+
+option java_multiple_files = true;
+option java_package = "io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1";
+option java_outer_classname = "CoinsChallengeReservationsV1Proto";
+
+// Challenge вызывает этот сервис в Coins для работы со ставкой участника.
+// Все идентификаторы передаются как UUID в строковом виде.
+service ChallengeCoinReservationService {
+  // Переводит сумму ставки из доступного остатка кошелька в резерв.
+  rpc ReserveCoinsForParticipation(ReserveCoinsForParticipationRequest)
+      returns (ReserveCoinsForParticipationResponse);
+
+  // Освобождает указанный резерв. Монеты снова доступны в кошельке участника.
+  rpc ReleaseReservedCoins(ReleaseReservedCoinsRequest)
+      returns (ReleaseReservedCoinsResponse);
+}
+
+message ReserveCoinsForParticipationRequest {
+  // При публикации это ID операции создания челленджа. Если ответ потерян,
+  // Challenge повторяет команду с тем же ID и теми же параметрами.
+  string join_operation_id = 1;
+  // Владелец кошелька. При публикации это автор из проверенного контекста.
+  string user_id = 2;
+  // Challenge выделяет ID будущего челленджа до обращения в Coins.
+  string challenge_id = 3;
+  // Ставка одного участника в монетах. Значение должно быть больше нуля.
+  int64 amount = 4;
+}
+
+message ReserveCoinsForParticipationResponse {
+  // ID исходной команды. По нему Challenge сверяет полученный ответ.
+  string join_operation_id = 1;
+  ReserveOutcome outcome = 2;
+  // Coins выдаёт ID резерва только при RESERVED. Он понадобится для возврата.
+  optional string hold_id = 3;
+}
+
+// При повторе той же команды Coins возвращает сохранённый исход, включая отказ.
+enum ReserveOutcome {
+  RESERVE_OUTCOME_UNSPECIFIED = 0;
+  RESERVED = 1;
+  // На момент проверки доступный остаток был меньше ставки.
+  INSUFFICIENT_FUNDS = 2;
+  // Другая команда уже зарезервировала ставку этого участника для этого челленджа.
+  ACTIVE_HOLD_EXISTS = 3;
+}
+
+message ReleaseReservedCoinsRequest {
+  // Отдельный ID команды возврата. При повторе Challenge сохраняет этот ID.
+  string release_operation_id = 1;
+  // ID, полученный от Coins при успешном резервировании.
+  string hold_id = 2;
+  // Coins проверяет, что резерв принадлежит указанному челленджу.
+  string challenge_id = 3;
+  ReleaseReason reason = 4;
+}
+
+enum ReleaseReason {
+  RELEASE_REASON_UNSPECIFIED = 0;
+  // При публикации ставку зарезервировали, но участие автора подтвердить не удалось.
+  JOIN_NOT_CONFIRMED = 1;
+  // Для будущего сценария отмены опубликованного челленджа.
+  CHALLENGE_CANCELLED = 2;
+}
+
+// Challenge сверяет оба ID с запросом и завершает возврат при исходе RELEASED.
+message ReleaseReservedCoinsResponse {
+  string release_operation_id = 1;
+  string hold_id = 2;
+  ReleaseOutcome outcome = 3;
+}
+
+enum ReleaseOutcome {
+  RELEASE_OUTCOME_UNSPECIFIED = 0;
+  RELEASED = 1;
+}

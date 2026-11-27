@@ -15,7 +15,7 @@
 - [x] T1-03. Описать POST в `contracts/openapi/challenge-v1.yaml`: Bearer, Idempotency-Key, программу, ограничения, ответы 201/202 и ошибки с примерами.
 - [x] T1-04. Описать GET операции в том же файле: UUID в пути, доступ владельца, три состояния операции и 404 для чужого либо неизвестного ID.
 - [x] T1-05. Подключить оба пути через ссылки в `contracts/openapi/gateway-v1.yaml`, обновить `contracts/gateway-v1.md` и `contracts/README.md`. Провалидировать оба OpenAPI и разрешение ссылок.
-- [ ] T1-06. Добавить `contracts/proto/coins-challenge-reservations-v1.proto` и зарегистрировать в индексе контрактов. Проверить Maven Wrapper генерацию Java-сообщений и stub для резерва и возврата.
+- [x] T1-06. Добавить `contracts/proto/coins-challenge-reservations-v1.proto` и зарегистрировать в индексе контрактов. Проверить Maven Wrapper генерацию Java-сообщений и stub для резерва и возврата. [Результат проверки](verification.md#t1-06).
 
 ## T1.1. Руководства локального запуска
 

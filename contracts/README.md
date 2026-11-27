@@ -25,6 +25,7 @@
 - [Identity REST API v1](openapi/identity-auth-v1.yaml) — регистрация, вход и обновление сессии;
 - [Accounts Creation gRPC v1](proto/accounts-profile-creation-v1.proto);
 - [Coins Creation gRPC v1](proto/coins-wallet-creation-v1.proto).
+- [Coins Challenge Reservations gRPC v1](proto/coins-challenge-reservations-v1.proto) — Challenge вызывает Coins для резервирования и возврата ставки автора при публикации челленджа (спецификация 021).
 
 Для `CreateProfileIfAbsent` и `CreateWalletIfAbsent` поля запроса одинаковые. Пример значений
 полей protobuf (JSON показан только для наглядности; вызов выполняется по gRPC):

@@ -18,6 +18,10 @@
 
 Сверена граница будущего `/joins`: другой игрок отправляет пустой объект для PUBLIC, а место получает при фиксации участия после резерва. Если последнее место уже занято, отказ окончателен после возврата. В [диаграмме состояний](../../system-design/services/challenge/10-challenge-states.drawio) проверены структура XML, уникальность ID, ссылки между элементами и переход от подтверждённого резерва к OPEN. Проверка документальная.
 
+### T1-06
+
+В собранном `fitness-grpc-contracts-0.1.1.jar` команда `jar tf` подтвердила наличие четырёх классов запросов и ответов для резерва и возврата. Через `javap` проверены полное имя сервиса `fitness.coins.challenge.reservations.v1.ChallengeCoinReservationService` и оба метода Java-клиента: `reserveCoinsForParticipation` и `releaseReservedCoins`. В отчёте Surefire модуля три теста прошли без ошибок и пропусков.
+
 ### План проверки контрактов
 
 T1-03–T1-05 выполнены. Для `contracts/openapi/challenge-v1.yaml` и `contracts/openapi/gateway-v1.yaml` выполнен `python -m openapi_spec_validator`, оба результата — OK. Ссылки Gateway разрешены до операций `createChallenge` и `getChallengeCreationOperation`. Проверены примеры PENDING, SUCCEEDED, FAILED и ответа 404. Схема отклонила SUCCEEDED без результата, FAILED без ошибки, PENDING с результатом и некорректный UUID.
