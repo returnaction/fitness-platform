@@ -1,0 +1,10 @@
+databaseChangeLog:
+  - changeSet:
+      id: 004-coin-stake-operations
+      author: returnaction
+      dbms: postgresql
+      changes:
+        - sqlFile:
+            path: 004-coin-stake-operations.sql
+            relativeToChangelogFile: true
+            stripComments: true
