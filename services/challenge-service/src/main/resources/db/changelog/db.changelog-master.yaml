@@ -6,8 +6,11 @@ databaseChangeLog:
       file: changes/002-create-challenge-days.yaml
       relativeToChangelogFile: true
   - include:
-      file: changes/003-create-challenge_tasks.yaml
+      file: changes/003-create-challenge-tasks.yaml
       relativeToChangelogFile: true
   - include:
       file: changes/004-challenge-participants.yaml
+      relativeToChangelogFile: true
+  - include:
+      file: changes/005-create-challenge-creation-operations.yaml
       relativeToChangelogFile: true

@@ -1,10 +1,10 @@
 databaseChangeLog:
   - changeSet:
-      id: 003-create-challenge_tasks
+      id: 005-create-challenge-creation-operations
       author: returnaction
       dbms: postgresql
       changes:
         - sqlFile:
-            path: 003-create-challenge_tasks.sql
+            path: 005-create-challenge-creation-operations.sql
             relativeToChangelogFile: true
             stripComments: false

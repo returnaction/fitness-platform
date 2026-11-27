@@ -1,0 +1,12 @@
+databaseChangeLog:
+  - changeSet:
+      id: 003-create-challenge_tasks
+      author: returnaction
+      # Сохраняет идентичность миграции в базах, где она уже применена.
+      logicalFilePath: db/changelog/changes/003-create-challenge_tasks.yaml
+      dbms: postgresql
+      changes:
+        - sqlFile:
+            path: 003-create-challenge-tasks.sql
+            relativeToChangelogFile: true
+            stripComments: false
