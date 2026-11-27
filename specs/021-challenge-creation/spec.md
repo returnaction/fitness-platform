@@ -552,15 +552,18 @@ enum ReleaseOutcome {
 
 В собственной БД Coins создать `coin_holds` по [модели данных владельца](../../system-design/services/coins/36-coins-data-model.md#coin_holds). Одна строка хранит сумму, зарезервированную из кошелька конкретного пользователя для конкретного челленджа. Все поля обязательны.
 
-| Поле | Тип и ограничение в PostgreSQL | Значение при публикации |
+| Поле | Объявление колонки в PostgreSQL | Назначение и ограничения |
 | --- | --- | --- |
-| `id` | uuid PRIMARY KEY | ID резерва, который Coins возвращает как hold_id. |
-| `user_id` | uuid REFERENCES coin_wallets(user_id) ON DELETE RESTRICT | Владелец кошелька. |
-| `challenge_id` | uuid | ID турнира, заранее выделенный Challenge. Межбазовый FK отсутствует. |
-| `join_operation_id` | uuid UNIQUE | Стабильный ID команды резервирования. Для автора это challenge_creation_operations.id. |
-| `amount` | bigint CHECK (amount > 0) | Сумма из ReserveCoinsForParticipation, например 10 монет. |
-| `status` | varchar(16) CHECK (status IN ('ACTIVE', 'RELEASED', 'SETTLED')) | При резервировании ACTIVE, после возврата RELEASED. SETTLED предусмотрен для будущего расчёта турнира. |
-| `created_at`, `updated_at` | timestamptz | Время создания и последнего изменения резерва. |
+| `id` | `UUID NOT NULL PRIMARY KEY` | Coins назначает ID при создании резерва и возвращает его в Challenge как `hold_id`. |
+| `user_id` | `UUID NOT NULL REFERENCES coin_wallets(user_id) ON DELETE RESTRICT` | Владелец кошелька, из которого зарезервированы монеты. Пока существует запись резерва, кошелёк удалить нельзя. |
+| `challenge_id` | `UUID NOT NULL` | ID челленджа, для которого зарезервирована ставка. Челлендж хранится в БД Challenge, поэтому внешнего ключа на него здесь нет. |
+| `join_operation_id` | `UUID NOT NULL UNIQUE` | ID команды резервирования. При публикации это `challenge_creation_operations.id`. На одну команду приходится не более одного резерва, в том числе после возврата монет. |
+| `amount` | `BIGINT NOT NULL CHECK (amount > 0)` | Сколько монет зарезервировано из кошелька, например 10. |
+| `status` | `VARCHAR(16) NOT NULL CHECK (status IN ('ACTIVE', 'RELEASED', 'SETTLED'))` | При создании Coins записывает `ACTIVE`, при возврате меняет статус на `RELEASED`. Статус `SETTLED` предусмотрен для будущего расчёта турнира. |
+| `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP` | Когда создан резерв. При вставке PostgreSQL заполняет поле текущим временем. |
+| `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP` | Когда резерв меняли в последний раз. При вставке время задаёт PostgreSQL, при изменении статуса его обновляет Coins. |
+
+Значение по умолчанию задано только для `created_at` и `updated_at`, как в таблице `coin_wallets`. Остальные шесть полей Coins передаёт при вставке.
 
 При резервировании Coins в одной локальной транзакции блокирует строку кошелька, проверяет доступный баланс, создаёт ACTIVE, переводит amount из available_balance в locked_balance, добавляет CHALLENGE_STAKE_LOCK в существующий ledger и фиксирует результат команды. Повтор с прежними ID и параметрами возвращает тот же hold_id. При недостатке средств сохраняется исход команды без создания резерва и движения монет.
 
@@ -570,14 +573,16 @@ enum ReleaseOutcome {
 
 В T3 создать в БД Coins таблицу идемпотентности gRPC-команд по [модели данных Coins](../../system-design/services/coins/36-coins-data-model.md). Одна строка отвечает на вопрос, какой окончательный результат Coins уже вернул или готов вернуть для конкретной команды. Все поля обязательны.
 
-| Поле | Тип PostgreSQL | Назначение |
+| Поле | Объявление колонки в PostgreSQL | Назначение и ограничения |
 | --- | --- | --- |
-| `kind` | varchar(32) | В 021 CHECK (kind IN ('RESERVE', 'RELEASE')). |
-| `id` | uuid | Для RESERVE — join_operation_id, для RELEASE — release_operation_id. Составной PRIMARY KEY (kind, id). |
-| `challenge_id` | uuid | ID турнира из команды, без межбазового FK. |
-| `request_hash` | bytea | Отпечаток канонических бизнес-параметров: для RESERVE — user_id, challenge_id, amount; для RELEASE — hold_id, challenge_id, reason. |
-| `result` | jsonb | Сохранённый ответ соответствующего RPC, включая бизнес-отказ. hold_id присутствует в ответе RESERVE только при RESERVED. |
-| `created_at` | timestamptz DEFAULT CURRENT_TIMESTAMP | Время фиксации результата в Coins. |
+| `kind` | `VARCHAR(32) NOT NULL CHECK (kind IN ('RESERVE', 'RELEASE'))` | Вид команды. В 021 поддерживаются резервирование и возврат ставки. |
+| `id` | `UUID NOT NULL` | ID команды из запроса. Для резерва это `join_operation_id`, для возврата — `release_operation_id`. |
+| `challenge_id` | `UUID NOT NULL` | Челлендж, для которого выполнена команда. Таблица челленджей находится в другой БД. |
+| `request_hash` | `BYTEA NOT NULL CHECK (octet_length(request_hash) = 32)` | Отпечаток параметров команды. Для RESERVE учитываются `user_id`, `challenge_id` и `amount`, для RELEASE — `hold_id`, `challenge_id` и `reason`. |
+| `result` | `JSONB NOT NULL` | Ответ Coins при повторе команды, включая бизнес-отказ. В ответе RESERVE поле `hold_id` заполнено только при результате RESERVED. |
+| `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP` | Когда Coins сохранил результат. |
+
+Ограничение таблицы — `PRIMARY KEY (kind, id)`. Пара однозначно определяет результат команды. Отдельный `UNIQUE` для `id` не требуется. Значение по умолчанию есть только у `created_at`.
 
 При успехе Coins фиксирует результат команды, изменение резерва и кошелька, а также запись ledger в одной транзакции. При INSUFFICIENT_FUNDS или ACTIVE_HOLD_EXISTS фиксируется только результат команды. Временная ошибка с откатом транзакции оставляет команду доступной для повтора. Повтор с тем же ключом (kind, id) и отпечатком возвращает сохранённый ответ, включая прежний отказ после пополнения кошелька. Иной отпечаток при том же ключе даёт gRPC ALREADY_EXISTS. Правила действуют также для параллельных вызовов; дополнительных индексов в миграции 021 не требуется.
 
@@ -587,14 +592,24 @@ enum ReleaseOutcome {
 
 В миграции Coins для T3 создать одну строку состояния на турнир при первом успешном резервировании. Например, при публикации турнира C1 появляются резерв Васи H1 в `coin_holds` и строка C1 со значением OPEN в `coin_stake_sets`. Сумма и владелец H1 хранятся в резерве. Строка C1 нужна Coins, чтобы команды разных игроков и будущее закрытие набора могли заблокировать одну и ту же запись турнира. Блокировка кошелька Васи сама по себе не координирует операцию с кошельком Игоря.
 
-| Поле | Тип PostgreSQL | Значение при первой ставке |
+| Поле | Объявление колонки в PostgreSQL | Назначение и ограничения |
 | --- | --- | --- |
-| `challenge_id` | uuid PRIMARY KEY | ID турнира; логическая ссылка на Challenge. |
-| `state` | varchar(32) NOT NULL | OPEN. CHECK допускает OPEN, SEALED, CANCEL_DRAINING, SETTLED, CANCELLED по модели Coins. |
-| `cancellation_id` | uuid NULL | NULL. ID будущей операции отмены. |
-| `set_version` | bigint NULL | NULL. Версия зафиксированного набора. |
-| `digest` | bytea NULL | NULL. Контрольная сумма зафиксированного состава ставок. |
-| `created_at`, `updated_at` | timestamptz NOT NULL | Серверное время создания и последнего изменения строки. |
+| `challenge_id` | `UUID NOT NULL PRIMARY KEY` | ID челленджа. На один челлендж приходится одна строка состояния приёма ставок. |
+| `state` | `VARCHAR(32) NOT NULL CHECK (state IN ('OPEN', 'SEALED', 'CANCEL_DRAINING', 'SETTLED', 'CANCELLED'))` | Состояние набора. При первом успешном резерве Coins явно записывает `OPEN`. |
+| `cancellation_id` | `UUID NULL` | ID операции отмены. При первой ставке поле пустое. |
+| `set_version` | `BIGINT NULL` | Версия зафиксированного набора ставок. При первой ставке поле пустое. |
+| `digest` | `BYTEA NULL CHECK (octet_length(digest) = 32)` | Контрольная сумма зафиксированного набора. При первой ставке поле пустое. Заполненное значение занимает 32 байта. |
+| `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP` | Когда Coins создал строку при первом успешном резерве. |
+| `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP` | Когда состояние набора меняли в последний раз. При обновлении строки время выставляет Coins. |
+
+Значение по умолчанию задано только для `created_at` и `updated_at`. Для необязательных полей при вставке без значения PostgreSQL сохраняет `NULL`.
+
+| Ограничение таблицы в PostgreSQL | Что оно проверяет |
+| --- | --- |
+| `CHECK ((set_version IS NULL) = (digest IS NULL))` | Версия и контрольная сумма либо обе заполнены, либо обе пусты. Это правило действует и при отмене: набор могли успеть зафиксировать до отмены. |
+| `CHECK (state <> 'OPEN' OR set_version IS NULL)` | Пока приём ставок открыт, версия и контрольная сумма пусты. |
+| `CHECK (state NOT IN ('SEALED', 'SETTLED') OR set_version IS NOT NULL)` | У зафиксированного или рассчитанного набора есть версия и контрольная сумма. |
+| `CHECK (state NOT IN ('CANCEL_DRAINING', 'CANCELLED') OR cancellation_id IS NOT NULL)` | Во время отмены и после её завершения обязателен ID операции отмены. |
 
 Для новой команды Coins проверяет состояние набора под блокировкой. Первую строку OPEN и успешный резерв фиксирует одна транзакция. При конкуренции за создание строки используется уникальность challenge_id; существующее состояние сохраняется. Окончательный отказ при первой ставке из-за нехватки средств сохраняет только результат команды. Повтор уже обработанной команды возвращает сохранённый результат, даже если состояние набора с тех пор изменилось.
 

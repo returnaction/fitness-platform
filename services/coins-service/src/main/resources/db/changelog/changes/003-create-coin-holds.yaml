@@ -1,0 +1,10 @@
+databaseChangeLog:
+  - changeSet:
+      id: 003-create-coin-holds
+      author: returnaction
+      dbms: postgresql
+      changes:
+        - sqlFile:
+            path: 003-create-coin-holds.sql
+            relativeToChangelogFile: true
+            stripComments: true
