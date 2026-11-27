@@ -20,6 +20,8 @@
 
 ### План проверки контрактов
 
+T1-03–T1-05 выполнены. Для `contracts/openapi/challenge-v1.yaml` и `contracts/openapi/gateway-v1.yaml` выполнен `python -m openapi_spec_validator`, оба результата — OK. Ссылки Gateway разрешены до операций `createChallenge` и `getChallengeCreationOperation`. Проверены примеры PENDING, SUCCEEDED, FAILED и ответа 404. Схема отклонила SUCCEEDED без результата, FAILED без ошибки, PENDING с результатом и некорректный UUID.
+
 - **OpenAPI (T1).** Из корня репозитория выполнить `python -m openapi_spec_validator contracts/openapi/challenge-v1.yaml` и `python -m openapi_spec_validator contracts/openapi/gateway-v1.yaml` по [инструкции проверки контрактов](../../contracts/README.md#проверка-openapi). Сверить оба маршрута, ответы и примеры со spec.md и проверить разрешение ссылок Gateway на контракт Challenge.
 - **Protobuf (T1).** Из корня проекта выполнить `.\mvnw.cmd -pl contracts/grpc-contracts -am verify`. Проверить генерацию ChallengeCoinReservationServiceGrpc и классов сообщений для двух RPC: ReserveCoinsForParticipation и ReleaseReservedCoins.
 

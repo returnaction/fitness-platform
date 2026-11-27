@@ -15,6 +15,8 @@
 
 Текущие контракты:
 
+- [Challenge REST API v1](openapi/challenge-v1.yaml) — публикация PUBLIC и чтение результата операции её владельцем по спецификации 021.
+
 - [Coins own-wallet and daily-reward REST API v1](openapi/coins-wallet-v1.yaml) — баланс Spec 017 и ежедневная награда; runtime реализован, сквозная проверка через Gateway в работе;
 
 - [Accounts own-profile REST API v1](openapi/accounts-profile-v1.yaml) — согласованный GET/PUT своего профиля Spec 014; runtime ещё не реализован;
@@ -109,6 +111,7 @@ Identity, Accounts и Coins подключают его как Maven dependency;
 ```powershell
 python -m pip install -r contracts/openapi/requirements-validation.txt
 python -m openapi_spec_validator contracts/openapi/accounts-profile-v1.yaml
+python -m openapi_spec_validator contracts/openapi/challenge-v1.yaml
 python -m openapi_spec_validator contracts/openapi/coins-wallet-v1.yaml
 python -m openapi_spec_validator contracts/openapi/gateway-v1.yaml
 python -m openapi_spec_validator contracts/openapi/identity-auth-v1.yaml

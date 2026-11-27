@@ -1,0 +1,391 @@
+openapi: 3.1.0
+info:
+  title: Fitness Challenge API
+  version: 1.0.0
+  description: Публикация публичного челленджа по спецификации 021.
+servers:
+  - url: http://127.0.0.1:8088
+    description: Local Gateway
+paths:
+  /api/v1/challenges:
+    post:
+      tags: [Challenge]
+      operationId: createChallenge
+      summary: Опубликовать программу челленджа и зарезервировать ставку автора
+      description: |
+        Gateway проверяет токен и активность сессии. Challenge определяет автора по проверенному контексту.
+        Для новой публикации Challenge проверяет всю программу по одному ответу Catalog через Gateway
+        и сохраняет операцию и снимки до резервирования ставки в Coins.
+        При подтверждении ставки и выполнении условий публикации челлендж становится OPEN, автор занимает первое место.
+
+        Повтор для того же автора с тем же ключом и программой возвращает состояние исходной операции
+        до повторной проверки даты и чтения Catalog. Дни сопоставляются по dayNumber, задания по position.
+        Порядок полей JSON и порядок элементов массивов при сохранении этих номеров не влияют на результат.
+        Изменение программы при том же ключе даёт 409 idempotency_key_conflict.
+        При потере ответа повторите исходный запрос с прежним ключом.
+      security:
+        - BearerAccess: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: UUID одной попытки публикации текущего автора.
+          schema: {type: string, format: uuid}
+          example: 739b041c-4e72-482b-b396-d3b34e9c345a
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateChallenge'
+            examples:
+              group:
+                summary: Три места включая автора, старт при заполнении
+                value:
+                  title: Групповая тренировка
+                  mode: GROUP
+                  visibility: PUBLIC
+                  stakeAmount: 10
+                  participants: {min: 3, max: 3}
+                  start:
+                    mode: WHEN_FULL
+                    extension: {maxCount: 0, intervalSeconds: null}
+                  days:
+                    - dayNumber: 1
+                      tasks:
+                        - {position: 1, exerciseId: 2, variationId: 2, metric: REPETITIONS, targetValue: 10}
+                        - {position: 2, exerciseId: 1, variationId: 1, metric: REPETITIONS, targetValue: 20}
+      responses:
+        '201':
+          description: Ставка зарезервирована, программа и участие автора сохранены.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublishedChallenge'
+              example: {challengeId: be265a65-a7ac-4494-9327-6ee1fb71dd27, status: OPEN, participationStatus: JOINED}
+        '202':
+          description: Операция сохранена. Резерв или возврат ожидает подтверждения.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [operationId, status, statusUrl]
+                properties:
+                  operationId: {type: string, format: uuid}
+                  status: {const: PENDING}
+                  statusUrl:
+                    type: string
+                    format: uri-reference
+                    description: Относительный путь для чтения текущей операции её владельцем.
+              example:
+                operationId: 08161c45-1c80-46dc-a371-3d41cd8f7977
+                status: PENDING
+                statusUrl: /api/v1/challenge-operations/08161c45-1c80-46dc-a371-3d41cd8f7977
+        '400':
+          description: Некорректный JSON или заголовок Idempotency-Key.
+          content:
+            application/json:
+              schema:
+                $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+              examples:
+                invalid_request:
+                  value:
+                    error:
+                      code: invalid_request
+                      message: Требуется ключ идемпотентности в формате UUID.
+                      requestId: fe5cd5fd-401b-4d11-8261-e04b51e04237
+        '401':
+          description: Требуется действительная авторизация.
+          content:
+            application/json:
+              schema:
+                $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+              examples:
+                invalid_access_token:
+                  value:
+                    error:
+                      code: invalid_access_token
+                      message: Недействительный токен доступа.
+                      requestId: fe5cd5fd-401b-4d11-8261-e04b51e04237
+                unauthenticated:
+                  value:
+                    error:
+                      code: unauthenticated
+                      message: Требуется авторизация.
+                      requestId: fe5cd5fd-401b-4d11-8261-e04b51e04237
+        '403':
+          description: При чтении Catalog получен отказ в доступе.
+          content:
+            application/json:
+              schema:
+                $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+              examples:
+                forbidden:
+                  value:
+                    error:
+                      code: forbidden
+                      message: Доступ запрещён.
+                      requestId: fe5cd5fd-401b-4d11-8261-e04b51e04237
+        '409':
+          description: Конфликт публикации. После недостатка средств или пропущенного старта новая попытка требует нового ключа.
+          content:
+            application/json:
+              schema:
+                $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+              examples:
+                insufficient_coins:
+                  value:
+                    error:
+                      code: insufficient_coins
+                      message: Недостаточно монет.
+                      requestId: fe5cd5fd-401b-4d11-8261-e04b51e04237
+                idempotency_key_conflict:
+                  value:
+                    error:
+                      code: idempotency_key_conflict
+                      message: Этот ключ уже использован с другими данными.
+                      requestId: fe5cd5fd-401b-4d11-8261-e04b51e04237
+                scheduled_start_passed:
+                  value:
+                    error:
+                      code: scheduled_start_passed
+                      message: Время старта уже наступило. Ставка возвращена. Выберите новое время старта.
+                      requestId: fe5cd5fd-401b-4d11-8261-e04b51e04237
+        '422':
+          description: Нарушены правила программы. Путь в details использует индексы массивов от нуля.
+          content:
+            application/json:
+              schema:
+                $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+              examples:
+                validation_error:
+                  value:
+                    error:
+                      code: validation_error
+                      message: Недопустимая цель задания.
+                      requestId: fe5cd5fd-401b-4d11-8261-e04b51e04237
+                      details:
+                        - {field: 'days[6].tasks[0].targetValue', code: out_of_range}
+        '500':
+          description: Непредвиденная ошибка.
+          content:
+            application/json:
+              schema:
+                $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+              examples:
+                internal_error:
+                  value:
+                    error:
+                      code: internal_error
+                      message: Внутренняя ошибка.
+                      requestId: fe5cd5fd-401b-4d11-8261-e04b51e04237
+        '503':
+          description: Catalog временно недоступен. Операция ещё не сохранена, можно повторить POST с тем же ключом.
+          content:
+            application/json:
+              schema:
+                $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+              examples:
+                catalog_unavailable:
+                  value:
+                    error:
+                      code: catalog_unavailable
+                      message: Каталог упражнений временно недоступен.
+                      requestId: fe5cd5fd-401b-4d11-8261-e04b51e04237
+  /api/v1/challenge-operations/{operationId}:
+    get:
+      tags: [Challenge]
+      operationId: getChallengeCreationOperation
+      summary: Узнать результат своей публикации
+      description: |
+        Gateway проверяет Bearer-токен и активность сессии. Challenge проверяет владельца
+        операции по контексту пользователя. Пока Coins подтверждает резерв или возврат,
+        операция остаётся PENDING. Окончательный отказ своей операции возвращается в теле 200.
+      security:
+        - BearerAccess: []
+      parameters:
+        - name: operationId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Текущее состояние операции владельца.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreationOperation'
+              examples:
+                pending:
+                  value: {operationId: 08161c45-1c80-46dc-a371-3d41cd8f7977, status: PENDING}
+                succeeded:
+                  value:
+                    operationId: 08161c45-1c80-46dc-a371-3d41cd8f7977
+                    status: SUCCEEDED
+                    result: {challengeId: be265a65-a7ac-4494-9327-6ee1fb71dd27, status: OPEN, participationStatus: JOINED}
+                failed:
+                  value:
+                    operationId: 08161c45-1c80-46dc-a371-3d41cd8f7977
+                    status: FAILED
+                    error:
+                      code: insufficient_coins
+                      message: Недостаточно монет для ставки.
+                      requestId: fe5cd5fd-401b-4d11-8261-e04b51e04237
+        '400':
+          description: Некорректный UUID в пути (invalid_request).
+          content:
+            application/json:
+              schema:
+                $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+        '401':
+          description: Требуется действительная авторизация (invalid_access_token или unauthenticated).
+          content:
+            application/json:
+              schema:
+                $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+        '404':
+          description: Одинаковый ответ для чужой и неизвестной операции.
+          content:
+            application/json:
+              schema:
+                $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  code: operation_not_found
+                  message: Операция не найдена.
+                  requestId: fe5cd5fd-401b-4d11-8261-e04b51e04237
+        '500':
+          description: Непредвиденная ошибка (internal_error).
+          content:
+            application/json:
+              schema:
+                $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+components:
+  securitySchemes:
+    BearerAccess:
+      $ref: './identity-auth-v1.yaml#/components/securitySchemes/BearerAccess'
+  schemas:
+    PublishedChallenge:
+      type: object
+      required: [challengeId, status, participationStatus]
+      properties:
+        challengeId: {type: string, format: uuid}
+        status: {const: OPEN}
+        participationStatus: {const: JOINED}
+    CreationOperation:
+      type: object
+      required: [operationId, status]
+      properties:
+        operationId: {type: string, format: uuid}
+      oneOf:
+        - properties:
+            status: {const: PENDING}
+        - required: [result]
+          properties:
+            status: {const: SUCCEEDED}
+            result: {$ref: '#/components/schemas/PublishedChallenge'}
+        - required: [error]
+          properties:
+            status: {const: FAILED}
+            error: {$ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse/properties/error'}
+      unevaluatedProperties: false
+    CreateChallenge:
+      type: object
+      required: [title, mode, visibility, stakeAmount, participants, start, days]
+      properties:
+        title: {type: string, minLength: 1, maxLength: 100, pattern: '\S'}
+        description: {type: [string, 'null'], maxLength: 200}
+        mode: {type: string, enum: [HEAD_TO_HEAD, GROUP]}
+        visibility: {const: PUBLIC}
+        stakeAmount: {$ref: '#/components/schemas/PositiveInt64'}
+        participants:
+          type: object
+          description: Число мест включает автора. Конечный максимум должен быть не меньше минимума.
+          required: [min]
+          properties:
+            min: {type: integer, format: int32, minimum: 2, maximum: 2147483647}
+            max: {type: [integer, 'null'], format: int32, minimum: 2, maximum: 2147483647}
+        start:
+          $ref: '#/components/schemas/Start'
+        days:
+          type: array
+          description: Номера дней образуют последовательность от 1 до числа дней без повторов и пропусков.
+          minItems: 1
+          maxItems: 30
+          items: {$ref: '#/components/schemas/Day'}
+      allOf:
+        - if:
+            properties:
+              mode: {const: HEAD_TO_HEAD}
+          then:
+            properties:
+              participants:
+                required: [max]
+                properties:
+                  min: {const: 2}
+                  max: {const: 2}
+        - if:
+            properties:
+              start:
+                properties:
+                  mode: {const: WHEN_FULL}
+          then:
+            properties:
+              participants:
+                required: [max]
+                properties:
+                  max: {type: integer}
+    Start:
+      type: object
+      required: [mode, extension]
+      properties:
+        mode: {type: string, enum: [WHEN_FULL, AT_SCHEDULE]}
+        scheduledAt:
+          type: [string, 'null']
+          format: date-time
+          pattern: '(Z|\+00:00)$'
+          description: Время UTC. Для AT_SCHEDULE должно быть в будущем при приёме и финализации.
+        extension:
+          type: object
+          required: [maxCount, intervalSeconds]
+          properties:
+            maxCount: {const: 0}
+            intervalSeconds: {type: 'null'}
+      if:
+        properties:
+          mode: {const: AT_SCHEDULE}
+      then:
+        required: [scheduledAt]
+        properties:
+          scheduledAt: {type: string}
+      else:
+        properties:
+          scheduledAt: {type: 'null'}
+    Day:
+      type: object
+      required: [dayNumber, tasks]
+      properties:
+        dayNumber: {type: integer, minimum: 1, maximum: 30}
+        tasks:
+          type: array
+          description: Позиции заданий уникальны в пределах дня.
+          minItems: 1
+          maxItems: 10
+          items: {$ref: '#/components/schemas/Task'}
+    Task:
+      type: object
+      description: Выбранный активный вариант должен принадлежать упражнению, а метрика совпадать с метрикой упражнения в Catalog.
+      required: [position, exerciseId, variationId, metric, targetValue]
+      properties:
+        position: {type: integer, minimum: 1, maximum: 10}
+        exerciseId: {$ref: './exercise-catalog-v1.yaml#/components/schemas/CatalogId'}
+        variationId: {$ref: './exercise-catalog-v1.yaml#/components/schemas/CatalogId'}
+        metric: {type: string, enum: [REPETITIONS, DURATION]}
+        targetValue:
+          $ref: '#/components/schemas/PositiveInt64'
+          description: Цель в повторениях или секундах должна соответствовать диапазону и шагу выбранного варианта.
+    PositiveInt64:
+      type: integer
+      format: int64
+      minimum: 1
+      maximum: 9223372036854775807

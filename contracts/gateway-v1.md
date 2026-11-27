@@ -17,6 +17,12 @@
 | GET /api/v1/coins/me | ES256 JWT + CheckSession ACTIVE | Тот же путь Coins |
 | GET /api/v1/coins/daily-reward/status | ES256 JWT + CheckSession ACTIVE | Тот же путь Coins |
 | POST /api/v1/coins/daily-reward/claims | ES256 JWT + CheckSession ACTIVE; Idempotency-Key проверяет Coins | Тот же путь Coins |
+| POST /api/v1/challenges | ES256 JWT + CheckSession ACTIVE, Idempotency-Key проверяет Challenge | Тот же путь Challenge (контракт 021) |
+| GET /api/v1/challenge-operations/{operationId} | ES256 JWT + CheckSession ACTIVE, владельца проверяет Challenge | Тот же путь Challenge (контракт 021) |
+
+По [контракту Challenge](openapi/challenge-v1.yaml) POST возвращает 201 после публикации или 202 со ссылкой на операцию.
+По этой ссылке автор получает 200 с состоянием PENDING, SUCCEEDED или FAILED. Для чужого и неизвестного UUID ответ одинаковый — 404 operation_not_found.
+Подключение обоих маршрутов в работающем Gateway относится к T4-13.
 
 Пример: `POST /api/v1/auth/login`, `Content-Type: application/json`,
 `{"email":"test@example.com","password":"<password>"}`. Для logout-all:

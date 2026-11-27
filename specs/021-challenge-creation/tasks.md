@@ -12,9 +12,9 @@
 
 - [x] T1-01. Сверить поля ответа Exercise Catalog с полями официального снимка и сопоставить исходы Coins с таблицей ответов в spec.md. [Результат сверки](verification.md#t1-01).
 - [x] T1-02. Привести System Design к прямому созданию PUBLIC через POST. Проверить сценарий публикации автором и границы будущего API вступления. [Результат сверки](verification.md#t1-02).
-- [ ] T1-03. Описать POST в `contracts/openapi/challenge-v1.yaml`: Bearer, Idempotency-Key, программу, ограничения, ответы 201/202 и ошибки с примерами.
-- [ ] T1-04. Описать GET операции в том же файле: UUID в пути, доступ владельца, три состояния операции и 404 для чужого либо неизвестного ID.
-- [ ] T1-05. Подключить оба пути через ссылки в `contracts/openapi/gateway-v1.yaml`, обновить `contracts/gateway-v1.md` и `contracts/README.md`. Провалидировать оба OpenAPI и разрешение ссылок.
+- [x] T1-03. Описать POST в `contracts/openapi/challenge-v1.yaml`: Bearer, Idempotency-Key, программу, ограничения, ответы 201/202 и ошибки с примерами.
+- [x] T1-04. Описать GET операции в том же файле: UUID в пути, доступ владельца, три состояния операции и 404 для чужого либо неизвестного ID.
+- [x] T1-05. Подключить оба пути через ссылки в `contracts/openapi/gateway-v1.yaml`, обновить `contracts/gateway-v1.md` и `contracts/README.md`. Провалидировать оба OpenAPI и разрешение ссылок.
 - [ ] T1-06. Добавить `contracts/proto/coins-challenge-reservations-v1.proto` и зарегистрировать в индексе контрактов. Проверить Maven Wrapper генерацию Java-сообщений и stub для резерва и возврата.
 
 ## T1.1. Руководства локального запуска
