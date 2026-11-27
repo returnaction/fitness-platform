@@ -59,4 +59,17 @@ class ChallengeServiceApplicationTest {
     private HttpRequest request(String path) {
         return HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).GET().build();
     }
+
+    @Test
+    void liquibaseCreatesChallengesTable() throws Exception {
+        var result  = POSTGRES.execInContainer(
+            "psql", "-U", POSTGRES.getUsername(), "-d", POSTGRES.getDatabaseName(),
+            "-Atc", "SELECT EXISTS (SELECT FROM pg_tables WHERE schemaname = 'public' AND tablename = 'challenges')"
+        );
+
+        assertEquals(0, result.getExitCode(), result.getStderr());
+        assertEquals("t", result.getStdout().trim());
+    }
+
+
 }
