@@ -1,0 +1,10 @@
+databaseChangeLog:
+  - changeSet:
+      id: 002-create-challenge-days
+      author: returnaction
+      dbms: postgresql
+      changes:
+        - sqlFile:
+            path: 002-create-challenge-days.sql
+            relativeToChangelogFile: true
+            stripComments: false

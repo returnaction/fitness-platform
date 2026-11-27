@@ -2,3 +2,6 @@ databaseChangeLog:
   - include:
       file: changes/001-create-challenges.yaml
       relativeToChangelogFile: true
+  - include:
+      file: changes/002-create-challenge-days.yaml
+      relativeToChangelogFile: true
