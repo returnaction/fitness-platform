@@ -1,0 +1,10 @@
+databaseChangeLog:
+  - changeSet:
+      id: 004-challenge-participants
+      author: returnaction
+      dbms: postgresql
+      changes:
+        - sqlFile:
+            path: 004-challenge-participants.sql
+            relativeToChangelogFile: true
+            stripComments: false

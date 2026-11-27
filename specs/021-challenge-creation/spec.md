@@ -489,17 +489,18 @@ enum ReleaseOutcome {
 
 #### `challenge_participants` — подтверждённое участие
 
-| Поле | Тип | Назначение и ограничения |
+| Поле | Объявление колонки в PostgreSQL | Назначение и ограничения |
 | --- | --- | --- |
-| `id` | uuid PK | ID участия. |
-| `challenge_id` | uuid FK → challenges.id | Челлендж. |
-| `user_id` | uuid | ID участника; UNIQUE (challenge_id, user_id). |
-| `status` | varchar(32) DEFAULT 'JOINED' | JOINED, ACTIVE, AWAITING_DECISION, ELIMINATED, WINNER, COMPLETED. |
-| `joined_at` | timestamptz | Время подтверждения участия автора. |
-| `join_sequence` | bigint | Положительный номер; UNIQUE (challenge_id, join_sequence). |
-| `eliminated_day_id` | uuid NULL FK → challenge_days.id | День выбытия из того же челленджа. При публикации NULL. При заполнении проверяется принадлежность дня. |
-| `version` | bigint DEFAULT 1 | Положительная версия строки. |
-| `created_at`, `updated_at` | timestamptz | Создание и последнее изменение. |
+| `id` | `UUID NOT NULL PRIMARY KEY` | ID записи участия. UUID назначает Challenge. |
+| `challenge_id` | `UUID NOT NULL REFERENCES challenges(id) ON DELETE RESTRICT` | Челлендж, в котором участвует пользователь. |
+| `user_id` | `UUID NOT NULL` | ID пользователя из Identity. Ограничение таблицы `UNIQUE (challenge_id, user_id)` допускает одну запись участия пользователя в каждом челлендже. |
+| `status` | `VARCHAR(32) NOT NULL DEFAULT 'JOINED'` | При публикации автор получает статус `JOINED`. Допустимые значения задаёт `CHECK (status IN ('JOINED', 'ACTIVE', 'AWAITING_DECISION', 'ELIMINATED', 'WINNER', 'COMPLETED'))`. |
+| `joined_at` | `TIMESTAMPTZ NOT NULL` | Серверное время подтверждения участия. Для автора его записывает Challenge при финализации публикации. |
+| `join_sequence` | `BIGINT NOT NULL CHECK (join_sequence > 0)` | Порядковый номер вступления. Автор получает номер 1. Ограничение таблицы `UNIQUE (challenge_id, join_sequence)` закрепляет каждый номер за одним участником внутри челленджа. |
+| `eliminated_day_id` | `UUID NULL REFERENCES challenge_days(id) ON DELETE RESTRICT` | День выбытия. При публикации значение `NULL`. При заполнении нужно проверить у выбранного дня и участника совпадение `challenge_id`. |
+| `version` | `BIGINT NOT NULL DEFAULT 1 CHECK (version > 0)` | Версия записи участия для защиты от конкурентных изменений. |
+| `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | Время создания записи. |
+| `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | Время последнего изменения. При обновлении записи новое значение выставляет Challenge. |
 
 #### Таблица challenge_creation_operations
 
