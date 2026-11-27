@@ -35,6 +35,22 @@ T1-03–T1-05 выполнены. Для `contracts/openapi/challenge-v1.yaml` �
 
 ## Схема данных и интеграции
 
+### T2-01
+
+27 ноября 2026 года команда `.\mvnw.cmd -pl services/challenge-service -Dtest=ChallengeServiceApplicationTest test` завершилась с `BUILD SUCCESS`. Challenge запустился с PostgreSQL 17 в Testcontainers. Liquibase прочитал `public.databasechangelog` и сообщил `Total change sets: 0`, что соответствует пустому корневому changelog. По отчёту Surefire выполнен один тест без ошибок и пропусков.
+
+Для локального профиля в `services/challenge-service/.env` используются следующие параметры. В `DATABASE_PASSWORD` подставьте локальный пароль роли `fitness_challenge_app`. Последние две строки задают минимальное число свободных соединений и максимальный размер пула.
+
+```properties
+DATABASE_URL=jdbc:postgresql://localhost:5432/fitness_challenge
+DATABASE_USERNAME=fitness_challenge_app
+DATABASE_PASSWORD=replace_with_local_password
+DATABASE_POOL_MIN_IDLE=2
+DATABASE_POOL_MAX_SIZE=10
+```
+
+### Последующие проверки
+
 - **Локальный CA (T3-07).** В изолированном каталоге проверить новую установку и выдачу сертификата Challenge от сохранённого CA при наличии сертификатов других сервисов. Сверить контрольные суммы существующих пар до и после добавления и при обычном повторном запуске. На копии старого комплекта без ключа CA проверить, что обычный запуск сохраняет файлы, а явная команда перевыпуска создаёт полный комплект, все gRPC-сертификаты проходят проверку новым CA и контрольные суммы JWT-ключей сохраняются.
 
 - **Состав миграции Challenge.** Сверить пять таблиц с полями, типами, NULL, CHECK, PK, FK, уникальностью из spec.md. После применения миграции на чистой тестовой БД проверить, что на пяти таблицах Challenge все индексы принадлежат ограничениям PRIMARY KEY или UNIQUE. Проверить отказ при дубликате ключа публикации, позиции задания и участника, а также при попытке записать серверный DRAFT.
