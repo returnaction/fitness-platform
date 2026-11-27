@@ -530,6 +530,80 @@ FROM public.databasechangelog
 ORDER BY dateexecuted;
 ```
 
+## Challenge Service
+
+**База:** `fitness_challenge`
+**Роль приложения:** `fitness_challenge_app`
+**Локальный порт:** `8083`
+
+Для локальной разработки используйте PostgreSQL вне Docker на `localhost:5432`.
+
+### 1. Создать роль приложения
+
+В DBeaver подключитесь к базе `postgres` под администратором и включите
+**Auto-commit**. Выполняйте SQL-блоки по одному: выделите весь блок, нажмите
+`Ctrl+Enter` и дождитесь успешного выполнения.
+
+Подставьте пароль для роли `fitness_challenge_app` и выполните запрос.
+
+```sql
+CREATE ROLE fitness_challenge_app
+  LOGIN
+  NOSUPERUSER
+  NOCREATEDB
+  NOCREATEROLE
+  NOINHERIT
+  PASSWORD 'postgres';
+```
+
+### 2. Создать базу данных
+
+В том же подключении с включённым **Auto-commit** создайте базу.
+
+```sql
+CREATE DATABASE fitness_challenge
+  OWNER fitness_challenge_app
+  ENCODING 'UTF8'
+  TEMPLATE template0;
+```
+
+После создания базы отдельно уберите права `PUBLIC` на неё.
+
+```sql
+REVOKE ALL ON DATABASE fitness_challenge FROM PUBLIC;
+```
+
+### 3. Настроить права схемы
+
+В DBeaver откройте SQL-редактор для базы `fitness_challenge` под администратором.
+Уберите права `PUBLIC` на схему `public`.
+
+```sql
+REVOKE ALL ON SCHEMA public FROM PUBLIC;
+```
+
+Затем отдельно выдайте права роли приложения.
+
+```sql
+GRANT USAGE, CREATE ON SCHEMA public TO fitness_challenge_app;
+```
+
+### 4. Проверить подключение под ролью Challenge
+
+В PowerShell выполните команду и введите пароль роли при запросе:
+
+```powershell
+psql -X -h localhost -p 5432 -U fitness_challenge_app -d fitness_challenge -W -c "SELECT current_database(), current_user, has_schema_privilege(current_user, 'public', 'USAGE') AS can_use, has_schema_privilege(current_user, 'public', 'CREATE') AS can_create;"
+```
+
+Ожидаемая строка результата:
+
+| current_database | current_user | can_use | can_create |
+| --- | --- | --- | --- |
+| fitness_challenge | fitness_challenge_app | t | t |
+
+Эту проверку можно выполнить до запуска Challenge и подключения Liquibase в T2-01.
+
 ## Правило для следующих сервисов
 
 Каждый сервис получает собственные базу и роль. Схема каждой базы создаётся

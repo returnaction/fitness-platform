@@ -19,7 +19,7 @@
 
 ## T1.1. Руководства локального запуска
 
-- [ ] T1.1-01. Добавить Challenge в [подготовку PostgreSQL](../../docs/database-setup.md): БД вне Docker, роль, права и команда проверки подключения.
+- [x] T1.1-01. Добавить Challenge в [подготовку PostgreSQL](../../docs/database-setup.md#challenge-service): БД вне Docker, роль, права и команда проверки подключения.
 - [ ] T1.1-02. Добавить Challenge в [LOCAL-SETUP.md](../../LOCAL-SETUP.md): путь к `.env`, сборка, запуск, проверка и ссылка на подготовку БД. Сверить команды и имена с конфигурацией.
 
 ## T2. База Challenge
