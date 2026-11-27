@@ -44,8 +44,7 @@ cd fitness-platform
 ## Шаг 4. Подготовить и запустить серверы
 
 Все команды PowerShell выполняйте из корня проекта, где лежит `mvnw.cmd`.
-Для входа, регистрации и чтения каталога упражнений запустите пять сервисов:
-Accounts, Coins, Identity, Exercise Catalog и Gateway.
+В этом разделе описан локальный запуск Accounts, Coins, Identity, Exercise Catalog, Challenge и Gateway.
 
 ### 4.1. Создать .env, сертификаты gRPC и ключи JWT
 
@@ -70,10 +69,16 @@ OpenSSL он создаёт в `secrets` сертификаты и ключи gR
 на пароль роли, которую только что создали. Gateway база не нужна. В существующем `services/gateway-service/.env`
 проверьте строку `EXERCISE_CATALOG_HTTP_BASE_URL=http://127.0.0.1:8086`.
 
+Для Challenge предусмотрена отдельная база `fitness_challenge` в локальной
+PostgreSQL вне Docker. Создание роли `fitness_challenge_app`, выдача прав и
+проверка подключения описаны в [подготовке БД Challenge](docs/database-setup.md#challenge-service).
+Текущую версию Challenge можно запустить до подготовки базы. Подключение
+PostgreSQL и Liquibase запланировано в T2-01.
+
 ### 4.3. Собрать сервисы
 
 ```powershell
-.\mvnw.cmd -pl services/accounts-service,services/coins-service,services/identity-service,services/exercise-catalog-service,services/gateway-service -am -DskipTests package
+.\mvnw.cmd -pl services/accounts-service,services/coins-service,services/identity-service,services/exercise-catalog-service,services/challenge-service,services/gateway-service -am -DskipTests package
 ```
 
 Дождитесь `BUILD SUCCESS`. Эта команда собирает JAR для первого запуска
@@ -91,6 +96,7 @@ java -jar services/accounts-service/target/accounts-service-0.1.2.jar --spring.p
 java -jar services/coins-service/target/coins-service-0.1.3.jar --spring.profiles.active=local
 java -jar services/identity-service/target/identity-service-0.1.1.jar --spring.profiles.active=local
 java -jar services/exercise-catalog-service/target/exercise-catalog-service-0.1.2.jar --spring.profiles.active=local
+java -jar services/challenge-service/target/challenge-service-0.1.1.jar --spring.profiles.active=local
 java -jar services/gateway-service/target/gateway-service-0.1.4.jar --spring.profiles.active=local
 ```
 

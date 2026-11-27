@@ -29,6 +29,10 @@ T1-03–T1-05 выполнены. Для `contracts/openapi/challenge-v1.yaml` �
 - **OpenAPI (T1).** Из корня репозитория выполнить `python -m openapi_spec_validator contracts/openapi/challenge-v1.yaml` и `python -m openapi_spec_validator contracts/openapi/gateway-v1.yaml` по [инструкции проверки контрактов](../../contracts/README.md#проверка-openapi). Сверить оба маршрута, ответы и примеры со spec.md и проверить разрешение ссылок Gateway на контракт Challenge.
 - **Protobuf (T1).** Из корня проекта выполнить `.\mvnw.cmd -pl contracts/grpc-contracts -am verify`. Проверить генерацию ChallengeCoinReservationServiceGrpc и классов сообщений для двух RPC: ReserveCoinsForParticipation и ReleaseReservedCoins.
 
+## T1.1-02
+
+Из корня проекта выполнена сборка `.\mvnw.cmd -pl services/challenge-service -am -DskipTests package` с результатом `BUILD SUCCESS`. Собранный `challenge-service-0.1.1.jar` запущен с профилем `local`. На время проверки адрес сервера ограничен `127.0.0.1`. Локальный запрос к `http://127.0.0.1:8083/actuator/health` вернул `status: UP`, после чего проверочный процесс остановлен.
+
 ## Схема данных и интеграции
 
 - **Локальный CA (T3-07).** В изолированном каталоге проверить новую установку и выдачу сертификата Challenge от сохранённого CA при наличии сертификатов других сервисов. Сверить контрольные суммы существующих пар до и после добавления и при обычном повторном запуске. На копии старого комплекта без ключа CA проверить, что обычный запуск сохраняет файлы, а явная команда перевыпуска создаёт полный комплект, все gRPC-сертификаты проходят проверку новым CA и контрольные суммы JWT-ключей сохраняются.
