@@ -51,4 +51,26 @@ public class WalletEntity {
         }
         updatedAt = now;
     }
+
+    /**
+     * Переносит указанное количество монет из доступного баланса в резерв.
+     * При успехе обновляет время изменения кошелька и возвращает {@code true}.
+     * Если монет не хватает, возвращает {@code false} и сохраняет прежние балансы и время.
+     */
+    public boolean tryReserve(long amount, Instant now){
+        if(amount <= 0) throw new IllegalArgumentException("amount must be positive");
+        if(availableBalance < amount) return false;
+
+        long newLockedBalance;
+        try{
+            newLockedBalance = Math.addExact(lockedBalance, amount);
+        } catch (ArithmeticException exception){
+            throw new WalletInvariantViolationException();
+        }
+
+        availableBalance -= amount;
+        lockedBalance = newLockedBalance;
+        updatedAt = now;
+        return true;
+    }
 }
