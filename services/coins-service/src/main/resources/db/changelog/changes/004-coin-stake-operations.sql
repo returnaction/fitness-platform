@@ -4,7 +4,7 @@ CREATE TABLE coin_stake_operations
   id           UUID        NOT NULL,
   PRIMARY KEY (kind, id),
   challenge_id UUID        NOT NULL,
-  request_hash BYTEA       NOT NULL CHECK (OCTET_LENGTH(request_hash) = 32),
+  request_hash BYTEA       NOT NULL CHECK (octet_length(request_hash) = 32),
   result       JSONB       NOT NULL,
   created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
 );
