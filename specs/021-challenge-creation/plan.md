@@ -78,7 +78,7 @@ Challenge использует собственную PostgreSQL вне Docker �
 | --- | --- | --- | --- |
 | HTTP-клиент → Gateway → Challenge | REST | POST /api/v1/challenges с Idempotency-Key, условиями и массивом дней с заданиями. 201 с ID и OPEN либо 202 с operationId и statusUrl. | v1 |
 | HTTP-клиент → Gateway → Challenge | REST | GET /api/v1/challenge-operations/{id} для владельца. PENDING, SUCCEEDED с ID челленджа или FAILED с причиной. | v1 |
-| Challenge → Gateway → Exercise Catalog | HTTP GET с Bearer текущего автора | Один ответ используется для проверки всех заданий и сохранения снимков до вызова Coins. | [Контракт](../../contracts/openapi/exercise-catalog-v1.yaml) |
+| Challenge → Exercise Catalog | HTTP GET с Bearer текущего автора | Один ответ используется для проверки всех заданий и сохранения снимков до вызова Coins. | [Контракт](../../contracts/openapi/exercise-catalog-v1.yaml) |
 | Challenge → Coins | gRPC с mTLS | Резерв и возврат с сохранёнными ID команд. | Protobuf v1, контракт принадлежит Coins. |
 
 В T1 создать `contracts/proto/coins-challenge-reservations-v1.proto` по [описанию сервиса и сообщений](spec.md#внутренний-grpc-контракт-резервирования-монет). В T3 подключить сгенерированные классы к Challenge и Coins.

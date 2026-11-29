@@ -42,3 +42,5 @@ challenge:
     private-key: ${CHALLENGE_COINS_GRPC_PRIVATE_KEY}
     trust-certificate: ${CHALLENGE_COINS_GRPC_TRUST_CERTIFICATE}
     deadline-seconds: ${CHALLENGE_COINS_GRPC_DEADLINE_SECONDS}
+  catalog:
+    base-url: ${CHALLENGE_CATALOG_BASE_URL}
