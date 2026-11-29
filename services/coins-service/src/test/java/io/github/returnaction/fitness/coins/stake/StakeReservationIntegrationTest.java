@@ -15,6 +15,11 @@ import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.
 import io.github.returnaction.fitness.coins.wallet.grpc.SecureGrpcServer;
 import jakarta.persistence.EntityManager;
 import java.util.UUID;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -52,6 +57,37 @@ class StakeReservationIntegrationTest {
     private final UUID user = UUID.randomUUID();
     private final UUID challenge = UUID.randomUUID();
     private final UUID operation = UUID.randomUUID();
+
+    @Test
+    void concurrentReserveRepeatsCreateOneHoldAndOneLedgerEntry() throws Exception {
+        createWallet(30);
+        var responses = runConcurrently(() -> service.reserve(operation, user, challenge, 10));
+
+        assertThat(responses.get(0).getOutcome()).isEqualTo(RESERVED);
+        assertThat(responses.get(1)).isEqualTo(responses.get(0));
+        assertBalances(20, 10);
+        assertThat(value("select count(*) from coin_holds where challenge_id=:id", challenge)).isEqualTo(1L);
+        assertThat(value("select count(*) from coin_stake_operations where kind='RESERVE' and id=:id", operation))
+            .isEqualTo(1L);
+        assertThat(value("select count(*) from coin_ledger_entries where operation_id=:id", operation)).isEqualTo(1L);
+    }
+
+    @Test
+    void concurrentReleaseRepeatsReturnTheSameResultAndCreateOneLedgerEntry() throws Exception {
+        createWallet(30);
+        UUID hold = UUID.fromString(service.reserve(operation, user, challenge, 10).getHoldId());
+        UUID release = UUID.randomUUID();
+        var responses = runConcurrently(
+            () -> releaseService.release(release, hold, challenge, ReleaseReason.JOIN_NOT_CONFIRMED));
+
+        assertThat(responses.get(0).getOutcome()).isEqualTo(ReleaseOutcome.RELEASED);
+        assertThat(responses.get(1)).isEqualTo(responses.get(0));
+        assertBalances(30, 0);
+        assertThat(value("select status from coin_holds where id=:id", hold)).isEqualTo("RELEASED");
+        assertThat(value("select count(*) from coin_stake_operations where kind='RELEASE' and id=:id", release))
+            .isEqualTo(1L);
+        assertThat(value("select count(*) from coin_ledger_entries where operation_id=:id", release)).isEqualTo(1L);
+    }
 
     @Test
     void releasesHoldAndReturnsSavedResultOnRepeat() {
@@ -176,6 +212,26 @@ class StakeReservationIntegrationTest {
         transactions.executeWithoutResult(tx -> db.createNativeQuery("""
                 insert into coin_wallets(user_id,available_balance) values (:user,:balance)
                 """).setParameter("user", user).setParameter("balance", balance).executeUpdate());
+    }
+
+    private <T> List<T> runConcurrently(Callable<T> command) throws Exception {
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            Callable<T> task = () -> {
+                ready.countDown();
+                if (!start.await(10, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("Timed out waiting for concurrent start");
+                }
+                return command.call();
+            };
+            var first = executor.submit(task);
+            var second = executor.submit(task);
+            boolean bothReady = ready.await(10, TimeUnit.SECONDS);
+            start.countDown();
+            assertThat(bothReady).isTrue();
+            return List.of(first.get(30, TimeUnit.SECONDS), second.get(30, TimeUnit.SECONDS));
+        }
     }
 
     private void assertBalances(long available, long locked) {
