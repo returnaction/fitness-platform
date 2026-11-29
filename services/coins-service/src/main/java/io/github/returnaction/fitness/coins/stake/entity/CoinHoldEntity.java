@@ -55,4 +55,18 @@ public class CoinHoldEntity {
         this.createdAt = now;
         this.updatedAt = now;
     }
+
+    /**
+     * Помечает активный резерв как возвращённый.
+     * Возвращает true, если статус изменился.
+     */
+    public boolean markReleased(Instant now) {
+        if (status != CoinHoldStatus.ACTIVE) {
+            return false;
+        }
+
+        status = CoinHoldStatus.RELEASED;
+        updatedAt = now;
+        return true;
+    }
 }

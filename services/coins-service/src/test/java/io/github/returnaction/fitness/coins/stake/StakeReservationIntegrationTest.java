@@ -4,8 +4,14 @@ import static io.github.returnaction.fitness.contracts.coins.challenge.reservati
 import static org.assertj.core.api.Assertions.*;
 
 import io.github.returnaction.fitness.coins.stake.exception.StakeOperationConflictException;
+import io.github.returnaction.fitness.coins.stake.exception.StakeHoldChallengeMismatchException;
+import io.github.returnaction.fitness.coins.stake.exception.StakeHoldNotFoundException;
+import io.github.returnaction.fitness.coins.stake.exception.StakeHoldNotReleasableException;
 import io.github.returnaction.fitness.coins.stake.exception.StakeSetClosedException;
 import io.github.returnaction.fitness.coins.stake.service.StakeReservationService;
+import io.github.returnaction.fitness.coins.stake.service.StakeReleaseService;
+import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseReason;
+import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseOutcome;
 import io.github.returnaction.fitness.coins.wallet.grpc.SecureGrpcServer;
 import jakarta.persistence.EntityManager;
 import java.util.UUID;
@@ -39,12 +45,64 @@ class StakeReservationIntegrationTest {
 
     @MockitoBean SecureGrpcServer grpcServer;
     @Autowired StakeReservationService service;
+    @Autowired StakeReleaseService releaseService;
     @Autowired EntityManager db;
     @Autowired TransactionTemplate transactions;
 
     private final UUID user = UUID.randomUUID();
     private final UUID challenge = UUID.randomUUID();
     private final UUID operation = UUID.randomUUID();
+
+    @Test
+    void releasesHoldAndReturnsSavedResultOnRepeat() {
+        createWallet(30);
+        UUID hold = UUID.fromString(service.reserve(operation, user, challenge, 10).getHoldId());
+        UUID release = UUID.randomUUID();
+        var response = releaseService.release(release, hold, challenge, ReleaseReason.JOIN_NOT_CONFIRMED);
+        assertThat(response.getOutcome()).isEqualTo(ReleaseOutcome.RELEASED);
+        assertThat(response.getReleaseOperationId()).isEqualTo(release.toString());
+        assertThat(response.getHoldId()).isEqualTo(hold.toString());
+        assertThat(releaseService.release(release, hold, challenge, ReleaseReason.JOIN_NOT_CONFIRMED)).isEqualTo(response);
+        assertThatThrownBy(() -> releaseService.release(release, hold, challenge, ReleaseReason.CHALLENGE_CANCELLED))
+            .isInstanceOf(StakeOperationConflictException.class);
+        assertThatThrownBy(() -> releaseService.release(UUID.randomUUID(), hold, challenge, ReleaseReason.JOIN_NOT_CONFIRMED))
+            .isInstanceOf(StakeHoldNotReleasableException.class);
+        assertBalances(30, 0);
+        assertThat(value("select status from coin_holds where id=:id", hold)).isEqualTo("RELEASED");
+        assertThat(value("select count(*) from coin_stake_operations where kind='RELEASE' and id=:id", release)).isEqualTo(1L);
+        assertThat(value("""
+            select count(*) from coin_ledger_entries where operation_id=:id
+            and entry_type='CHALLENGE_STAKE_RELEASE' and available_delta=10 and locked_delta=-10
+            """, release)).isEqualTo(1L);
+    }
+
+    @Test
+    void rejectsWrongChallengeAndUnknownHold() {
+        createWallet(30);
+        UUID hold = UUID.fromString(service.reserve(operation, user, challenge, 10).getHoldId());
+        assertThatThrownBy(() -> releaseService.release(UUID.randomUUID(), hold, UUID.randomUUID(), ReleaseReason.JOIN_NOT_CONFIRMED))
+            .isInstanceOf(StakeHoldChallengeMismatchException.class);
+        assertThatThrownBy(() -> releaseService.release(UUID.randomUUID(), UUID.randomUUID(), challenge, ReleaseReason.JOIN_NOT_CONFIRMED))
+            .isInstanceOf(StakeHoldNotFoundException.class);
+        assertBalances(20, 10);
+        assertThat(value("select status from coin_holds where id=:id", hold)).isEqualTo("ACTIVE");
+    }
+
+    @Test
+    void failedReleaseLedgerInsertRollsBackReturn() {
+        createWallet(30);
+        UUID hold = UUID.fromString(service.reserve(operation, user, challenge, 10).getHoldId());
+        UUID release = UUID.randomUUID();
+        transactions.executeWithoutResult(tx -> db.createNativeQuery("""
+            insert into coin_ledger_entries(id,user_id,operation_id,entry_index,entry_type,available_delta,locked_delta,created_at)
+            values (gen_random_uuid(),:user,:op,0,'ADMIN_ADJUSTMENT',1,0,now())
+            """).setParameter("user", user).setParameter("op", release).executeUpdate());
+        assertThatThrownBy(() -> releaseService.release(release, hold, challenge, ReleaseReason.JOIN_NOT_CONFIRMED))
+            .isInstanceOf(DataIntegrityViolationException.class);
+        assertBalances(20, 10);
+        assertThat(value("select status from coin_holds where id=:id", hold)).isEqualTo("ACTIVE");
+        assertThat(value("select count(*) from coin_stake_operations where kind='RELEASE' and id=:id", release)).isEqualTo(0L);
+    }
 
     @Test
     void reservesOnceAndRejectsAnotherActiveHold() {

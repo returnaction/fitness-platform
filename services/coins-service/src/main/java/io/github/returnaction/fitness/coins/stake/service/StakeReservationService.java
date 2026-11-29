@@ -19,6 +19,8 @@ import io.github.returnaction.fitness.coins.wallet.repository.LedgerEntryReposit
 import io.github.returnaction.fitness.coins.wallet.repository.WalletRepository;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReserveCoinsForParticipationResponse;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReserveOutcome;
+import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseReason;
+import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseReservedCoinsResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -34,7 +36,6 @@ import java.time.Instant;
 import java.util.Arrays;
 import java.util.Optional;
 import java.util.UUID;
-
 
 /**
  * Резервирует монеты пользователя для участия в челлендже.
@@ -69,7 +70,24 @@ public class StakeReservationService {
     private final CoinStakeSetRepository stakeSetRepository;
     private final WalletRepository walletRepository;
     private final Clock clock;
+    private final StakeReleaseService releaseService;
 
+    /** Передаёт команду возврата в сервис возврата ставки. */
+    public ReleaseReservedCoinsResponse release(UUID releaseOperationId, UUID holdId,
+                                                UUID challengeId, ReleaseReason reason) {
+        return releaseService.release(releaseOperationId, holdId, challengeId, reason);
+    }
+
+    /**
+     * Резервирует монеты пользователя для участия в челлендже.
+     * При повторе команды с теми же параметрами возвращает сохранённый ответ.
+     *
+     * @param joinOperationId ID команды резервирования
+     * @param userId ID владельца кошелька
+     * @param challengeId ID челленджа
+     * @param amount сумма ставки, больше нуля
+     * @return результат резервирования и ID резерва при успехе
+     */
     @Transactional
     public ReserveCoinsForParticipationResponse reserve(UUID joinOperationId,
                                                         UUID userId,
@@ -124,8 +142,9 @@ public class StakeReservationService {
         }
 
         /// Шаг 8. Сохраняем ответ для повтора. Если другой запрос уже занял этот ID команды, исключение откатит наши изменения.
-        if (operationRepository.insertReserveResultIfAbsent(
-            joinOperationId, challengeId, requestHash, reserveResultJson(response)) == 0) {
+        if (operationRepository.insertResultIfAbsent(
+            CoinStakeOperationKind.RESERVE.name(), joinOperationId, challengeId,
+            requestHash, reserveResultJson(response)) == 0) {
             throw new StakeOperationConflictException();
         }
         /// Шаг 9. При успехе записываем резерв и движение монет. При отказе убираем набор, если его создала эта транзакция.
@@ -232,4 +251,5 @@ public class StakeReservationService {
             throw new IllegalStateException("SHA-256 is unavailable", exception);
         }
     }
+
 }

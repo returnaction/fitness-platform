@@ -12,18 +12,20 @@ import java.util.UUID;
 public interface CoinStakeOperationRepository extends JpaRepository<CoinStakeOperationEntity, CoinStakeOperationId> {
 
     /**
-     * Сохраняет результат команды RESERVE, в том числе отказ из-за нехватки монет.
-     * Если результат для этой команды уже есть, оставляет прежнюю запись.
+     * Сохраняет результат команды резервирования или возврата.
+     * При повторе сохраняется первый записанный результат.
      *
-     * @return 1, если результат записан, или 0, если запись уже существовала
+     * @return 1, если запись создана, или 0, если запись уже была
      */
     @Modifying
     @Query(value = """
         INSERT INTO coin_stake_operations (kind, id, challenge_id, request_hash, result)
-        VALUES ('RESERVE', :operationId, :challengeId, :requestHash, CAST(:result AS jsonb))
-        ON CONFLICT (kind, id) DO NOTHING""", nativeQuery = true)
-    int insertReserveResultIfAbsent(@Param("operationId") UUID operationId,
-                                    @Param("challengeId") UUID challengeId,
-                                    @Param("requestHash") byte[] requestHash,
-                                    @Param("result") String result);
+        VALUES (:kind, :operationId, :challengeId, :requestHash, CAST(:result AS jsonb))
+        ON CONFLICT (kind, id) DO NOTHING
+        """, nativeQuery = true)
+    int insertResultIfAbsent(@Param("kind") String kind,
+                             @Param("operationId") UUID operationId,
+                             @Param("challengeId") UUID challengeId,
+                             @Param("requestHash") byte[] requestHash,
+                             @Param("result") String result);
 }

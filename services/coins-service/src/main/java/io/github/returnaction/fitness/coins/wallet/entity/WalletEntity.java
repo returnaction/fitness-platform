@@ -1,15 +1,16 @@
 package io.github.returnaction.fitness.coins.wallet.entity;
 
+import io.github.returnaction.fitness.coins.wallet.exception.WalletInvariantViolationException;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
-import io.github.returnaction.fitness.coins.wallet.exception.WalletInvariantViolationException;
-import java.time.Instant;
-import java.util.UUID;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+
+import java.time.Instant;
+import java.util.UUID;
 
 /**
  * Кошелёк создаётся атомарным INSERT; значения по умолчанию задаёт PostgreSQL.
@@ -57,14 +58,14 @@ public class WalletEntity {
      * При успехе обновляет время изменения кошелька и возвращает {@code true}.
      * Если монет не хватает, возвращает {@code false} и сохраняет прежние балансы и время.
      */
-    public boolean tryReserve(long amount, Instant now){
-        if(amount <= 0) throw new IllegalArgumentException("amount must be positive");
-        if(availableBalance < amount) return false;
+    public boolean tryReserve(long amount, Instant now) {
+        if (amount <= 0) throw new IllegalArgumentException("amount must be positive");
+        if (availableBalance < amount) return false;
 
         long newLockedBalance;
-        try{
+        try {
             newLockedBalance = Math.addExact(lockedBalance, amount);
-        } catch (ArithmeticException exception){
+        } catch (ArithmeticException exception) {
             throw new WalletInvariantViolationException();
         }
 
@@ -72,5 +73,20 @@ public class WalletEntity {
         lockedBalance = newLockedBalance;
         updatedAt = now;
         return true;
+    }
+
+    /**
+     * Возвращает указанное количество монет из резерва в доступный баланс.
+     */
+    public void releaseReserved(long amount, Instant now) {
+        if (amount <= 0) {
+            throw new IllegalArgumentException("amount must be positive");
+        }
+        if (lockedBalance < amount) {
+            throw new WalletInvariantViolationException();
+        }
+
+        creditAvailable(amount, now);
+        lockedBalance -= amount;
     }
 }
