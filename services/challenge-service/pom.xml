@@ -37,6 +37,15 @@
       <scope>test</scope>
     </dependency>
     <dependency>
+      <groupId>io.github.returnaction.fitness</groupId>
+      <artifactId>fitness-grpc-contracts</artifactId>
+      <version>0.1.1</version>
+    </dependency>
+    <dependency>
+      <groupId>io.grpc</groupId>
+      <artifactId>grpc-netty-shaded</artifactId>
+    </dependency>
+    <dependency>
       <groupId>org.testcontainers</groupId>
       <artifactId>testcontainers-postgresql</artifactId>
       <scope>test</scope>

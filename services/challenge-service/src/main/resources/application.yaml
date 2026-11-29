@@ -22,8 +22,6 @@ spring:
     open-in-view: false
   liquibase:
     change-log: classpath:/db/changelog/db.changelog-master.yaml
-server:
-  port: ${SERVER_PORT}
 management:
   endpoints:
     web:
@@ -34,3 +32,13 @@ management:
       probes:
         enabled: true
       show-details: never
+server:
+  port: ${SERVER_PORT}
+challenge:
+  coins-grpc:
+    host: ${CHALLENGE_COINS_GRPC_HOST}
+    port: ${CHALLENGE_COINS_GRPC_PORT}
+    certificate: ${CHALLENGE_COINS_GRPC_CERTIFICATE}
+    private-key: ${CHALLENGE_COINS_GRPC_PRIVATE_KEY}
+    trust-certificate: ${CHALLENGE_COINS_GRPC_TRUST_CERTIFICATE}
+    deadline-seconds: ${CHALLENGE_COINS_GRPC_DEADLINE_SECONDS}
