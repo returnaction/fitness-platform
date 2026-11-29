@@ -5,7 +5,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
+import io.github.returnaction.fitness.coins.stake.service.StakeReleaseService;
+import io.github.returnaction.fitness.coins.stake.service.StakeReservationService;
+import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.*;
 import io.github.returnaction.fitness.coins.wallet.service.WalletCreationService;
 import io.github.returnaction.fitness.coins.shared.grpc.SecureGrpcServer;
 import io.github.returnaction.fitness.coins.shared.grpc.ServiceAuthorizationInterceptor;
@@ -55,6 +59,86 @@ import org.springframework.context.annotation.AnnotationConfigApplicationContext
 import org.springframework.core.env.MapPropertySource;
 
 class MutualTlsIntegrationTest {
+
+    @Test
+    void challengeStakeCallsAndWalletAccessUseSeparateCertificatePermissions(@TempDir Path directory) throws Exception {
+        KeyPair caKey = keyPair();
+        X500Name caName = new X500Name("CN=Test CA");
+        X509Certificate ca = certificate(caName, caName, caKey, caKey, null, true);
+        KeyPair serverKey = keyPair();
+        X509Certificate serverCert = certificate(caName, new X500Name("CN=localhost"), serverKey, caKey,
+            new GeneralName(GeneralName.dNSName, "localhost"), false);
+        KeyPair challengeKey = keyPair();
+        X509Certificate challengeCert = certificate(caName, new X500Name("CN=challenge"), challengeKey, caKey,
+            new GeneralName(GeneralName.uniformResourceIdentifier, "spiffe://fitness.local/challenge-service"), false);
+        KeyPair identityKey = keyPair();
+        X509Certificate identityCert = certificate(caName, new X500Name("CN=identity"), identityKey, caKey,
+            new GeneralName(GeneralName.uniformResourceIdentifier, "spiffe://fitness.local/identity-service"), false);
+        Path caFile = pem(directory.resolve("ca.pem"), ca);
+        Path certFile = pem(directory.resolve("server.pem"), serverCert);
+        Path keyFile = pem(directory.resolve("server.key"), serverKey.getPrivate());
+        int port;
+        try (ServerSocket socket = new ServerSocket(0)) {
+            port = socket.getLocalPort();
+        }
+
+        UUID operation = UUID.randomUUID();
+        UUID user = UUID.randomUUID();
+        UUID challenge = UUID.randomUUID();
+        UUID hold = UUID.randomUUID();
+        UUID releaseOperation = UUID.randomUUID();
+        var reserveRequest = ReserveCoinsForParticipationRequest.newBuilder()
+            .setJoinOperationId(operation.toString()).setUserId(user.toString())
+            .setChallengeId(challenge.toString()).setAmount(10).build();
+        var reserveResponse = ReserveCoinsForParticipationResponse.newBuilder()
+            .setJoinOperationId(operation.toString()).setHoldId(hold.toString()).setOutcome(ReserveOutcome.RESERVED).build();
+        var releaseRequest = ReleaseReservedCoinsRequest.newBuilder()
+            .setReleaseOperationId(releaseOperation.toString()).setHoldId(hold.toString())
+            .setChallengeId(challenge.toString()).setReason(ReleaseReason.JOIN_NOT_CONFIRMED).build();
+        var releaseResponse = ReleaseReservedCoinsResponse.newBuilder().setReleaseOperationId(releaseOperation.toString())
+            .setHoldId(hold.toString()).setOutcome(ReleaseOutcome.RELEASED).build();
+        var walletRequest = CreateWalletIfAbsentRequest.newBuilder().setUserId(user.toString())
+            .setRequestId(UUID.randomUUID().toString()).setRegistrationOperationId(UUID.randomUUID().toString()).build();
+
+        StakeReservationService reservation = mock(StakeReservationService.class);
+        StakeReleaseService release = mock(StakeReleaseService.class);
+        WalletCreationService wallet = mock(WalletCreationService.class);
+        when(reservation.reserve(operation, user, challenge, 10)).thenReturn(reserveResponse);
+        when(release.release(releaseOperation, hold, challenge, ReleaseReason.JOIN_NOT_CONFIRMED)).thenReturn(releaseResponse);
+        var server = new SecureGrpcServer(new WalletCreationGrpcService(wallet),
+            new ChallengeCoinReservationGrpcService(release, reservation), "127.0.0.1", port,
+            certFile.toString(), keyFile.toString(), caFile.toString());
+        server.start();
+        ManagedChannel challengeChannel = channel(port, ca, challengeKey, challengeCert);
+        ManagedChannel identityChannel = channel(port, ca, identityKey, identityCert);
+        ManagedChannel anonymousChannel = channel(port, ca, null, null);
+        try {
+            var challengeStub = ChallengeCoinReservationServiceGrpc.newBlockingStub(challengeChannel);
+            assertThat(challengeStub.withDeadlineAfter(5, TimeUnit.SECONDS).reserveCoinsForParticipation(reserveRequest))
+                .isEqualTo(reserveResponse);
+            assertThat(challengeStub.withDeadlineAfter(5, TimeUnit.SECONDS).releaseReservedCoins(releaseRequest))
+                .isEqualTo(releaseResponse);
+            verify(reservation).reserve(operation, user, challenge, 10);
+            verify(release).release(releaseOperation, hold, challenge, ReleaseReason.JOIN_NOT_CONFIRMED);
+            assertThatThrownBy(() -> ChallengeCoinReservationServiceGrpc.newBlockingStub(identityChannel)
+                .withDeadlineAfter(5, TimeUnit.SECONDS).reserveCoinsForParticipation(reserveRequest))
+                .satisfies(error -> assertThat(Status.fromThrowable(error).getCode()).isEqualTo(Status.Code.PERMISSION_DENIED));
+            assertThatThrownBy(() -> ChallengeCoinReservationServiceGrpc.newBlockingStub(anonymousChannel)
+                .withDeadlineAfter(5, TimeUnit.SECONDS).reserveCoinsForParticipation(reserveRequest))
+                .satisfies(error -> assertThat(Status.fromThrowable(error).isOk()).isFalse());
+            assertThat(WalletCreationServiceGrpc.newBlockingStub(identityChannel).withDeadlineAfter(5, TimeUnit.SECONDS)
+                .createWalletIfAbsent(walletRequest).getStatus()).isEqualTo(CreationStatus.CREATION_STATUS_READY);
+            assertThatThrownBy(() -> WalletCreationServiceGrpc.newBlockingStub(challengeChannel)
+                .withDeadlineAfter(5, TimeUnit.SECONDS).createWalletIfAbsent(walletRequest))
+                .satisfies(error -> assertThat(Status.fromThrowable(error).getCode()).isEqualTo(Status.Code.PERMISSION_DENIED));
+            verify(wallet).createWalletIfAbsent(user);
+        } finally {
+            challengeChannel.shutdownNow();
+            identityChannel.shutdownNow();
+            anonymousChannel.shutdownNow();
+            server.stop();
+        }
+    }
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
