@@ -9,7 +9,7 @@ import com.nimbusds.jose.crypto.MACSigner;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import io.github.returnaction.fitness.coins.wallet.exception.CoinsUnavailableException;
-import io.github.returnaction.fitness.coins.wallet.grpc.SecureGrpcServer;
+import io.github.returnaction.fitness.coins.shared.grpc.SecureGrpcServer;
 import io.github.returnaction.fitness.coins.wallet.repository.WalletRepository;
 import io.github.returnaction.fitness.coins.wallet.service.WalletQueryService;
 import jakarta.persistence.EntityManager;

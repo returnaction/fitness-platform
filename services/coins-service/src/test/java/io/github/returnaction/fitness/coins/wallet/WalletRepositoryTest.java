@@ -3,7 +3,7 @@ package io.github.returnaction.fitness.coins.wallet;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
-import io.github.returnaction.fitness.coins.wallet.grpc.SecureGrpcServer;
+import io.github.returnaction.fitness.coins.shared.grpc.SecureGrpcServer;
 import io.github.returnaction.fitness.coins.wallet.repository.WalletRepository;
 import io.github.returnaction.fitness.coins.wallet.service.WalletQueryService;
 import io.github.returnaction.fitness.coins.wallet.exception.CoinsUnavailableException;

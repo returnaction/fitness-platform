@@ -12,7 +12,7 @@ import io.github.returnaction.fitness.coins.stake.service.StakeReservationServic
 import io.github.returnaction.fitness.coins.stake.service.StakeReleaseService;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseReason;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseOutcome;
-import io.github.returnaction.fitness.coins.wallet.grpc.SecureGrpcServer;
+import io.github.returnaction.fitness.coins.shared.grpc.SecureGrpcServer;
 import jakarta.persistence.EntityManager;
 import java.util.UUID;
 import java.util.List;

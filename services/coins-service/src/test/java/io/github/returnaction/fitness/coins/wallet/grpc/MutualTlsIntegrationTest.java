@@ -7,6 +7,9 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 import io.github.returnaction.fitness.coins.wallet.service.WalletCreationService;
+import io.github.returnaction.fitness.coins.shared.grpc.SecureGrpcServer;
+import io.github.returnaction.fitness.coins.shared.grpc.ServiceAuthorizationInterceptor;
+import io.github.returnaction.fitness.coins.stake.grpc.ChallengeCoinReservationGrpcService;
 import io.github.returnaction.fitness.contracts.coins.wallet.creation.v1.WalletCreationServiceGrpc;
 import io.github.returnaction.fitness.contracts.coins.wallet.creation.v1.CreateWalletIfAbsentRequest;
 import io.github.returnaction.fitness.contracts.coins.wallet.creation.v1.CreationStatus;
@@ -83,6 +86,7 @@ class MutualTlsIntegrationTest {
                                     certFile.toString(), "coins.grpc.private-key", keyFile.toString(),
                                     "coins.grpc.trust-certificate", caFile.toString())));
             context.registerBean(WalletCreationService.class, () -> creation);
+            context.registerBean(ChallengeCoinReservationGrpcService.class, () -> new ChallengeCoinReservationGrpcService(mock(io.github.returnaction.fitness.coins.stake.service.StakeReleaseService.class), mock(io.github.returnaction.fitness.coins.stake.service.StakeReservationService.class)));
             context.register(WalletCreationGrpcService.class, SecureGrpcServer.class);
             context.refresh();
             assertThat(context.getBean(SecureGrpcServer.class).isRunning()).isTrue();
@@ -108,6 +112,7 @@ class MutualTlsIntegrationTest {
                                     invalidCertificate.toString(), "coins.grpc.private-key", keyFile.toString(),
                                     "coins.grpc.trust-certificate", caFile.toString())));
             context.registerBean(WalletCreationService.class, () -> creation);
+            context.registerBean(ChallengeCoinReservationGrpcService.class, () -> new ChallengeCoinReservationGrpcService(mock(io.github.returnaction.fitness.coins.stake.service.StakeReleaseService.class), mock(io.github.returnaction.fitness.coins.stake.service.StakeReservationService.class)));
             context.register(WalletCreationGrpcService.class, SecureGrpcServer.class);
             assertThatThrownBy(context::refresh).isInstanceOf(org.springframework.beans.BeansException.class);
         }
@@ -153,7 +158,7 @@ class MutualTlsIntegrationTest {
                         .clientAuth(ClientAuth.REQUIRE)
                         .build())
                 .addService(ServerInterceptors.intercept(new WalletCreationGrpcService(creation),
-                        new IdentityAuthorizationInterceptor()))
+                        new ServiceAuthorizationInterceptor("spiffe://fitness.local/identity-service")))
                 .build()
                 .start();
         ManagedChannel identity = channel(server.getPort(), ca, identityKey, identityCert);

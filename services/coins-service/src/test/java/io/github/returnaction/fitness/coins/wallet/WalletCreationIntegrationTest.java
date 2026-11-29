@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.returnaction.fitness.coins.wallet.grpc.WalletCreationGrpcService;
-import io.github.returnaction.fitness.coins.wallet.grpc.SecureGrpcServer;
+import io.github.returnaction.fitness.coins.shared.grpc.SecureGrpcServer;
 import io.github.returnaction.fitness.coins.wallet.grpc.TestMtlsCertificates;
 import io.github.returnaction.fitness.coins.wallet.entity.WalletEntity;
 import io.github.returnaction.fitness.coins.wallet.repository.WalletRepository;
@@ -186,7 +186,7 @@ class WalletCreationIntegrationTest {
         try (var socket = new ServerSocket(0)) {
             port = socket.getLocalPort();
         }
-        var server = new SecureGrpcServer(grpcService, "127.0.0.1", port, certificates.serverCertificate().toString(),
+        var server = new SecureGrpcServer(grpcService, new io.github.returnaction.fitness.coins.stake.grpc.ChallengeCoinReservationGrpcService(org.mockito.Mockito.mock(io.github.returnaction.fitness.coins.stake.service.StakeReleaseService.class), org.mockito.Mockito.mock(io.github.returnaction.fitness.coins.stake.service.StakeReservationService.class)), "127.0.0.1", port, certificates.serverCertificate().toString(),
                 certificates.serverPrivateKey().toString(), certificates.caCertificate().toString());
         var identity = NettyChannelBuilder.forAddress("localhost", port)
                 .sslContext(GrpcSslContexts.forClient()

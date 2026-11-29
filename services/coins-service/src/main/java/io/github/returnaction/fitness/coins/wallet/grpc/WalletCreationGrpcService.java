@@ -1,15 +1,17 @@
 package io.github.returnaction.fitness.coins.wallet.grpc;
 
+import io.github.returnaction.fitness.coins.shared.grpc.GrpcUuid;
 import io.github.returnaction.fitness.coins.wallet.service.WalletCreationService;
-import io.github.returnaction.fitness.contracts.coins.wallet.creation.v1.WalletCreationServiceGrpc;
 import io.github.returnaction.fitness.contracts.coins.wallet.creation.v1.CreateWalletIfAbsentRequest;
 import io.github.returnaction.fitness.contracts.coins.wallet.creation.v1.CreateWalletIfAbsentResponse;
 import io.github.returnaction.fitness.contracts.coins.wallet.creation.v1.CreationStatus;
+import io.github.returnaction.fitness.contracts.coins.wallet.creation.v1.WalletCreationServiceGrpc;
 import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
-import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
+
+import java.util.UUID;
 
 /**
  * Адаптер контракта. Не регистрировать в сетевом сервере без mTLS и
@@ -23,12 +25,12 @@ public class WalletCreationGrpcService extends WalletCreationServiceGrpc.WalletC
 
     @Override
     public void createWalletIfAbsent(CreateWalletIfAbsentRequest request,
-        StreamObserver<CreateWalletIfAbsentResponse> observer) {
+                                     StreamObserver<CreateWalletIfAbsentResponse> observer) {
         UUID userId;
         try {
-            canonicalUuid(request.getRequestId());
-            canonicalUuid(request.getRegistrationOperationId());
-            userId = canonicalUuid(request.getUserId());
+            GrpcUuid.parse(request.getRequestId());
+            GrpcUuid.parse(request.getRegistrationOperationId());
+            userId = GrpcUuid.parse(request.getUserId());
         } catch (IllegalArgumentException exception) {
             observer.onError(Status.INVALID_ARGUMENT.withDescription("Invalid UUID").asRuntimeException());
             return;
@@ -40,17 +42,9 @@ public class WalletCreationGrpcService extends WalletCreationServiceGrpc.WalletC
             return;
         }
         observer.onNext(CreateWalletIfAbsentResponse.newBuilder()
-                .setUserId(userId.toString())
-                .setStatus(CreationStatus.CREATION_STATUS_READY)
-                .build());
+            .setUserId(userId.toString())
+            .setStatus(CreationStatus.CREATION_STATUS_READY)
+            .build());
         observer.onCompleted();
-    }
-
-    private UUID canonicalUuid(String value) {
-        UUID uuid = UUID.fromString(value);
-        if (!uuid.toString().equals(value)) {
-            throw new IllegalArgumentException("Noncanonical UUID");
-        }
-        return uuid;
     }
 }

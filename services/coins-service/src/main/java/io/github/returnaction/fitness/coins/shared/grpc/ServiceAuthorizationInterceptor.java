@@ -1,4 +1,4 @@
-package io.github.returnaction.fitness.coins.wallet.grpc;
+package io.github.returnaction.fitness.coins.shared.grpc;
 
 import io.grpc.Grpc;
 import io.grpc.Metadata;
@@ -15,12 +15,15 @@ import javax.net.ssl.SSLPeerUnverifiedException;
 import javax.net.ssl.SSLSession;
 
 /**
- * Разрешает создание кошелька только Identity по URI SAN проверенного
- * TLS-сертификата.
+ * Проверяет URI вызывающего сервиса в проверенном TLS-сертификате.
  */
-public final class IdentityAuthorizationInterceptor implements ServerInterceptor {
+public final class ServiceAuthorizationInterceptor implements ServerInterceptor {
 
-    private static final String IDENTITY = "spiffe://fitness.local/identity-service";
+    private final String allowedIdentity;
+
+    public ServiceAuthorizationInterceptor(String allowedIdentity) {
+        this.allowedIdentity = java.util.Objects.requireNonNull(allowedIdentity);
+    }
 
     @Override
     public <ReqT, RespT> ServerCall.Listener<ReqT> interceptCall(ServerCall<ReqT, RespT> call, Metadata headers,
@@ -46,7 +49,7 @@ public final class IdentityAuthorizationInterceptor implements ServerInterceptor
             Collection<List<?>> names = certificate.getSubjectAlternativeNames();
             return names != null && names.stream()
                     .anyMatch(name -> name.size() >= 2 && Integer.valueOf(6).equals(name.get(0))
-                            && IDENTITY.equals(name.get(1)));
+                            && allowedIdentity.equals(name.get(1)));
         } catch (SSLPeerUnverifiedException | CertificateParsingException exception) {
             return false;
         }

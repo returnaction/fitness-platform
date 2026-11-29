@@ -12,7 +12,7 @@ import io.github.returnaction.fitness.coins.dailyreward.entity.DailyRewardClaimE
 import io.github.returnaction.fitness.coins.dailyreward.repository.DailyRewardClaimRepository;
 import io.github.returnaction.fitness.coins.wallet.entity.LedgerEntryEntity;
 import io.github.returnaction.fitness.coins.wallet.entity.LedgerEntryType;
-import io.github.returnaction.fitness.coins.wallet.grpc.SecureGrpcServer;
+import io.github.returnaction.fitness.coins.shared.grpc.SecureGrpcServer;
 import io.github.returnaction.fitness.coins.wallet.repository.LedgerEntryRepository;
 import io.github.returnaction.fitness.coins.wallet.repository.WalletRepository;
 import jakarta.persistence.EntityManager;
