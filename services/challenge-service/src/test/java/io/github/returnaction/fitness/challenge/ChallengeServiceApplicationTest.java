@@ -146,6 +146,25 @@ class ChallengeServiceApplicationTest {
         }
     }
 
+    @Test
+    void finalizesReservedProgramOnce(@Autowired org.springframework.jdbc.core.simple.JdbcClient jdbc) {
+        var op = prepare(Instant.now().plusSeconds(120));
+        transactions.recordReserve(op.getId(), UUID.randomUUID(), false);
+        transactions.finalizeReserved(op.getId());
+        transactions.finalizeReserved(op.getId());
+        assertThat(operations.findById(op.getId()).orElseThrow().getState()).isEqualTo(ChallengeCreationOperationState.SUCCEEDED);
+        var joined = jdbc.sql("""
+            SELECT c.status, p.status AS participation, p.join_sequence, p.user_id, d.day_number, t.position,
+                   t.exercise_snapshot->>'instructions' AS instructions, t.target_snapshot->>'unit' AS unit
+              FROM challenges c JOIN challenge_participants p ON p.challenge_id=c.id
+              JOIN challenge_days d ON d.challenge_id=c.id JOIN challenge_tasks t ON t.challenge_day_id=d.id
+             WHERE c.id=?
+            """).param(op.getChallengeId()).query().singleRow();
+        assertThat(joined).containsEntry("status", "OPEN").containsEntry("participation", "JOINED")
+            .containsEntry("user_id", op.getCreatorUserId()).containsEntry("join_sequence", 1L)
+            .containsEntry("instructions", "Instructions").containsEntry("unit", "REP");
+    }
+
     @Container
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
 

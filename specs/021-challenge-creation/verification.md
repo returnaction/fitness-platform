@@ -1,5 +1,9 @@
 # Проверка спецификации 021
 
+## T4-07
+
+На PostgreSQL прошёл `ChallengeServiceApplicationTest#finalizesReservedProgramOnce`: две финализации одной операции дали один OPEN, одного автора JOINED с номером 1, одно задание с исходным текстом и единицей цели и состояние SUCCEEDED.
+
 ## T4-06
 
 Три сценария `ChallengeServiceApplicationTest#appliesReserveOutcome` прошли на PostgreSQL с тестовым клиентом Coins. Проверены сохранение hold, окончательный insufficient_coins и сохранение PENDING_RESERVE со сроком повтора при UNAVAILABLE.

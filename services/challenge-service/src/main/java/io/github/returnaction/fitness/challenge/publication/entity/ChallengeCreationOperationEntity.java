@@ -122,6 +122,10 @@ public class ChallengeCreationOperationEntity {
         transition(ChallengeCreationOperationState.RESERVED, now, now);
     }
 
+    public void succeeded(Instant now) {
+        transition(ChallengeCreationOperationState.SUCCEEDED, null, now);
+    }
+
     public void failed(String reason, Instant now) {
         failureCode = reason;
         transition(ChallengeCreationOperationState.FAILED, null, now);

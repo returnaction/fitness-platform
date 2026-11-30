@@ -8,6 +8,10 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import io.github.returnaction.fitness.challenge.publication.entity.ChallengeEntity;
+import io.github.returnaction.fitness.challenge.publication.entity.ChallengeDayEntity;
+import io.github.returnaction.fitness.challenge.publication.entity.ChallengeTaskEntity;
+import io.github.returnaction.fitness.challenge.publication.entity.ChallengeParticipantEntity;
 import java.security.MessageDigest;
 import java.util.UUID;
 import java.time.Instant;
@@ -17,10 +21,44 @@ import io.github.returnaction.fitness.challenge.publication.entity.ChallengeCrea
 @Service
 @RequiredArgsConstructor
 public class PublicationTransactionService {
+    private final jakarta.persistence.EntityManager entities;
+    private final tools.jackson.databind.ObjectMapper mapper;
     private final JdbcClient jdbc;
     private final ChallengeCreationOperationRepository operations;
 
     public record Prepared(ChallengeCreationOperationEntity operation, boolean created) {}
+
+    @Transactional
+    public void finalizeReserved(UUID id) {
+        var operation = operations.lockOperation(id).orElseThrow();
+        if (operation.getState() != ChallengeCreationOperationState.RESERVED || operation.getReviewReason() != null) {
+            return;
+        }
+        var now = Instant.now();
+        var payload = mapper.readValue(operation.getPublicationPayload(), PublicationPayload.class);
+        var program = payload.program();
+        if (program.start().scheduledAt() != null && !program.start().scheduledAt().isAfter(now)) {
+            return;
+        }
+        var challenge = operation.getChallengeId();
+        var author = operation.getCreatorUserId();
+        entities.persist(new ChallengeEntity(challenge, author, program.title(), program.description(),
+            program.mode(), program.stakeAmount(), program.participants().min(), program.participants().max(),
+            (short) program.days().size(), program.start().mode(), program.start().scheduledAt(), now));
+        for (int d = 0; d < program.days().size(); d++) {
+            var day = program.days().get(d);
+            var dayId = UUID.randomUUID();
+            entities.persist(new ChallengeDayEntity(dayId, challenge, day.dayNumber().shortValue(), null, null, now));
+            for (int t = 0; t < day.tasks().size(); t++) {
+                var snapshot = payload.snapshots().get(d).get(t);
+                entities.persist(new ChallengeTaskEntity(UUID.randomUUID(), dayId, day.tasks().get(t).position().shortValue(),
+                    snapshot.exerciseId(), snapshot.variationId(), snapshot.target().value(),
+                    mapper.writeValueAsString(snapshot.target()), mapper.writeValueAsString(snapshot), now));
+            }
+        }
+        entities.persist(new ChallengeParticipantEntity(UUID.randomUUID(), challenge, author, now));
+        operation.succeeded(now);
+    }
 
     @Transactional
     public Optional<ChallengeCreationOperationEntity> claim(UUID id) {

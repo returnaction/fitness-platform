@@ -24,6 +24,7 @@ public class PublicationProcessor {
         var operation = claimed.get();
         switch (operation.getState()) {
             case PENDING_RESERVE -> reserve(operation);
+            case RESERVED -> transactions.finalizeReserved(id);
             default -> { }
         }
     }
