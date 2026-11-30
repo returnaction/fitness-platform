@@ -25,6 +25,8 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
+import io.github.returnaction.fitness.challenge.publication.exception.InvalidProgramException;
+import org.springframework.validation.FieldError;
 import java.util.Arrays;
 import java.util.List;
 
@@ -54,9 +56,16 @@ public class ApiExceptionHandler {
     @ExceptionHandler(MethodArgumentNotValidException.class)
     ResponseEntity<ApiErrorResponse> handleValidation(MethodArgumentNotValidException exception,
                                                       HttpServletRequest request) {
-        var details = exception.getBindingResult()
-            .getFieldErrors()
-            .stream()
+        return validationResponse(exception.getBindingResult().getFieldErrors(), request);
+    }
+
+    @ExceptionHandler(InvalidProgramException.class)
+    ResponseEntity<ApiErrorResponse> handleProgram(InvalidProgramException exception, HttpServletRequest request) {
+        return validationResponse(exception.getErrors(), request);
+    }
+
+    private ResponseEntity<ApiErrorResponse> validationResponse(List<FieldError> errors, HttpServletRequest request) {
+        var details = errors.stream()
             .map(field -> new ApiErrorResponse.ErrorDetail(field.getField(), validationCode(field.getCode())))
             .toList();
         return response(HttpStatus.UNPROCESSABLE_CONTENT, "validation_error", "Check the submitted data.", details,
@@ -152,7 +161,7 @@ public class ApiExceptionHandler {
     private String validationCode(String constraint) {
         return switch (constraint) {
             case "NotNull", "NotBlank", "NotEmpty", "required" -> "required";
-            case "Size", "invalid_length" -> "invalid_length";
+            case "Size", "CodePointLength", "invalid_length" -> "invalid_length";
             case "Pattern", "Email", "invalid_format" -> "invalid_format";
             case "Min", "Max", "DecimalMin", "DecimalMax", "Positive", "PositiveOrZero", "Negative", "NegativeOrZero",
                  "out_of_range" -> "out_of_range";

@@ -7,6 +7,10 @@ import io.github.returnaction.fitness.challenge.publication.entity.ChallengeVisi
 import org.jspecify.annotations.NonNull;
 import org.springframework.stereotype.Component;
 import org.springframework.validation.Errors;
+import io.github.returnaction.fitness.challenge.publication.exception.InvalidProgramException;
+import org.springframework.validation.BeanPropertyBindingResult;
+import org.springframework.validation.beanvalidation.SpringValidatorAdapter;
+import lombok.RequiredArgsConstructor;
 import org.springframework.validation.Validator;
 
 import java.util.HashSet;
@@ -16,7 +20,19 @@ import java.util.List;
  * Проверяет условия публикации, которые зависят от нескольких полей или элементов программы.
  */
 @Component
+@RequiredArgsConstructor
 public class ChallengeProgramValidator implements Validator {
+
+    private final SpringValidatorAdapter beanValidator;
+
+    public void validateNew(CreateChallengeRequest request) {
+        var errors = new BeanPropertyBindingResult(request, "program");
+        beanValidator.validate(request, errors);
+        validate(request, errors);
+        if (errors.hasErrors()) {
+            throw new InvalidProgramException(errors.getFieldErrors());
+        }
+    }
 
     @Override
     public boolean supports(@NonNull Class<?> type) {

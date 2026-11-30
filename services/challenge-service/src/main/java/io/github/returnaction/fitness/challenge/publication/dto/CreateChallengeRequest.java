@@ -5,6 +5,8 @@ import io.github.returnaction.fitness.challenge.publication.entity.ChallengeMode
 import io.github.returnaction.fitness.challenge.publication.entity.ChallengeStartMode;
 import io.github.returnaction.fitness.challenge.publication.entity.ChallengeVisibility;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Future;
+import org.hibernate.validator.constraints.CodePointLength;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -21,8 +23,8 @@ import java.util.List;
  * Тело POST-запроса на публикацию челленджа.
  */
 public record CreateChallengeRequest(
-    @NotBlank @Size(max = 100) String title,
-    @Size(max = 200) String description,
+    @NotBlank @CodePointLength(max = 100) String title,
+    @CodePointLength(max = 200) String description,
     @NotNull ChallengeMode mode,
     @NotNull ChallengeVisibility visibility,
     @NotNull @Positive Long stakeAmount,
@@ -39,7 +41,7 @@ public record CreateChallengeRequest(
 
     public record Start(
         @NotNull ChallengeStartMode mode,
-        Instant scheduledAt,
+        @Future Instant scheduledAt,
         @NotNull @Valid Extension extension
     ) {
     }
