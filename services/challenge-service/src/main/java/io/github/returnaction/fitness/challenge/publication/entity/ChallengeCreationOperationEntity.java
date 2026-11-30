@@ -1,0 +1,100 @@
+package io.github.returnaction.fitness.challenge.publication.entity;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+
+import java.time.Instant;
+import java.util.UUID;
+
+/**
+ * Попытка публикации с исходными данными и текущим состоянием операции.
+ */
+@Entity
+@Table(name = "challenge_creation_operations")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class ChallengeCreationOperationEntity {
+
+    @Id
+    @Column(name = "id", nullable = false, updatable = false)
+    private UUID id;
+
+    @Column(name = "creator_user_id", nullable = false, updatable = false)
+    private UUID creatorUserId;
+
+    @Column(name = "idempotency_key", nullable = false, updatable = false)
+    private UUID idempotencyKey;
+
+    @Column(name = "request_fingerprint", nullable = false, updatable = false)
+    private byte[] requestFingerprint;
+
+    @Column(name = "challenge_id", nullable = false, unique = true, updatable = false)
+    private UUID challengeId;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "publication_payload", nullable = false, updatable = false, columnDefinition = "jsonb")
+    private String publicationPayload;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "state", nullable = false, length = 32)
+    private ChallengeCreationOperationState state;
+
+    @Column(name = "hold_id", unique = true)
+    private UUID holdId;
+
+    @Column(name = "release_operation_id", unique = true)
+    private UUID releaseOperationId;
+
+    @Column(name = "next_attempt_at")
+    private Instant nextAttemptAt;
+
+    @Column(name = "attempt_count", nullable = false)
+    private int attemptCount;
+
+    @Column(name = "review_reason", length = 64)
+    private String reviewReason;
+
+    @Column(name = "failure_code")
+    private String failureCode;
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private Instant createdAt;
+
+    @Column(name = "updated_at", nullable = false)
+    private Instant updatedAt;
+
+    /**
+     * Создаёт операцию, готовую к первой попытке резервирования ставки.
+     */
+    public ChallengeCreationOperationEntity(UUID id,
+                                            UUID creatorUserId,
+                                            UUID idempotencyKey,
+                                            byte[] requestFingerprint,
+                                            UUID challengeId,
+                                            String publicationPayload,
+                                            Instant now) {
+        this.id = id;
+        this.creatorUserId = creatorUserId;
+        this.idempotencyKey = idempotencyKey;
+        this.requestFingerprint = requestFingerprint.clone();
+        this.challengeId = challengeId;
+        this.publicationPayload = publicationPayload;
+        this.state = ChallengeCreationOperationState.PENDING_RESERVE;
+        this.nextAttemptAt = now;
+        this.createdAt = now;
+        this.updatedAt = now;
+    }
+
+    public byte[] getRequestFingerprint() {
+        return requestFingerprint.clone();
+    }
+}
