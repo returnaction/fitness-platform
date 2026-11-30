@@ -50,7 +50,7 @@
 
 ## T4. Публикация и восстановление
 
-- [ ] T4-01. Создать общий `ApiExceptionHandler` с `@RestControllerAdvice` по образцу Exercise Catalog. Преобразовывать исключения обоих контроллеров в ответы по [контракту ошибок](./spec.md#ошибки-http-api). Проверить requestId, details при ошибке поля и безопасный ответ при неожиданном исключении.
+- [x] T4-01. Создать общий `ApiExceptionHandler` с `@RestControllerAdvice` по образцу Exercise Catalog. Преобразовывать исключения обоих контроллеров в ответы по [контракту ошибок](./spec.md#ошибки-http-api). Проверить requestId, details при ошибке поля и безопасный ответ при неожиданном исключении. [Результат проверки](verification.md#t4-01).
 - [ ] T4-02. Подключить stateless SecurityFilterChain по образцу Catalog. Проверить извлечение UUID автора через AuthenticationPrincipal, 401 при некорректном контексте и очистку SecurityContext после запроса или исключения. Подключить SecurityExceptionHandler к AuthenticationEntryPoint и AccessDeniedHandler и передавать ошибки через HandlerExceptionResolver.
 - [ ] T4-03. Реализовать поиск операции по автору и Idempotency-Key и сравнение отпечатка. Повтор возвращает сохранённое состояние до проверки даты и чтения Catalog; другое тело даёт 409.
 - [ ] T4-04. Реализовать проверку новой программы: поля, PUBLIC, режим, состав участников, расписание, дни и задания. Сверить ошибки 422 и пути полей с OpenAPI.
