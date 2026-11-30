@@ -92,6 +92,60 @@ class ChallengeServiceApplicationTest {
         }
     }
 
+    private static PublicationPayload samplePayload(Instant start) {
+        var variation = new io.github.returnaction.fitness.challenge.publication.catalog.TaskSnapshot(1,
+            (short) 3, (short) 7, "Burpee", "Standard", "Description", "Instructions",
+            new io.github.returnaction.fitness.challenge.publication.catalog.TaskSnapshot.Target("REPETITIONS", 10, "REP"));
+        var task = new CreateChallengeRequest.Task(1, (short) 3, (short) 7, "REPETITIONS", 10L);
+        var request = new CreateChallengeRequest("Group", null, ChallengeMode.GROUP, ChallengeVisibility.PUBLIC, 10L,
+            new CreateChallengeRequest.Participants(2, 3), new CreateChallengeRequest.Start(ChallengeStartMode.AT_SCHEDULE,
+            start, new CreateChallengeRequest.Extension(0, null)), List.of(new CreateChallengeRequest.Day(1, List.of(task))));
+        return new PublicationPayload(1, request, List.of(List.of(variation)));
+    }
+
+    @Autowired private PublicationTransactionService transactions;
+    @Autowired private PublicationProcessor processor;
+    @Autowired private tools.jackson.databind.ObjectMapper mapper;
+    @Autowired private ChallengeCreationOperationRepository operations;
+
+    private ChallengeCreationOperationEntity prepare(Instant start) {
+        return transactions.prepare(UUID.randomUUID(), UUID.randomUUID(), new byte[32],
+            mapper.writeValueAsString(samplePayload(start))).operation();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"RESERVED", "INSUFFICIENT_FUNDS", "UNAVAILABLE"})
+    void appliesReserveOutcome(String outcome) {
+        var op = prepare(Instant.now().plusSeconds(120));
+        var hold = UUID.randomUUID();
+        var stub = when(coinReservationClient.reserve(op.getId(), op.getCreatorUserId(), op.getChallengeId(), 10));
+        if (outcome.equals("UNAVAILABLE")) {
+            stub.thenThrow(io.grpc.Status.UNAVAILABLE.asRuntimeException());
+        } else {
+            var response = io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReserveCoinsForParticipationResponse.newBuilder()
+                .setJoinOperationId(op.getId().toString()).setOutcome(
+                    io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReserveOutcome.valueOf(outcome));
+            if (outcome.equals("RESERVED")) {
+                response.setHoldId(hold.toString());
+            }
+            stub.thenReturn(response.build());
+        }
+        processor.advance(op.getId());
+        var saved = operations.findById(op.getId()).orElseThrow();
+        switch (outcome) {
+            case "UNAVAILABLE" -> {
+                assertThat(saved.getState()).isEqualTo(ChallengeCreationOperationState.PENDING_RESERVE);
+                assertThat(saved.getAttemptCount()).isOne();
+                assertThat(saved.getNextAttemptAt()).isAfter(saved.getUpdatedAt());
+            }
+            case "RESERVED" -> assertThat(saved.getHoldId()).isEqualTo(hold);
+            default -> {
+                assertThat(saved.getState()).isEqualTo(ChallengeCreationOperationState.FAILED);
+                assertThat(saved.getFailureCode()).isEqualTo("insufficient_coins");
+            }
+        }
+    }
+
     @Container
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
 

@@ -1,5 +1,9 @@
 # Проверка спецификации 021
 
+## T4-06
+
+Три сценария `ChallengeServiceApplicationTest#appliesReserveOutcome` прошли на PostgreSQL с тестовым клиентом Coins. Проверены сохранение hold, окончательный insufficient_coins и сохранение PENDING_RESERVE со сроком повтора при UNAVAILABLE.
+
 ## T4-05
 
 `ChallengeServiceApplicationTest#commitsOneSnapshotBeforeReservation` прошёл на PostgreSQL 17 Testcontainers. Две конкурентные подготовки прочитали каталог по одному разу каждая и получили одну зафиксированную PENDING_RESERVE. Отдельное чтение после коммита подтвердило сохранённые данные варианта; тестовый токен отсутствовал в JSONB и захваченных логах. Прошли также 18 сценариев `TaskSnapshotFactoryTest`.

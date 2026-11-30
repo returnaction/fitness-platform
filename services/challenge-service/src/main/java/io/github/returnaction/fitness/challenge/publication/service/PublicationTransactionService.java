@@ -10,6 +10,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.security.MessageDigest;
 import java.util.UUID;
+import java.time.Instant;
+import java.util.Optional;
+import io.github.returnaction.fitness.challenge.publication.entity.ChallengeCreationOperationState;
 
 @Service
 @RequiredArgsConstructor
@@ -18,6 +21,30 @@ public class PublicationTransactionService {
     private final ChallengeCreationOperationRepository operations;
 
     public record Prepared(ChallengeCreationOperationEntity operation, boolean created) {}
+
+    @Transactional
+    public Optional<ChallengeCreationOperationEntity> claim(UUID id) {
+        var operation = operations.lockOperation(id).orElseThrow();
+        var now = Instant.now();
+        if (!operation.availableAt(now)) {
+            return Optional.empty();
+        }
+        operation.beginAttempt(now);
+        return Optional.of(operation);
+    }
+
+    @Transactional
+    public void recordReserve(UUID id, UUID hold, boolean insufficientFunds) {
+        var operation = operations.lockOperation(id).orElseThrow();
+        if (operation.getState() != ChallengeCreationOperationState.PENDING_RESERVE || operation.getReviewReason() != null) {
+            return;
+        }
+        if (insufficientFunds) {
+            operation.failed("insufficient_coins", Instant.now());
+        } else {
+            operation.reserved(hold, Instant.now());
+        }
+    }
 
     @Transactional
     public Prepared prepare(UUID creator, UUID key, byte[] fingerprint, String payload) {

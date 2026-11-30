@@ -94,6 +94,39 @@ public class ChallengeCreationOperationEntity {
         this.updatedAt = now;
     }
 
+    public boolean availableAt(Instant now) {
+        return nextAttemptAt != null && !nextAttemptAt.isAfter(now) && reviewReason == null;
+    }
+
+    public void beginAttempt(Instant now) {
+        int delay = switch (attemptCount) {
+            case 0 -> 5;
+            case 1 -> 15;
+            case 2 -> 30;
+            default -> 60;
+        };
+        attemptCount++;
+        updatedAt = now;
+        nextAttemptAt = now.plusSeconds(delay);
+    }
+
+    private void transition(ChallengeCreationOperationState next, Instant retryAt, Instant now) {
+        state = next;
+        updatedAt = now;
+        attemptCount = 0;
+        nextAttemptAt = retryAt;
+    }
+
+    public void reserved(UUID hold, Instant now) {
+        holdId = hold;
+        transition(ChallengeCreationOperationState.RESERVED, now, now);
+    }
+
+    public void failed(String reason, Instant now) {
+        failureCode = reason;
+        transition(ChallengeCreationOperationState.FAILED, null, now);
+    }
+
     public byte[] getRequestFingerprint() {
         return requestFingerprint.clone();
     }

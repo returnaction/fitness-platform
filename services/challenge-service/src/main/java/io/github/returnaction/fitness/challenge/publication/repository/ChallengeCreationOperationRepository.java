@@ -10,6 +10,10 @@ import java.util.UUID;
 
 public interface ChallengeCreationOperationRepository extends JpaRepository<ChallengeCreationOperationEntity, UUID> {
 
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select o from ChallengeCreationOperationEntity o where o.id = :id")
+    Optional<ChallengeCreationOperationEntity> lockOperation(@Param("id") UUID id);
+
     /**
      * Ищет предыдущую попытку публикации этого автора с тем же ключом.
      */
