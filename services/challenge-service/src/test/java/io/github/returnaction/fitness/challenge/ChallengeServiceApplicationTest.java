@@ -5,6 +5,20 @@ import io.github.returnaction.fitness.challenge.publication.entity.ChallengeCrea
 import io.github.returnaction.fitness.challenge.publication.entity.ChallengeCreationOperationState;
 import io.github.returnaction.fitness.challenge.publication.repository.ChallengeCreationOperationRepository;
 import jakarta.persistence.EntityManager;
+import io.github.returnaction.fitness.challenge.publication.catalog.ExerciseCatalogClient;
+import io.github.returnaction.fitness.challenge.publication.catalog.ExerciseCatalogResponse;
+import io.github.returnaction.fitness.challenge.publication.dto.CreateChallengeRequest;
+import io.github.returnaction.fitness.challenge.publication.entity.*;
+import io.github.returnaction.fitness.challenge.publication.service.*;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.boot.test.system.CapturedOutput;
+import java.util.List;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
@@ -36,6 +50,47 @@ class ChallengeServiceApplicationTest {
 
     @MockitoBean
     private CoinReservationClient coinReservationClient;
+
+    @MockitoBean
+    private ExerciseCatalogClient catalog;
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void commitsOneSnapshotBeforeReservation(@Autowired PublicationPreparationService preparation,
+                                            @Autowired ChallengeCreationOperationRepository operations,
+                                            CapturedOutput output) throws Exception {
+        var creator = UUID.randomUUID();
+        var key = UUID.randomUUID();
+        var token = "test-bearer-" + UUID.randomUUID();
+        var variation = new ExerciseCatalogResponse.Variation((short) 7, "V", "Variant", "Description", "Instructions", 1, 20, 1);
+        var exercise = new ExerciseCatalogResponse.Exercise((short) 3, "E", "Exercise", "Base", "REPETITIONS", (short) 7, List.of(variation));
+        var response = new ExerciseCatalogResponse(List.of(new ExerciseCatalogResponse.Category((short) 1, "C", "Category", List.of(exercise))));
+        var concurrent = new CyclicBarrier(2);
+        when(catalog.getCatalog(token)).thenAnswer(call -> {
+            concurrent.await(10, TimeUnit.SECONDS);
+            return response;
+        });
+        var task = new CreateChallengeRequest.Task(1, (short) 3, (short) 7, "REPETITIONS", 10L);
+        var request = new CreateChallengeRequest("Group", null, ChallengeMode.GROUP, ChallengeVisibility.PUBLIC,
+            10L, new CreateChallengeRequest.Participants(2, 3),
+            new CreateChallengeRequest.Start(ChallengeStartMode.WHEN_FULL, null, new CreateChallengeRequest.Extension(0, null)),
+            List.of(new CreateChallengeRequest.Day(1, List.of(task)), new CreateChallengeRequest.Day(2, List.of(task))));
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            var first = pool.submit(() -> preparation.prepare(creator, key, request, token));
+            var second = pool.submit(() -> preparation.prepare(creator, key, request, token));
+            var a = first.get(20, TimeUnit.SECONDS);
+            var b = second.get(20, TimeUnit.SECONDS);
+            assertThat(a.created()).isNotEqualTo(b.created());
+            var stored = operations.findByCreatorAndKey(creator, key).orElseThrow();
+            assertThat(stored.getId()).isEqualTo(a.operation().getId()).isEqualTo(b.operation().getId());
+            assertThat(stored.getChallengeId()).isEqualTo(b.operation().getChallengeId());
+            assertThat(stored.getState()).isEqualTo(ChallengeCreationOperationState.PENDING_RESERVE);
+            assertThat(stored.getPublicationPayload()).contains("Instructions", "REP", "Variant").doesNotContain(token);
+            verify(catalog, times(2)).getCatalog(token);
+            verifyNoInteractions(coinReservationClient);
+            assertThat(output.getAll()).doesNotContain(token);
+        }
+    }
 
     @Container
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");

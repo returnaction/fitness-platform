@@ -47,7 +47,7 @@ public class TaskSnapshotFactory {
             .flatMap(category -> category.exercises().stream())
             .filter(exercise -> exercise.id().equals(exerciseId))
             .findFirst()
-            .orElseThrow(() -> new IllegalArgumentException("No exercise with id " + exerciseId));
+            .orElseThrow(() -> new InvalidTaskField("exerciseId", "invalid_value"));
     }
 
     /**
@@ -59,8 +59,7 @@ public class TaskSnapshotFactory {
         return exercise.variations().stream()
             .filter(variation -> variation.id().equals(variationId))
             .findFirst()
-            .orElseThrow(() -> new IllegalArgumentException(
-                "No variation with id " + variationId + " for exercise " + exercise.id()));
+            .orElseThrow(() -> new InvalidTaskField("variationId", "invalid_value"));
     }
 
     /**
@@ -70,7 +69,7 @@ public class TaskSnapshotFactory {
         if (targetValue <= 0
             || targetValue < variation.minTarget()
             || targetValue > variation.maxTarget()) {
-            throw new IllegalArgumentException("Target is outside the allowed range");
+            throw new InvalidTaskField("targetValue", "out_of_range");
         }
 
         if (variation.targetStep() <= 0) {
@@ -78,7 +77,7 @@ public class TaskSnapshotFactory {
         }
 
         if (targetValue % variation.targetStep() != 0) {
-            throw new IllegalArgumentException("Target does not match the allowed step");
+            throw new InvalidTaskField("targetValue", "out_of_range");
         }
     }
 
@@ -87,13 +86,13 @@ public class TaskSnapshotFactory {
      */
     public String resolveUnit(ExerciseCatalogResponse.Exercise exercise, String requestedMetric) {
         if (!exercise.metric().equals(requestedMetric)) {
-            throw new IllegalArgumentException("Metric does not match the exercise");
+            throw new InvalidTaskField("metric", "invalid_value");
         }
 
         return switch (exercise.metric()) {
             case "REPETITIONS" -> "REP";
             case "DURATION" -> "SECOND";
-            default -> throw new IllegalArgumentException("Unsupported exercise metric");
+            default -> throw new InvalidTaskField("metric", "invalid_value");
         };
     }
 
