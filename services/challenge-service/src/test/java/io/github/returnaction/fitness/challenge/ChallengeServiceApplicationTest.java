@@ -1,6 +1,15 @@
 package io.github.returnaction.fitness.challenge;
 
 import io.github.returnaction.fitness.challenge.publication.grpc.CoinReservationClient;
+import io.github.returnaction.fitness.challenge.publication.entity.ChallengeCreationOperationEntity;
+import io.github.returnaction.fitness.challenge.publication.entity.ChallengeCreationOperationState;
+import io.github.returnaction.fitness.challenge.publication.repository.ChallengeCreationOperationRepository;
+import jakarta.persistence.EntityManager;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.annotation.Transactional;
+import java.time.Instant;
+import java.util.UUID;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -41,6 +50,41 @@ class ChallengeServiceApplicationTest {
 
     @LocalServerPort
     private int port;
+
+    @Test
+    @Transactional
+    void roundTripsNewPublicationOperation(@Autowired EntityManager entityManager,
+                                          @Autowired ChallengeCreationOperationRepository operations) {
+        UUID id = UUID.randomUUID();
+        UUID author = UUID.randomUUID();
+        UUID key = UUID.randomUUID();
+        UUID challenge = UUID.randomUUID();
+        byte[] fingerprint = {1, 2, 3};
+        Instant now = Instant.parse("2026-11-30T12:00:00Z");
+        entityManager.persist(new ChallengeCreationOperationEntity(id, author, key, fingerprint,
+            challenge, "{}", now));
+        UUID secondAuthor = UUID.randomUUID();
+        UUID secondOperation = UUID.randomUUID();
+        entityManager.persist(new ChallengeCreationOperationEntity(secondOperation, secondAuthor, key,
+            fingerprint, UUID.randomUUID(), "{}", now));
+        entityManager.flush();
+        entityManager.clear();
+
+        assertTrue(operations.findByCreatorAndKey(author, UUID.randomUUID()).isEmpty());
+        assertEquals(secondOperation, operations.findByCreatorAndKey(secondAuthor, key).orElseThrow().getId());
+        var stored = operations.findByCreatorAndKey(author, key).orElseThrow();
+        assertEquals(id, stored.getId());
+        assertEquals(author, stored.getCreatorUserId());
+        assertEquals(key, stored.getIdempotencyKey());
+        assertArrayEquals(fingerprint, stored.getRequestFingerprint());
+        assertEquals(challenge, stored.getChallengeId());
+        assertEquals("{}", stored.getPublicationPayload());
+        assertEquals(ChallengeCreationOperationState.PENDING_RESERVE, stored.getState());
+        assertEquals(now, stored.getNextAttemptAt());
+        assertEquals(0, stored.getAttemptCount());
+        assertEquals(now, stored.getCreatedAt());
+        assertEquals(now, stored.getUpdatedAt());
+    }
 
     @Test
     void healthIsAvailableAndOtherRequestsAreDenied() throws Exception {
