@@ -6,6 +6,7 @@ import com.nimbusds.jose.crypto.MACSigner;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import io.github.returnaction.fitness.challenge.shared.web.RequestIdFilter;
+import io.github.returnaction.fitness.challenge.shared.web.configuration.ServletFiltersConfiguration;
 import io.github.returnaction.fitness.challenge.shared.web.error.ApiExceptionHandler;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -16,6 +17,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.TestComponent;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.core.Ordered;
 import org.springframework.context.annotation.Import;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -50,10 +53,17 @@ class ChallengeHttpSecurityTest {
 
     @BeforeEach
     void setUp(@Autowired WebApplicationContext context,
+               @Autowired FilterRegistrationBean<RequestIdFilter> requestIdRegistration,
                @Autowired @Qualifier("springSecurityFilterChain") Filter securityChain) {
         mvc = MockMvcBuilders.webAppContextSetup(context)
-            .addFilters(new RequestIdFilter(), securityChain)
+            .addFilters(requestIdRegistration.getFilter(), securityChain)
             .build();
+    }
+
+    @Test
+    void registersRequestIdBeforeSecurityForAllPaths(@Autowired FilterRegistrationBean<RequestIdFilter> registration) {
+        assertThat(registration.getOrder()).isEqualTo(Ordered.HIGHEST_PRECEDENCE);
+        assertThat(registration.getUrlPatterns()).containsExactly("/*");
     }
 
     @Test
@@ -114,7 +124,8 @@ class ChallengeHttpSecurityTest {
     @TestConfiguration
     @EnableWebMvc
     @EnableWebSecurity
-    @Import({SecurityConfiguration.class, SecurityExceptionHandler.class, ApiExceptionHandler.class, Probe.class})
+    @Import({ServletFiltersConfiguration.class, SecurityConfiguration.class, SecurityExceptionHandler.class,
+        ApiExceptionHandler.class, Probe.class})
     static class Config {
     }
 
