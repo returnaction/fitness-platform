@@ -20,11 +20,19 @@ public class PublicationRequestFingerprint {
      * Возвращает дни и задания в стабильном порядке для вычисления отпечатка.
      */
     private List<CreateChallengeRequest.Day> orderedDays(CreateChallengeRequest request) {
+        if (request.days() == null) {
+            return null;
+        }
+        var byDay = Comparator.comparing(CreateChallengeRequest.Day::dayNumber, Comparator.nullsFirst(Integer::compare));
+        var byPosition = Comparator.comparing(CreateChallengeRequest.Task::position, Comparator.nullsFirst(Integer::compare));
         return request.days().stream()
-            .sorted(Comparator.comparing(CreateChallengeRequest.Day::dayNumber))
+            .sorted(Comparator.nullsFirst(byDay))
             .map(day -> {
+                if (day == null || day.tasks() == null) {
+                    return day;
+                }
                 List<CreateChallengeRequest.Task> orderedTasks = day.tasks().stream()
-                    .sorted(Comparator.comparing(CreateChallengeRequest.Task::position))
+                    .sorted(Comparator.nullsFirst(byPosition))
                     .toList();
 
                 return new CreateChallengeRequest.Day(day.dayNumber(), orderedTasks);

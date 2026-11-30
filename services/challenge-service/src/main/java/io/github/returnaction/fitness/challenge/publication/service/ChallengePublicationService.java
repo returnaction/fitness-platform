@@ -16,6 +16,7 @@ import org.springframework.stereotype.Service;
 import java.security.MessageDigest;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 @Service
 @RequiredArgsConstructor
@@ -24,7 +25,12 @@ public class ChallengePublicationService {
     private final ChallengeCreationOperationRepository operationRepository;
     private final PublicationRequestFingerprint requestFingerprint;
 
-    public Optional<ResponseEntity<?>> findPreviousResponse(UUID creatorUserId,
+    public ResponseEntity<?> replayOrCreate(UUID creatorUserId, UUID idempotencyKey, CreateChallengeRequest request,
+                                            Supplier<ResponseEntity<?>> newPublication) {
+        return findPreviousResponse(creatorUserId, idempotencyKey, request).orElseGet(newPublication);
+    }
+
+    private Optional<ResponseEntity<?>> findPreviousResponse(UUID creatorUserId,
                                                             UUID idempotencyKey,
                                                             CreateChallengeRequest request) {
 
