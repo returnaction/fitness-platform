@@ -3,7 +3,9 @@ package io.github.returnaction.fitness.challenge.publication.service;
 import io.github.returnaction.fitness.challenge.publication.entity.ChallengeCreationOperationEntity;
 import io.github.returnaction.fitness.challenge.publication.grpc.CoinReservationClient;
 import io.grpc.StatusRuntimeException;
-import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseOutcome;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import lombok.extern.slf4j.Slf4j;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseReason;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -12,6 +14,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.util.UUID;
 
 @Service
+@Slf4j
 @RequiredArgsConstructor
 public class PublicationProcessor {
     private final PublicationTransactionService transactions;
@@ -24,6 +27,9 @@ public class PublicationProcessor {
             return;
         }
         var operation = claimed.get();
+        if (!operation.getCreatedAt().plus(5, ChronoUnit.MINUTES).isAfter(Instant.now())) {
+            log.warn("Publication pending for five minutes: operation={}", id);
+        }
         try {
             switch (operation.getState()) {
                 case PENDING_RESERVE -> reserve(operation);

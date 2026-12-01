@@ -1,5 +1,9 @@
 # Проверка спецификации 021
 
+## T4-10
+
+`recoveryUsesPersistedRetrySchedule` и `replacementWorkerResumesCommittedReservation` прошли на PostgreSQL. Проверены интервалы 5/15/30/60/60 секунд, постоянный ID команды, предупреждение после 5 минут и продолжение RESERVED новым экземпляром обработчика в отдельном Spring-контексте. Перезапуск процесса относится к T5-03.
+
 ## T4-09
 
 Тест `CoinReservationClientTest#rejectsMalformedReserveReplies` проверил четыре нарушения контракта. На PostgreSQL `stopsReleaseOnHoldMismatch` подтвердил сохранение RELEASING, причины отказа и review_reason, очистку next_attempt_at и один вызов Coins после двух запусков обработчика. Проверки временных исходов резерва и возврата также прошли.

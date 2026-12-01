@@ -208,6 +208,44 @@ class ChallengeServiceApplicationTest {
         verify(coinReservationClient).release(any(), any(), any(), any());
     }
 
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void recoveryUsesPersistedRetrySchedule(
+            @Autowired io.github.returnaction.fitness.challenge.publication.worker.PublicationRecoveryWorker worker,
+            @Autowired org.springframework.jdbc.core.simple.JdbcClient jdbc, CapturedOutput output) {
+        var op = prepare(Instant.now().plusSeconds(120));
+        jdbc.sql("UPDATE challenge_creation_operations SET created_at=now()-interval '6 minutes' WHERE id=?")
+            .param(op.getId()).update();
+        when(coinReservationClient.reserve(op.getId(), op.getCreatorUserId(), op.getChallengeId(), 10))
+            .thenThrow(io.grpc.Status.UNAVAILABLE.asRuntimeException());
+        for (int delay : new int[]{5,15,30,60,60}) {
+            worker.recover();
+            var stored = operations.findById(op.getId()).orElseThrow();
+            assertThat(stored.getNextAttemptAt()).isEqualTo(stored.getUpdatedAt().plusSeconds(delay));
+            assertThat(operations.dueOperations()).doesNotContain(op.getId());
+            jdbc.sql("UPDATE challenge_creation_operations SET next_attempt_at=now() WHERE id=?").param(op.getId()).update();
+        }
+        assertThat(output.getAll()).contains("Publication pending for five minutes: operation=" + op.getId());
+        verify(coinReservationClient, times(5)).reserve(op.getId(), op.getCreatorUserId(), op.getChallengeId(), 10);
+    }
+
+    @Test
+    void replacementWorkerResumesCommittedReservation() {
+        var op = prepare(Instant.now().plusSeconds(120));
+        transactions.recordReserve(op.getId(), UUID.randomUUID(), false);
+        try (var replacement = new org.springframework.context.annotation.AnnotationConfigApplicationContext()) {
+            replacement.registerBean(ChallengeCreationOperationRepository.class, () -> operations);
+            replacement.registerBean(PublicationTransactionService.class, () -> transactions);
+            replacement.registerBean(CoinReservationClient.class, () -> coinReservationClient);
+            replacement.registerBean(tools.jackson.databind.ObjectMapper.class, () -> mapper);
+            replacement.register(PublicationProcessor.class,
+                io.github.returnaction.fitness.challenge.publication.worker.PublicationRecoveryWorker.class);
+            replacement.refresh();
+            replacement.getBean(io.github.returnaction.fitness.challenge.publication.worker.PublicationRecoveryWorker.class).recover();
+        }
+        assertThat(operations.findById(op.getId()).orElseThrow().getState()).isEqualTo(ChallengeCreationOperationState.SUCCEEDED);
+    }
+
     @Container
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
 

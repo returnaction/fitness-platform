@@ -2,5 +2,8 @@ spring:
   config:
     import:
       - classpath:test-environment.properties
+challenge:
+  recovery:
+    cron: "-"
 server:
   port: 0

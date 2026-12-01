@@ -14,6 +14,14 @@ public interface ChallengeCreationOperationRepository extends JpaRepository<Chal
     @Query("select o from ChallengeCreationOperationEntity o where o.id = :id")
     Optional<ChallengeCreationOperationEntity> lockOperation(@Param("id") UUID id);
 
+    @Query(value = """
+        SELECT id FROM challenge_creation_operations
+        WHERE next_attempt_at <= now() AND review_reason IS NULL
+          AND state IN ('PENDING_RESERVE','RESERVED','RELEASING')
+        ORDER BY next_attempt_at, id LIMIT 100
+        """, nativeQuery = true)
+    java.util.List<UUID> dueOperations();
+
     /**
      * Ищет предыдущую попытку публикации этого автора с тем же ключом.
      */

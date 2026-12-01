@@ -35,6 +35,8 @@ management:
 server:
   port: ${SERVER_PORT}
 challenge:
+  recovery:
+    cron: "*/5 * * * * *"
   coins-grpc:
     host: ${CHALLENGE_COINS_GRPC_HOST}
     port: ${CHALLENGE_COINS_GRPC_PORT}
