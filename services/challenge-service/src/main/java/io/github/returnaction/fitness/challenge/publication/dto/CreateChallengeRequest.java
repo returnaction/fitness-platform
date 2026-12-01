@@ -5,7 +5,6 @@ import io.github.returnaction.fitness.challenge.publication.entity.ChallengeMode
 import io.github.returnaction.fitness.challenge.publication.entity.ChallengeStartMode;
 import io.github.returnaction.fitness.challenge.publication.entity.ChallengeVisibility;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.Future;
 import org.hibernate.validator.constraints.CodePointLength;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -44,7 +43,7 @@ public record CreateChallengeRequest(
 
     public record Start(
         @NotNull ChallengeStartMode mode,
-        @Future Instant scheduledAt,
+        Instant scheduledAt,
         @NotNull @Valid Extension extension
     ) {
     }

@@ -22,7 +22,7 @@ class ChallengeProgramValidationTest {
 
     private void validate(String body) {
         try (var factory = Validation.buildDefaultValidatorFactory()) {
-            new ChallengeProgramValidator(new SpringValidatorAdapter(factory.getValidator()))
+            new ChallengeProgramValidator(new SpringValidatorAdapter(factory.getValidator()), java.time.Clock.systemUTC())
                 .validateNew(reader.read(mapper.readTree(body)));
         }
     }

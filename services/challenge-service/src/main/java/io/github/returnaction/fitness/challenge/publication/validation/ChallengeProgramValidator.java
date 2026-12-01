@@ -25,6 +25,8 @@ public class ChallengeProgramValidator implements Validator {
 
     private final SpringValidatorAdapter beanValidator;
 
+    private final java.time.Clock clock;
+
     public void validateNew(CreateChallengeRequest request) {
         var errors = new BeanPropertyBindingResult(request, "program");
         beanValidator.validate(request, errors);
@@ -89,6 +91,10 @@ public class ChallengeProgramValidator implements Validator {
 
         if (start.mode() == ChallengeStartMode.AT_SCHEDULE && start.scheduledAt() == null) {
             errors.rejectValue("start.scheduledAt", "required");
+        }
+
+        if (start.scheduledAt() != null && !start.scheduledAt().isAfter(clock.instant())) {
+            errors.rejectValue("start.scheduledAt", "invalid_value");
         }
 
         if (start.mode() == ChallengeStartMode.WHEN_FULL && start.scheduledAt() != null) {

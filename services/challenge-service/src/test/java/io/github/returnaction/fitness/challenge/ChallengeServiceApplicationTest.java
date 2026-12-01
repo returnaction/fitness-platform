@@ -320,12 +320,15 @@ class ChallengeServiceApplicationTest {
         var request = MockMvcRequestBuilders.post("/api/v1/challenges")
             .header("Authorization", bearer(author)).header("Idempotency-Key", UUID.randomUUID().toString())
             .contentType("application/json");
-        var program = mapper.writeValueAsString(samplePayload(Instant.now().plusSeconds(120)).program());
+        var start = Instant.now().plusSeconds(120);
+        var program = mapper.writeValueAsString(samplePayload(start).program());
         var mvc = mvc();
         int expected = available ? 201 : 202;
         var first = mvc.perform(request.content(program)).andReturn().getResponse();
         assertThat(first.getStatus()).as(first.getContentAsString()).isEqualTo(expected);
+        when(clock.instant()).thenReturn(start.plusSeconds(1));
         var replay = mvc.perform(request.content(program)).andReturn().getResponse();
+        assertThat(replay.getStatus()).isEqualTo(expected);
         assertThat(replay.getContentAsString()).isEqualTo(first.getContentAsString());
         assertThat(mvc.perform(request.content(program.replace("Group", "Changed"))).andReturn().getResponse().getStatus()).isEqualTo(409);
         verify(catalog).getCatalog(anyString());
