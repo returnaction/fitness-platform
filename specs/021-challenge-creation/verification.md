@@ -1,5 +1,9 @@
 # Проверка спецификации 021
 
+## T4-13
+
+`RouteValidationTest` и `JwtValidationTest` прошли на HTTP-порту Gateway. Оба защищённых маршрута передают Bearer, тело и Idempotency-Key в Challenge upstream; сквозной запуск с реальным Challenge выполняется в T5. В `services/gateway-service/.env` локальное значение `CHALLENGE_HTTP_BASE_URL=http://127.0.0.1:8083` задаёт адрес Challenge.
+
 ## T4-12
 
 `servesOwnerStatusAndHidesOtherOperations` через рабочий MVC-контроллер с PostgreSQL проверил PENDING, SUCCEEDED, FAILED и одинаковое тело 404 для неизвестной и чужой операции при одном requestId.

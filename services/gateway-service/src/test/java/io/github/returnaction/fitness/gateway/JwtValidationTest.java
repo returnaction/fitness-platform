@@ -65,6 +65,7 @@ class JwtValidationTest {
     private static final TestUpstream UPSTREAM = new TestUpstream();
     private static final TestUpstream ACCOUNTS = new TestUpstream();
     private static final TestUpstream COINS = new TestUpstream();
+    private static final TestUpstream CHALLENGE = new TestUpstream();
     private static final TestUpstream EXERCISE_CATALOG = new TestUpstream();
 
     @DynamicPropertySource
@@ -72,6 +73,7 @@ class JwtValidationTest {
         registry.add("gateway.upstreams.services.IDENTITY.base-url", UPSTREAM::baseUrl);
         registry.add("gateway.upstreams.services.ACCOUNT.base-url", ACCOUNTS::baseUrl);
         registry.add("gateway.upstreams.services.COINS.base-url", COINS::baseUrl);
+        registry.add("gateway.upstreams.services.CHALLENGE.base-url", CHALLENGE::baseUrl);
         registry.add("gateway.upstreams.services.EXERCISE_CATALOG.base-url", EXERCISE_CATALOG::baseUrl);
     }
 
@@ -80,6 +82,7 @@ class JwtValidationTest {
         UPSTREAM.close();
         ACCOUNTS.close();
         COINS.close();
+        CHALLENGE.close();
         EXERCISE_CATALOG.close();
     }
 
@@ -110,6 +113,7 @@ class JwtValidationTest {
         UPSTREAM.calls.set(0);
         ACCOUNTS.calls.set(0);
         COINS.calls.set(0);
+        CHALLENGE.calls.set(0);
         EXERCISE_CATALOG.calls.set(0);
         ACCOUNTS.status.set(200);
         COINS.status.set(200);
@@ -300,18 +304,20 @@ class JwtValidationTest {
         String body = "{ \"value\" : \"исходное тело\" }";
         try (var client = HttpClient.newHttpClient()) {
             for (var route : GatewayRouteCatalog.routes()) {
+                String path = route.path().replace("{operationId}", UUID.randomUUID().toString());
                 boolean accountsRoute = route.path().equals("/api/v1/accounts/me");
                 var target = switch (route.upstream()) {
                     case IDENTITY -> UPSTREAM;
                     case ACCOUNT -> ACCOUNTS;
                     case COINS -> COINS;
+                    case CHALLENGE -> CHALLENGE;
                     case EXERCISE_CATALOG -> EXERCISE_CATALOG;
                 };
                 var other = accountsRoute ? UPSTREAM : ACCOUNTS;
                 int otherCalls = other.calls.get();
                 String requestBody = route.method().name().equals("GET")
                         || route.path().equals("/api/v1/coins/daily-reward/claims") ? "" : body;
-                var outgoing = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + route.path()))
+                var outgoing = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
                         .header("Authorization", "Bearer " + token)
                         .header("Content-Type", "application/json")
                         .header("Accept", "application/json")
@@ -339,7 +345,7 @@ class JwtValidationTest {
                 }
                 var received = target.received.get();
                 assertThat(received.method()).isEqualTo(route.method().name());
-                assertThat(received.path()).isEqualTo(route.path());
+                assertThat(received.path()).isEqualTo(path);
                 assertThat(received.body()).isEqualTo(requestBody);
                 assertThat(received.header("Content-Type")).isEqualTo("application/json");
                 assertThat(received.header("Accept")).isEqualTo("application/json");
@@ -358,7 +364,8 @@ class JwtValidationTest {
         assertThat(ACCOUNTS.calls.get()).isEqualTo(2);
         assertThat(COINS.calls.get()).isEqualTo(3);
         assertThat(EXERCISE_CATALOG.calls.get()).isEqualTo(1);
-        verify(sessions, times(7)).isActive(ArgumentMatchers.any(), ArgumentMatchers.any(),
+        assertThat(CHALLENGE.calls.get()).isEqualTo(2);
+        verify(sessions, times(9)).isActive(ArgumentMatchers.any(), ArgumentMatchers.any(),
                 ArgumentMatchers.any(), ArgumentMatchers.any());
     }
 
