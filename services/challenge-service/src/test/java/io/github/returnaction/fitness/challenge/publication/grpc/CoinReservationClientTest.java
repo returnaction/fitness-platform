@@ -11,9 +11,11 @@ import io.grpc.netty.shaded.io.grpc.netty.NettyServerBuilder;
 import io.grpc.netty.shaded.io.netty.handler.ssl.ClientAuth;
 import io.grpc.stub.StreamObserver;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.*;
+import java.io.BufferedReader;
 import java.net.InetSocketAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Properties;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -27,10 +29,11 @@ class CoinReservationClientTest {
 
     @Test
     void rejectsMalformedReserveReplies() {
-        var id = UUID.randomUUID();
-        var result = ReserveCoinsForParticipationResponse.newBuilder().setJoinOperationId(id.toString())
+        UUID id = UUID.randomUUID();
+        ReserveCoinsForParticipationResponse.Builder result = ReserveCoinsForParticipationResponse.newBuilder()
+            .setJoinOperationId(id.toString())
             .setOutcome(ReserveOutcome.RESERVED);
-        for (var reply : java.util.List.of(result.build(), result.setHoldId("abc").build(),
+        for (ReserveCoinsForParticipationResponse reply : List.of(result.build(), result.setHoldId("abc").build(),
                 result.setHoldId(UUID.randomUUID().toString()).setOutcome(ReserveOutcome.INSUFFICIENT_FUNDS).build(),
                 result.setOutcome(ReserveOutcome.RESERVED).setJoinOperationId(UUID.randomUUID().toString()).build())) {
             org.assertj.core.api.Assertions.assertThatThrownBy(() -> CoinReservationClient.validateReserve(id, reply))
@@ -40,16 +43,16 @@ class CoinReservationClientTest {
 
     @Test
     void rejectsReleaseAcknowledgementsForDifferentCommandOrHold() {
-        var command = UUID.randomUUID();
-        var hold = UUID.randomUUID();
-        var released = ReleaseReservedCoinsResponse.newBuilder()
+        UUID command = UUID.randomUUID();
+        UUID hold = UUID.randomUUID();
+        ReleaseReservedCoinsResponse released = ReleaseReservedCoinsResponse.newBuilder()
             .setReleaseOperationId(command.toString()).setHoldId(hold.toString())
             .setOutcome(ReleaseOutcome.RELEASED).build();
-        var replies = java.util.List.of(
+        List<ReleaseReservedCoinsResponse> replies = List.of(
             released.toBuilder().setReleaseOperationId(UUID.randomUUID().toString()).build(),
             released.toBuilder().setHoldId(UUID.randomUUID().toString()).build(),
             released.toBuilder().clearOutcome().build());
-        for (var reply : replies) {
+        for (ReleaseReservedCoinsResponse reply : replies) {
             org.assertj.core.api.Assertions.assertThatThrownBy(() ->
                 CoinReservationClient.validateRelease(command, hold, reply))
                 .isInstanceOf(InvalidCoinsResponseException.class);
@@ -59,7 +62,7 @@ class CoinReservationClientTest {
     @Test
     void closesChannelWhenSpringContextStops() {
         ManagedChannel channel = mock(ManagedChannel.class);
-        try (var context = new AnnotationConfigApplicationContext()) {
+        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
             context.registerBean(CoinReservationClient.class, () -> new CoinReservationClient(channel, 3));
             context.refresh();
         }
@@ -71,7 +74,7 @@ class CoinReservationClientTest {
     void createsClientFromLocalSettingsAndCertificates() throws Exception {
         Path root = Path.of("../..").toAbsolutePath().normalize();
         Properties environment = new Properties();
-        try (var reader = Files.newBufferedReader(root.resolve("services/challenge-service/.env"))) {
+        try (BufferedReader reader = Files.newBufferedReader(root.resolve("services/challenge-service/.env"))) {
             environment.load(reader);
         }
         Properties settings = new Properties();
@@ -83,7 +86,7 @@ class CoinReservationClientTest {
         settings.setProperty("challenge.coins-grpc.trust-certificate", root.resolve(environment.getProperty("CHALLENGE_COINS_GRPC_TRUST_CERTIFICATE")).toString());
 
         ManagedChannel channel;
-        try (var context = new AnnotationConfigApplicationContext()) {
+        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
             context.getEnvironment().getPropertySources().addFirst(new PropertiesPropertySource("local", settings));
             context.register(CoinReservationClient.class);
             context.refresh();

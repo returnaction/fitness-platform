@@ -8,6 +8,7 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -47,7 +48,7 @@ class ExerciseCatalogClientTest {
             byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", "application/json");
             exchange.sendResponseHeaders(status, bytes.length);
-            try (var output = exchange.getResponseBody()) {
+            try (OutputStream output = exchange.getResponseBody()) {
                 output.write(bytes);
             }
         });
@@ -67,7 +68,7 @@ class ExerciseCatalogClientTest {
         assertThat(method.get()).isEqualTo("GET");
         assertThat(path.get()).isEqualTo("/api/v1/exercise-catalog");
         assertThat(authorization.get()).isEqualTo("Bearer test-token");
-        var exercise = response.categories().getFirst().exercises().getFirst();
+        ExerciseCatalogResponse.Exercise exercise = response.categories().getFirst().exercises().getFirst();
         assertThat(exercise.id()).isEqualTo((short) 2);
         assertThat(exercise.metric()).isEqualTo("REPETITIONS");
         assertThat(exercise.variations().getFirst().instructions()).isEqualTo("Stand up");

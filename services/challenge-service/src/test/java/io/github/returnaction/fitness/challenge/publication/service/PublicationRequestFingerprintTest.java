@@ -23,8 +23,8 @@ class PublicationRequestFingerprintTest {
 
     @Test
     void ignoresArrayOrderWhenNumbersStayTheSame() {
-        var original = fingerprint.calculate(request(10, first, second));
-        var reordered = request(10, second, new Day(1, List.of(pushUp, squat)));
+        byte[] original = fingerprint.calculate(request(10, first, second));
+        CreateChallengeRequest reordered = request(10, second, new Day(1, List.of(pushUp, squat)));
 
         assertThat(original).hasSize(32).containsExactly(fingerprint.calculate(reordered));
     }
@@ -37,7 +37,7 @@ class PublicationRequestFingerprintTest {
 
     @Test
     void detectsReassignedTaskPositions() {
-        var swapped = new Day(1, List.of(task(1, 2), task(2, 1)));
+        Day swapped = new Day(1, List.of(task(1, 2), task(2, 1)));
         assertThat(fingerprint.calculate(request(10, first, second)))
             .isNotEqualTo(fingerprint.calculate(request(10, swapped, second)));
     }

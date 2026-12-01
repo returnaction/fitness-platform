@@ -85,7 +85,7 @@ public class ChallengeAuthenticationFilter extends OncePerRequestFilter {
         }
 
         String token = authorization.substring(7);
-        var claims = SignedJWT.parse(token).getJWTClaimsSet();
+        JWTClaimsSet claims = SignedJWT.parse(token).getJWTClaimsSet();
 
         String subject = claims.getSubject();
         if (subject == null) {
@@ -98,7 +98,7 @@ public class ChallengeAuthenticationFilter extends OncePerRequestFilter {
             throw new BadCredentialsException("Invalid authentication context.");
         }
 
-        var authorities = readAuthorities(claims);
+        List<GrantedAuthority> authorities = readAuthorities(claims);
 
         return new UsernamePasswordAuthenticationToken(userId, null, authorities);
     }

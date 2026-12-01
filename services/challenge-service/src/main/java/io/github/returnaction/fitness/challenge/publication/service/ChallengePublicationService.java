@@ -14,6 +14,7 @@ import io.github.returnaction.fitness.challenge.publication.grpc.InvalidCoinsRes
 import io.github.returnaction.fitness.challenge.publication.repository.ChallengeCreationOperationRepository;
 import io.github.returnaction.fitness.challenge.shared.web.error.ApiErrorResponse;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseReason;
+import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReserveCoinsForParticipationResponse;
 import static io.github.returnaction.fitness.challenge.publication.entity.ChallengeCreationOperationState.PENDING_RESERVE;
 import static io.github.returnaction.fitness.challenge.publication.entity.ChallengeCreationOperationState.RESERVED;
 import static io.github.returnaction.fitness.challenge.publication.entity.ChallengeCreationOperationState.RELEASING;
@@ -52,13 +53,14 @@ public class ChallengePublicationService {
             operationRepository.findByCreatorAndKey(author, idempotencyKey);
         if (previous.isPresent()) {
             // Повтор можно вернуть даже после даты старта и при недоступном Catalog.
-            var operation = previous.get();
+            ChallengeCreationOperationEntity operation = previous.get();
             PublicationRequestFingerprint.requireMatch(operation.getRequestFingerprint(), fingerprint);
             return publicationResult(operation);
         }
 
         PublicationPayload payload = preparation.validateProgramAndCollectSnapshots(request, token);
-        var registration = transactions.savePublicationRequest(author, idempotencyKey, fingerprint, payload);
+        PublicationTransactionService.Registration registration =
+            transactions.savePublicationRequest(author, idempotencyKey, fingerprint, payload);
         if (!registration.createdByThisRequest()) {
             // Параллельный POST первым сохранил заявку и начал публикацию.
             return publicationResult(registration.operation());
@@ -70,7 +72,7 @@ public class ChallengePublicationService {
     private PublicationResult publishNewChallenge(UUID id) {
         try {
             reserveAuthorStake(id);
-            var operation = loadOperation(id);
+            ChallengeCreationOperationEntity operation = loadOperation(id);
 
             if (operation.getState() == RESERVED) {
                 finalizeReservedPublication(id);
@@ -102,15 +104,15 @@ public class ChallengePublicationService {
     }
 
     private void reserveAuthorStake(UUID id) {
-        var attempt = transactions.tryStartAttempt(id, PENDING_RESERVE);
+        Optional<ChallengeCreationOperationEntity> attempt = transactions.tryStartAttempt(id, PENDING_RESERVE);
         if (attempt.isEmpty()) {
             return;
         }
-        var operation = attempt.get();
-        var payload = mapper.readValue(operation.getPublicationPayload(), PublicationPayload.class);
+        ChallengeCreationOperationEntity operation = attempt.get();
+        PublicationPayload payload = mapper.readValue(operation.getPublicationPayload(), PublicationPayload.class);
         try {
-            var result = coins.reserve(id, operation.getCreatorUserId(), operation.getChallengeId(),
-                payload.program().stakeAmount());
+            ReserveCoinsForParticipationResponse result = coins.reserve(id, operation.getCreatorUserId(),
+                operation.getChallengeId(), payload.program().stakeAmount());
             switch (result.getOutcome()) {
                 case RESERVED -> transactions.confirmReservation(id, UUID.fromString(result.getHoldId()));
                 case INSUFFICIENT_FUNDS -> transactions.rejectInsufficientFunds(id);
@@ -129,11 +131,11 @@ public class ChallengePublicationService {
     }
 
     private void releaseAuthorStake(UUID id) {
-        var attempt = transactions.tryStartAttempt(id, RELEASING);
+        Optional<ChallengeCreationOperationEntity> attempt = transactions.tryStartAttempt(id, RELEASING);
         if (attempt.isEmpty()) {
             return;
         }
-        var operation = attempt.get();
+        ChallengeCreationOperationEntity operation = attempt.get();
         try {
             coins.release(operation.getReleaseOperationId(), operation.getHoldId(),
                 operation.getChallengeId(), ReleaseReason.JOIN_NOT_CONFIRMED);
@@ -165,7 +167,7 @@ public class ChallengePublicationService {
     }
 
     public OperationResponse status(UUID author, UUID id, String requestId) {
-        var operation = operationRepository.findByIdAndCreatorUserId(id, author)
+        ChallengeCreationOperationEntity operation = operationRepository.findByIdAndCreatorUserId(id, author)
             .orElseThrow(OperationNotFoundException::new);
         return switch (operation.getState()) {
             case PENDING_RESERVE, RESERVED, RELEASING -> new OperationResponse(id, "PENDING", null, null);

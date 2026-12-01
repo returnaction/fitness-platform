@@ -73,7 +73,8 @@ public class CoinReservationClient {
             .setAmount(amount)
             .build();
 
-        var result = stub.withDeadlineAfter(deadlineSeconds, TimeUnit.SECONDS).reserveCoinsForParticipation(request);
+        ReserveCoinsForParticipationResponse result =
+            stub.withDeadlineAfter(deadlineSeconds, TimeUnit.SECONDS).reserveCoinsForParticipation(request);
         return validateReserve(joinOperationId, result);
     }
 
@@ -103,7 +104,8 @@ public class CoinReservationClient {
             .setReason(reason)
             .build();
 
-        var result = stub.withDeadlineAfter(deadlineSeconds, TimeUnit.SECONDS).releaseReservedCoins(request);
+        ReleaseReservedCoinsResponse result =
+            stub.withDeadlineAfter(deadlineSeconds, TimeUnit.SECONDS).releaseReservedCoins(request);
         return validateRelease(releaseOperationId, holdId, result);
     }
 

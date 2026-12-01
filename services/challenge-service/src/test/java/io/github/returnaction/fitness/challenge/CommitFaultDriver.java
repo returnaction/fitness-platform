@@ -24,12 +24,12 @@ public class CommitFaultDriver extends org.postgresql.Driver {
     @Override
     public Connection connect(String url, Properties info) throws SQLException {
         if (!acceptsURL(url)) return null;
-        var delegate = new org.postgresql.Driver().connect(url.substring(PREFIX.length()), info);
+        Connection delegate = new org.postgresql.Driver().connect(url.substring(PREFIX.length()), info);
         String directory = System.getenv("FITNESS_TEST_COMMIT_FAULT_DIR");
         Path signals = directory == null ? null : Path.of(directory);
         return (Connection) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{Connection.class},
             (proxy, method, args) -> {
-                var current = fault.get();
+                Fault current = fault.get();
                 if (signals != null && method.getName().equals("prepareStatement")
                         && args[0] instanceof String sql && sql.startsWith("insert into challenges ")) {
                     // Arm this transaction alone, after the reserve has committed in Coins.

@@ -4,6 +4,7 @@ import io.github.returnaction.fitness.challenge.publication.dto.CreateChallengeR
 import java.time.Clock;
 import io.github.returnaction.fitness.challenge.publication.exception.InvalidProgramException;
 import jakarta.validation.Validation;
+import jakarta.validation.ValidatorFactory;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -22,7 +23,7 @@ class ChallengeProgramValidationTest {
     private final JsonMapper mapper = JsonMapper.builder().build();
 
     private void validate(String body) {
-        try (var factory = Validation.buildDefaultValidatorFactory()) {
+        try (ValidatorFactory factory = Validation.buildDefaultValidatorFactory()) {
             new ChallengeProgramValidator(new SpringValidatorAdapter(factory.getValidator()), Clock.systemUTC())
                 .validateNew(mapper.readValue(body, CreateChallengeRequest.class));
         }

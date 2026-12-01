@@ -29,6 +29,8 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.junit.jupiter.web.SpringJUnitWebConfig;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -73,7 +75,7 @@ class ChallengeHttpSecurityTest {
     @Test
     void exposesAuthorOnBothRoutesWithoutCreatingSession() throws Exception {
         String bearer = bearer(AUTHOR.toString());
-        var publication = mvc.perform(post(PUBLICATION).header("Authorization", bearer))
+        MvcResult publication = mvc.perform(post(PUBLICATION).header("Authorization", bearer))
             .andExpect(status().isOk()).andExpect(content().string(AUTHOR.toString())).andReturn();
         assertThat(publication.getRequest().getSession(false)).isNull();
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
@@ -88,7 +90,7 @@ class ChallengeHttpSecurityTest {
     @ValueSource(strings = {"malformed", "invalid-subject"})
     void rejectsMissingOrInvalidAuthentication(String input) throws Exception {
         String requestId = UUID.randomUUID().toString();
-        var request = post(PUBLICATION).header("X-Request-Id", requestId);
+        MockHttpServletRequestBuilder request = post(PUBLICATION).header("X-Request-Id", requestId);
         if (input != null) {
             request.header("Authorization", input.equals("malformed") ? "Bearer malformed" : bearer(input));
         }
@@ -109,9 +111,9 @@ class ChallengeHttpSecurityTest {
 
     @Test
     void clearsAuthenticationWhenDownstreamThrows(@Autowired SecurityExceptionHandler errors) throws Exception {
-        var request = new MockHttpServletRequest("POST", PUBLICATION);
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", PUBLICATION);
         request.addHeader("Authorization", bearer(AUTHOR.toString()));
-        var filter = new ChallengeAuthenticationFilter(errors);
+        ChallengeAuthenticationFilter filter = new ChallengeAuthenticationFilter(errors);
         assertThatThrownBy(() -> filter.doFilter(request, new MockHttpServletResponse(), (req, res) -> {
             assertThat(SecurityContextHolder.getContext().getAuthentication().getPrincipal()).isEqualTo(AUTHOR);
             throw new ServletException("test failure");
@@ -120,7 +122,8 @@ class ChallengeHttpSecurityTest {
     }
 
     private static String bearer(String subject) throws Exception {
-        var jwt = new SignedJWT(new JWSHeader(JWSAlgorithm.HS256), new JWTClaimsSet.Builder().subject(subject).build());
+        SignedJWT jwt =
+            new SignedJWT(new JWSHeader(JWSAlgorithm.HS256), new JWTClaimsSet.Builder().subject(subject).build());
         jwt.sign(new MACSigner(new byte[32]));
         return "Bearer " + jwt.serialize();
     }

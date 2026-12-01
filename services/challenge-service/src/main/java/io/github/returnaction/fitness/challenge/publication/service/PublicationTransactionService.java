@@ -1,5 +1,6 @@
 package io.github.returnaction.fitness.challenge.publication.service;
 
+import io.github.returnaction.fitness.challenge.publication.catalog.TaskSnapshot;
 import io.github.returnaction.fitness.challenge.publication.dto.CreateChallengeRequest;
 import io.github.returnaction.fitness.challenge.publication.entity.ChallengeCreationOperationEntity;
 import io.github.returnaction.fitness.challenge.publication.entity.ChallengeCreationOperationState;
@@ -20,6 +21,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -43,7 +45,8 @@ public class PublicationTransactionService {
                                                PublicationPayload payload) {
         int inserted = operations.insertPending(UUID.randomUUID(), author, idempotencyKey, fingerprint,
             UUID.randomUUID(), mapper.writeValueAsString(payload));
-        var operation = operations.findByCreatorAndKey(author, idempotencyKey).orElseThrow();
+        ChallengeCreationOperationEntity operation =
+            operations.findByCreatorAndKey(author, idempotencyKey).orElseThrow();
         PublicationRequestFingerprint.requireMatch(operation.getRequestFingerprint(), fingerprint);
         return new Registration(operation, inserted == 1);
     }
@@ -51,7 +54,7 @@ public class PublicationTransactionService {
     @Transactional
     public Optional<ChallengeCreationOperationEntity> tryStartAttempt(UUID id, ChallengeCreationOperationState expectedState) {
         ChallengeCreationOperationEntity operation = operations.lockOperation(id).orElseThrow();
-        var now = clock.instant();
+        Instant now = clock.instant();
         if (operation.getState() != expectedState || !operation.availableAt(now)) {
             return Optional.empty();
         }
@@ -64,7 +67,7 @@ public class PublicationTransactionService {
 
     @Transactional
     public void confirmReservation(UUID id, UUID holdId) {
-        var operation = operations.lockOperation(id).orElseThrow();
+        ChallengeCreationOperationEntity operation = operations.lockOperation(id).orElseThrow();
         if (operation.awaitsResult(ChallengeCreationOperationState.PENDING_RESERVE)) {
             operation.reserved(holdId, clock.instant());
         }
@@ -72,7 +75,7 @@ public class PublicationTransactionService {
 
     @Transactional
     public void rejectInsufficientFunds(UUID id) {
-        var operation = operations.lockOperation(id).orElseThrow();
+        ChallengeCreationOperationEntity operation = operations.lockOperation(id).orElseThrow();
         if (operation.awaitsResult(ChallengeCreationOperationState.PENDING_RESERVE)) {
             operation.failed("insufficient_coins", clock.instant());
         }
@@ -80,7 +83,7 @@ public class PublicationTransactionService {
 
     @Transactional
     public void finalizeReservedPublication(UUID id) {
-        var operation = operations.lockOperation(id).orElseThrow();
+        ChallengeCreationOperationEntity operation = operations.lockOperation(id).orElseThrow();
         if (!operation.awaitsResult(ChallengeCreationOperationState.RESERVED)) {
             return;
         }
@@ -109,14 +112,14 @@ public class PublicationTransactionService {
     }
 
     private void saveProgramDaysAndTasks(UUID challengeId, PublicationPayload payload, Instant now) {
-        var programDays = payload.program().days();
+        List<CreateChallengeRequest.Day> programDays = payload.program().days();
         for (int dayIndex = 0; dayIndex < programDays.size(); dayIndex++) {
-            var day = programDays.get(dayIndex);
+            CreateChallengeRequest.Day day = programDays.get(dayIndex);
             UUID dayId = UUID.randomUUID();
             days.save(new ChallengeDayEntity(dayId, challengeId, day.dayNumber().shortValue(), null, null, now));
-            var snapshots = payload.snapshots().get(dayIndex);
+            List<TaskSnapshot> snapshots = payload.snapshots().get(dayIndex);
             for (int taskIndex = 0; taskIndex < day.tasks().size(); taskIndex++) {
-                var snapshot = snapshots.get(taskIndex);
+                TaskSnapshot snapshot = snapshots.get(taskIndex);
                 short position = day.tasks().get(taskIndex).position().shortValue();
                 tasks.save(new ChallengeTaskEntity(UUID.randomUUID(), dayId, position,
                     snapshot.exerciseId(), snapshot.variationId(), snapshot.target().value(),
@@ -127,7 +130,7 @@ public class PublicationTransactionService {
 
     @Transactional
     public void requireReview(UUID id, ChallengeCreationOperationState expected, String reason) {
-        var op = operations.lockOperation(id).orElseThrow();
+        ChallengeCreationOperationEntity op = operations.lockOperation(id).orElseThrow();
         if (op.awaitsResult(expected)) {
             op.requireReview(reason, clock.instant());
             log.warn("Publication requires review: operation={}, challenge={}, hold={}, reason={}",
@@ -137,7 +140,7 @@ public class PublicationTransactionService {
 
     @Transactional
     public void confirmRelease(UUID id) {
-        var op = operations.lockOperation(id).orElseThrow();
+        ChallengeCreationOperationEntity op = operations.lockOperation(id).orElseThrow();
         if (op.awaitsResult(ChallengeCreationOperationState.RELEASING)) {
             op.failed(op.getFailureCode(), clock.instant());
         }

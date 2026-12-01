@@ -37,7 +37,7 @@ public class PublicationPreparationService {
                                                    int dayIndex) {
         List<TaskSnapshot> snapshots = new ArrayList<>();
         for (int taskIndex = 0; taskIndex < day.tasks().size(); taskIndex++) {
-            var task = day.tasks().get(taskIndex);
+            CreateChallengeRequest.Task task = day.tasks().get(taskIndex);
             try {
                 snapshots.add(snapshotFactory.create(catalog, task.exerciseId(), task.variationId(),
                     task.metric(), task.targetValue()));

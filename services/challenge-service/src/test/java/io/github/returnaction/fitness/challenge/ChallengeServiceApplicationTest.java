@@ -12,6 +12,7 @@ import io.github.returnaction.fitness.challenge.publication.catalog.ExerciseCata
 import io.github.returnaction.fitness.challenge.publication.catalog.ExerciseCatalogResponse;
 import io.github.returnaction.fitness.challenge.publication.catalog.TaskSnapshot;
 import io.github.returnaction.fitness.challenge.publication.dto.CreateChallengeRequest;
+import io.github.returnaction.fitness.challenge.publication.dto.PublicationResult;
 import io.github.returnaction.fitness.challenge.publication.entity.*;
 import io.github.returnaction.fitness.challenge.publication.entity.ChallengeCreationOperationEntity;
 import io.github.returnaction.fitness.challenge.publication.entity.ChallengeCreationOperationState;
@@ -37,10 +38,13 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.assertj.core.api.Assertions;
 import org.awaitility.Awaitility;
@@ -50,6 +54,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.stubbing.OngoingStubbing;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -58,16 +63,19 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.WebApplicationContext;
+import org.testcontainers.containers.Container.ExecResult;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -80,6 +88,7 @@ import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -100,36 +109,39 @@ class ChallengeServiceApplicationTest {
     void commitsOneSnapshotBeforeReservation(@Autowired ChallengePublicationService publication,
                                             @Autowired ChallengeCreationOperationRepository operations,
                                             CapturedOutput output) throws Exception {
-        var creator = UUID.randomUUID();
-        var key = UUID.randomUUID();
-        var token = "test-bearer-" + UUID.randomUUID();
-        var variation = new ExerciseCatalogResponse.Variation((short) 7, "V", "Variant", "Description", "Instructions", 1, 20, 1);
-        var exercise = new ExerciseCatalogResponse.Exercise((short) 3, "E", "Exercise", "Base", "REPETITIONS", (short) 7, List.of(variation));
-        var response = new ExerciseCatalogResponse(List.of(new ExerciseCatalogResponse.Category((short) 1, "C", "Category", List.of(exercise))));
-        var concurrent = new CyclicBarrier(2);
+        UUID creator = UUID.randomUUID();
+        UUID key = UUID.randomUUID();
+        String token = "test-bearer-" + UUID.randomUUID();
+        ExerciseCatalogResponse.Variation variation =
+            new ExerciseCatalogResponse.Variation((short) 7, "V", "Variant", "Description", "Instructions", 1, 20, 1);
+        ExerciseCatalogResponse.Exercise exercise =
+            new ExerciseCatalogResponse.Exercise((short) 3, "E", "Exercise", "Base", "REPETITIONS", (short) 7, List.of(variation));
+        ExerciseCatalogResponse response =
+            new ExerciseCatalogResponse(List.of(new ExerciseCatalogResponse.Category((short) 1, "C", "Category", List.of(exercise))));
+        CyclicBarrier concurrent = new CyclicBarrier(2);
         when(catalog.getCatalog(token)).thenAnswer(call -> {
             assertThat(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
             concurrent.await(10, TimeUnit.SECONDS);
             return response;
         });
-        var task = new CreateChallengeRequest.Task(1, (short) 3, (short) 7, "REPETITIONS", 10L);
-        var request = new CreateChallengeRequest("Group", null, ChallengeMode.GROUP, ChallengeVisibility.PUBLIC,
-            10L, new CreateChallengeRequest.Participants(2, 3),
+        CreateChallengeRequest.Task task = new CreateChallengeRequest.Task(1, (short) 3, (short) 7, "REPETITIONS", 10L);
+        CreateChallengeRequest request = new CreateChallengeRequest("Group", null, ChallengeMode.GROUP,
+            ChallengeVisibility.PUBLIC, 10L, new CreateChallengeRequest.Participants(2, 3),
             new CreateChallengeRequest.Start(ChallengeStartMode.WHEN_FULL, null, new CreateChallengeRequest.Extension(0, null)),
             List.of(new CreateChallengeRequest.Day(1, List.of(task)), new CreateChallengeRequest.Day(2, List.of(task))));
         when(coinReservationClient.reserve(any(), eq(creator), any(), eq(10L))).thenAnswer(call -> {
             assertThat(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
-            var committed = operations.findByCreatorAndKey(creator, key).orElseThrow();
+            ChallengeCreationOperationEntity committed = operations.findByCreatorAndKey(creator, key).orElseThrow();
             assertThat(committed.getId()).isEqualTo((UUID) call.getArgument(0));
             assertThat(committed.getPublicationPayload()).contains("Instructions");
             throw Status.UNAVAILABLE.asRuntimeException();
         });
-        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
-            var first = pool.submit(() -> publication.publish(creator, key, request, token));
-            var second = pool.submit(() -> publication.publish(creator, key, request, token));
-            var a = first.get(20, TimeUnit.SECONDS);
-            var b = second.get(20, TimeUnit.SECONDS);
-            var stored = operations.findByCreatorAndKey(creator, key).orElseThrow();
+        try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            Future<PublicationResult> first = pool.submit(() -> publication.publish(creator, key, request, token));
+            Future<PublicationResult> second = pool.submit(() -> publication.publish(creator, key, request, token));
+            PublicationResult a = first.get(20, TimeUnit.SECONDS);
+            PublicationResult b = second.get(20, TimeUnit.SECONDS);
+            ChallengeCreationOperationEntity stored = operations.findByCreatorAndKey(creator, key).orElseThrow();
             assertThat(a).isEqualTo(b).isEqualTo(
                 io.github.returnaction.fitness.challenge.publication.dto.PendingChallengeResponse.from(stored.getId()));
             assertThat(stored.getState()).isEqualTo(ChallengeCreationOperationState.PENDING_RESERVE);
@@ -143,16 +155,17 @@ class ChallengeServiceApplicationTest {
     @Test
     void concurrentDifferentProgramsKeepOnlyWinningPayload(@Autowired PublicationRequestFingerprint fingerprints)
             throws Exception {
-        var creator = UUID.randomUUID();
-        var key = UUID.randomUUID();
-        var start = Instant.now().plusSeconds(120);
-        var barrier = new CyclicBarrier(2);
-        var programs = List.of(samplePayload(start), samplePayload(start.plusSeconds(60)));
-        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
-            var attempts = programs.stream().map(payload -> pool.submit(() -> {
+        UUID creator = UUID.randomUUID();
+        UUID key = UUID.randomUUID();
+        Instant start = Instant.now().plusSeconds(120);
+        CyclicBarrier barrier = new CyclicBarrier(2);
+        List<PublicationPayload> programs = List.of(samplePayload(start), samplePayload(start.plusSeconds(60)));
+        try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            List<Future<Boolean>> attempts = programs.stream().map(payload -> pool.submit(() -> {
                 barrier.await(10, TimeUnit.SECONDS);
                 try {
-                    var prepared = transactions.savePublicationRequest(creator, key, fingerprints.calculate(payload.program()), payload);
+                    PublicationTransactionService.Registration prepared =
+                        transactions.savePublicationRequest(creator, key, fingerprints.calculate(payload.program()), payload);
                     assertThat(prepared.createdByThisRequest()).isTrue();
                     return true;
                 } catch (io.github.returnaction.fitness.challenge.publication.exception.IdempotencyKeyConflictException conflict) {
@@ -161,19 +174,20 @@ class ChallengeServiceApplicationTest {
             })).toList();
             boolean firstWon = attempts.getFirst().get(20, TimeUnit.SECONDS);
             assertThat(attempts.getLast().get(20, TimeUnit.SECONDS)).isNotEqualTo(firstWon);
-            var winner = programs.get(firstWon ? 0 : 1);
-            var saved = operations.findByCreatorAndKey(creator, key).orElseThrow();
+            PublicationPayload winner = programs.get(firstWon ? 0 : 1);
+            ChallengeCreationOperationEntity saved = operations.findByCreatorAndKey(creator, key).orElseThrow();
             assertThat(saved.getRequestFingerprint()).containsExactly(fingerprints.calculate(winner.program()));
             assertThat(mapper.readValue(saved.getPublicationPayload(), PublicationPayload.class)).isEqualTo(winner);
         }
     }
 
     private static PublicationPayload samplePayload(Instant start) {
-        var variation = new TaskSnapshot(1,
+        TaskSnapshot variation = new TaskSnapshot(1,
             (short) 3, (short) 7, "Burpee", "Standard", "Description", "Instructions",
             new TaskSnapshot.Target("REPETITIONS", 10, "REP"));
-        var task = new CreateChallengeRequest.Task(1, (short) 3, (short) 7, "REPETITIONS", 10L);
-        var request = new CreateChallengeRequest("Group", null, ChallengeMode.GROUP, ChallengeVisibility.PUBLIC, 10L,
+        CreateChallengeRequest.Task task = new CreateChallengeRequest.Task(1, (short) 3, (short) 7, "REPETITIONS", 10L);
+        CreateChallengeRequest request = new CreateChallengeRequest("Group", null, ChallengeMode.GROUP,
+            ChallengeVisibility.PUBLIC, 10L,
             new CreateChallengeRequest.Participants(2, 3), new CreateChallengeRequest.Start(ChallengeStartMode.AT_SCHEDULE,
             start, new CreateChallengeRequest.Extension(0, null)), List.of(new CreateChallengeRequest.Day(1, List.of(task))));
         return new PublicationPayload(1, request, List.of(List.of(variation)));
@@ -192,13 +206,14 @@ class ChallengeServiceApplicationTest {
     @ParameterizedTest
     @ValueSource(strings = {"RESERVED", "INSUFFICIENT_FUNDS", "UNAVAILABLE"})
     void appliesReserveOutcome(String outcome) {
-        var op = prepare(Instant.now().plusSeconds(120));
-        var hold = UUID.randomUUID();
-        var stub = when(coinReservationClient.reserve(op.getId(), op.getCreatorUserId(), op.getChallengeId(), 10));
+        ChallengeCreationOperationEntity op = prepare(Instant.now().plusSeconds(120));
+        UUID hold = UUID.randomUUID();
+        OngoingStubbing<ReserveCoinsForParticipationResponse> stub =
+            when(coinReservationClient.reserve(op.getId(), op.getCreatorUserId(), op.getChallengeId(), 10));
         if (outcome.equals("UNAVAILABLE")) {
             stub.thenThrow(Status.UNAVAILABLE.asRuntimeException());
         } else {
-            var response = ReserveCoinsForParticipationResponse.newBuilder()
+            ReserveCoinsForParticipationResponse.Builder response = ReserveCoinsForParticipationResponse.newBuilder()
                 .setJoinOperationId(op.getId().toString()).setOutcome(
                     ReserveOutcome.valueOf(outcome));
             if (outcome.equals("RESERVED")) {
@@ -207,7 +222,7 @@ class ChallengeServiceApplicationTest {
             stub.thenReturn(response.build());
         }
         publication.resumePublication(op.getId());
-        var saved = operations.findById(op.getId()).orElseThrow();
+        ChallengeCreationOperationEntity saved = operations.findById(op.getId()).orElseThrow();
         switch (outcome) {
             case "UNAVAILABLE" -> {
                 assertThat(saved.getState()).isEqualTo(ChallengeCreationOperationState.PENDING_RESERVE);
@@ -224,12 +239,12 @@ class ChallengeServiceApplicationTest {
 
     @Test
     void finalizesReservedProgramOnce(@Autowired JdbcClient jdbc) {
-        var op = prepare(Instant.now().plusSeconds(120));
+        ChallengeCreationOperationEntity op = prepare(Instant.now().plusSeconds(120));
         transactions.confirmReservation(op.getId(), UUID.randomUUID());
         transactions.finalizeReservedPublication(op.getId());
         transactions.finalizeReservedPublication(op.getId());
         assertThat(operations.findById(op.getId()).orElseThrow().getState()).isEqualTo(ChallengeCreationOperationState.SUCCEEDED);
-        var joined = jdbc.sql("""
+        Map<String, Object> joined = jdbc.sql("""
             SELECT c.status, p.status AS participation, p.join_sequence, p.user_id, d.day_number, t.position,
                    t.exercise_snapshot->>'instructions' AS instructions, t.target_snapshot->>'unit' AS unit
               FROM challenges c JOIN challenge_participants p ON p.challenge_id=c.id
@@ -243,15 +258,15 @@ class ChallengeServiceApplicationTest {
 
     @Test
     void retriesExpiredPublicationReleaseWithDurableId(@Autowired JdbcClient jdbc) {
-        var op = prepare(Instant.EPOCH);
-        var hold = UUID.randomUUID();
+        ChallengeCreationOperationEntity op = prepare(Instant.EPOCH);
+        UUID hold = UUID.randomUUID();
         transactions.confirmReservation(op.getId(), hold);
         transactions.finalizeReservedPublication(op.getId());
-        var releasing = operations.findById(op.getId()).orElseThrow();
+        ChallengeCreationOperationEntity releasing = operations.findById(op.getId()).orElseThrow();
         assertThat(releasing.getState()).isEqualTo(ChallengeCreationOperationState.RELEASING);
-        var command = releasing.getReleaseOperationId();
-        var reason = ReleaseReason.JOIN_NOT_CONFIRMED;
-        var response = ReleaseReservedCoinsResponse.newBuilder()
+        UUID command = releasing.getReleaseOperationId();
+        ReleaseReason reason = ReleaseReason.JOIN_NOT_CONFIRMED;
+        ReleaseReservedCoinsResponse response = ReleaseReservedCoinsResponse.newBuilder()
             .setReleaseOperationId(command.toString()).setHoldId(hold.toString())
             .setOutcome(ReleaseOutcome.RELEASED).build();
         when(coinReservationClient.release(command, hold, op.getChallengeId(), reason))
@@ -260,7 +275,7 @@ class ChallengeServiceApplicationTest {
         assertThat(operations.findById(op.getId()).orElseThrow().getState()).isEqualTo(ChallengeCreationOperationState.RELEASING);
         jdbc.sql("UPDATE challenge_creation_operations SET next_attempt_at=now() WHERE id=?").param(op.getId()).update();
         publication.resumePublication(op.getId());
-        var failed = operations.findById(op.getId()).orElseThrow();
+        ChallengeCreationOperationEntity failed = operations.findById(op.getId()).orElseThrow();
         assertThat(failed.getState()).isEqualTo(ChallengeCreationOperationState.FAILED);
         assertThat(failed.getFailureCode()).isEqualTo("scheduled_start_passed");
         assertThat(jdbc.sql("SELECT count(*) FROM challenges WHERE id=?").param(op.getChallengeId()).query(Long.class).single()).isZero();
@@ -269,14 +284,14 @@ class ChallengeServiceApplicationTest {
 
     @Test
     void stopsReleaseOnHoldMismatch() {
-        var op = prepare(Instant.EPOCH);
+        ChallengeCreationOperationEntity op = prepare(Instant.EPOCH);
         transactions.confirmReservation(op.getId(), UUID.randomUUID());
         transactions.finalizeReservedPublication(op.getId());
         when(coinReservationClient.release(any(), any(), any(), any()))
             .thenThrow(Status.FAILED_PRECONDITION.withDescription("hold_challenge_mismatch").asRuntimeException());
         publication.resumePublication(op.getId());
         publication.resumePublication(op.getId());
-        var saved = operations.findById(op.getId()).orElseThrow();
+        ChallengeCreationOperationEntity saved = operations.findById(op.getId()).orElseThrow();
         assertThat(saved.getState()).isEqualTo(ChallengeCreationOperationState.RELEASING);
         assertThat(saved.getReviewReason()).isEqualTo("hold_challenge_mismatch");
         assertThat(saved.getNextAttemptAt()).isNull();
@@ -289,14 +304,14 @@ class ChallengeServiceApplicationTest {
     void recoveryUsesPersistedRetrySchedule(
             @Autowired PublicationRecoveryWorker worker,
             @Autowired JdbcClient jdbc, CapturedOutput output) {
-        var op = prepare(Instant.now().plusSeconds(120));
+        ChallengeCreationOperationEntity op = prepare(Instant.now().plusSeconds(120));
         jdbc.sql("UPDATE challenge_creation_operations SET created_at=now()-interval '6 minutes' WHERE id=?")
             .param(op.getId()).update();
         when(coinReservationClient.reserve(op.getId(), op.getCreatorUserId(), op.getChallengeId(), 10))
             .thenThrow(Status.UNAVAILABLE.asRuntimeException());
         for (int delay : new int[]{5,15,30,60,60}) {
             worker.recover();
-            var stored = operations.findById(op.getId()).orElseThrow();
+            ChallengeCreationOperationEntity stored = operations.findById(op.getId()).orElseThrow();
             assertThat(stored.getNextAttemptAt()).isEqualTo(stored.getUpdatedAt().plusSeconds(delay));
             assertThat(operations.dueOperations()).doesNotContain(op.getId());
             jdbc.sql("UPDATE challenge_creation_operations SET next_attempt_at=now() WHERE id=?").param(op.getId()).update();
@@ -307,9 +322,9 @@ class ChallengeServiceApplicationTest {
 
     @Test
     void replacementWorkerResumesCommittedReservation() {
-        var op = prepare(Instant.now().plusSeconds(120));
+        ChallengeCreationOperationEntity op = prepare(Instant.now().plusSeconds(120));
         transactions.confirmReservation(op.getId(), UUID.randomUUID());
-        try (var replacement = new AnnotationConfigApplicationContext()) {
+        try (AnnotationConfigApplicationContext replacement = new AnnotationConfigApplicationContext()) {
             replacement.setParent(web);
             replacement.register(ChallengePublicationService.class, PublicationRecoveryWorker.class);
             replacement.refresh();
@@ -327,7 +342,7 @@ class ChallengeServiceApplicationTest {
     }
 
     private String bearer(UUID author) throws Exception {
-        var jwt = new SignedJWT(new JWSHeader(JWSAlgorithm.HS256),
+        SignedJWT jwt = new SignedJWT(new JWSHeader(JWSAlgorithm.HS256),
             new JWTClaimsSet.Builder().subject(author.toString()).build());
         jwt.sign(new MACSigner(new byte[32]));
         return "Bearer " + jwt.serialize();
@@ -337,7 +352,7 @@ class ChallengeServiceApplicationTest {
     @ValueSource(booleans = {true, false})
     void publicationPostReturnsCommittedOrPending(boolean available) throws Exception {
         stubExerciseCatalog();
-        var author = UUID.randomUUID();
+        UUID author = UUID.randomUUID();
         when(coinReservationClient.reserve(any(), eq(author), any(), eq(10L))).thenAnswer(call -> {
             if (!available) {
                 throw Status.UNAVAILABLE.asRuntimeException();
@@ -346,17 +361,17 @@ class ChallengeServiceApplicationTest {
                 .setJoinOperationId(call.getArgument(0).toString()).setHoldId(UUID.randomUUID().toString())
                 .setOutcome(ReserveOutcome.RESERVED).build();
         });
-        var request = MockMvcRequestBuilders.post("/api/v1/challenges")
+        MockHttpServletRequestBuilder request = MockMvcRequestBuilders.post("/api/v1/challenges")
             .header("Authorization", bearer(author)).header("Idempotency-Key", "1-1-1-1-1")
             .contentType("application/json");
-        var start = Instant.now().plusSeconds(120);
-        var program = mapper.writeValueAsString(samplePayload(start).program());
-        var mvc = mvc();
+        Instant start = Instant.now().plusSeconds(120);
+        String program = mapper.writeValueAsString(samplePayload(start).program());
+        MockMvc mvc = mvc();
         int expected = available ? 201 : 202;
-        var first = mvc.perform(request.content(program)).andReturn().getResponse();
+        MockHttpServletResponse first = mvc.perform(request.content(program)).andReturn().getResponse();
         assertThat(first.getStatus()).as(first.getContentAsString()).isEqualTo(expected);
         when(clock.instant()).thenReturn(start.plusSeconds(1));
-        var replay = mvc.perform(request.content(program)).andReturn().getResponse();
+        MockHttpServletResponse replay = mvc.perform(request.content(program)).andReturn().getResponse();
         assertThat(replay.getStatus()).isEqualTo(expected);
         assertThat(replay.getContentAsString()).isEqualTo(first.getContentAsString());
         assertThat(mvc.perform(request.content(program.replace("Group", "Changed"))).andReturn().getResponse().getStatus()).isEqualTo(409);
@@ -367,8 +382,10 @@ class ChallengeServiceApplicationTest {
     }
 
     private void stubExerciseCatalog() {
-        var variation = new ExerciseCatalogResponse.Variation((short) 7, "V", "Variant", "Description", "Instructions", 1, 20, 1);
-        var exercise = new ExerciseCatalogResponse.Exercise((short) 3, "E", "Exercise", "Base", "REPETITIONS", (short) 7, List.of(variation));
+        ExerciseCatalogResponse.Variation variation =
+            new ExerciseCatalogResponse.Variation((short) 7, "V", "Variant", "Description", "Instructions", 1, 20, 1);
+        ExerciseCatalogResponse.Exercise exercise =
+            new ExerciseCatalogResponse.Exercise((short) 3, "E", "Exercise", "Base", "REPETITIONS", (short) 7, List.of(variation));
         when(catalog.getCatalog(anyString())).thenReturn(new ExerciseCatalogResponse(List.of(
             new ExerciseCatalogResponse.Category((short) 1, "C", "Category", List.of(exercise)))));
     }
@@ -377,11 +394,11 @@ class ChallengeServiceApplicationTest {
     void postReturnsPublicationCompletedByRecoveryWhileCoinsReplyWasDelayed(
             @Autowired PublicationRecoveryWorker worker, @Autowired JdbcClient jdbc) throws Exception {
         stubExerciseCatalog();
-        var author = UUID.randomUUID();
-        var key = UUID.randomUUID();
-        var hold = UUID.randomUUID();
-        var firstReserve = new CountDownLatch(1);
-        var deliverReply = new CountDownLatch(1);
+        UUID author = UUID.randomUUID();
+        UUID key = UUID.randomUUID();
+        UUID hold = UUID.randomUUID();
+        CountDownLatch firstReserve = new CountDownLatch(1);
+        CountDownLatch deliverReply = new CountDownLatch(1);
         when(coinReservationClient.reserve(any(), eq(author), any(), eq(10L))).thenAnswer(call -> {
             firstReserve.countDown();
             assertThat(deliverReply.await(15, TimeUnit.SECONDS)).isTrue();
@@ -390,27 +407,27 @@ class ChallengeServiceApplicationTest {
             .setJoinOperationId(call.getArgument(0).toString()).setHoldId(hold.toString())
             .setOutcome(ReserveOutcome.RESERVED).build());
 
-        var post = post("/api/v1/challenges").header("Authorization", bearer(author))
+        MockHttpServletRequestBuilder post = post("/api/v1/challenges").header("Authorization", bearer(author))
             .header("Idempotency-Key", key).contentType("application/json")
             .content(mapper.writeValueAsString(samplePayload(Instant.now().plusSeconds(120)).program()));
-        var mvc = mvc();
-        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
-            var response = pool.submit(() -> mvc.perform(post).andReturn().getResponse());
+        MockMvc mvc = mvc();
+        try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            Future<MockHttpServletResponse> response = pool.submit(() -> mvc.perform(post).andReturn().getResponse());
             try {
                 assertThat(firstReserve.await(10, TimeUnit.SECONDS)).isTrue();
-                var stored = operations.findByCreatorAndKey(author, key).orElseThrow();
+                ChallengeCreationOperationEntity stored = operations.findByCreatorAndKey(author, key).orElseThrow();
                 jdbc.sql("UPDATE challenge_creation_operations SET next_attempt_at=now() WHERE id=?")
                     .param(stored.getId()).update();
                 worker.recover();
                 worker.recover();
-                var completed = operations.findById(stored.getId()).orElseThrow();
+                ChallengeCreationOperationEntity completed = operations.findById(stored.getId()).orElseThrow();
                 assertThat(completed.getState()).isEqualTo(ChallengeCreationOperationState.SUCCEEDED);
                 assertThat(completed.getHoldId()).isEqualTo(hold);
                 verify(coinReservationClient, times(2)).reserve(stored.getId(), author, stored.getChallengeId(), 10);
             } finally {
                 deliverReply.countDown();
             }
-            var replayed = response.get(10, TimeUnit.SECONDS);
+            MockHttpServletResponse replayed = response.get(10, TimeUnit.SECONDS);
             assertThat(replayed.getStatus()).isEqualTo(201);
             assertThat(mapper.readTree(replayed.getContentAsString()).get("challengeId").asString())
                 .isEqualTo(operations.findByCreatorAndKey(author, key).orElseThrow().getChallengeId().toString());
@@ -419,18 +436,18 @@ class ChallengeServiceApplicationTest {
 
     @Test
     void servesOwnerStatusAndHidesOtherOperations() throws Exception {
-        var op = prepare(Instant.now().plusSeconds(120));
-        var path = "/api/v1/challenge-operations/";
-        var request = MockMvcRequestBuilders.get(path + op.getId())
+        ChallengeCreationOperationEntity op = prepare(Instant.now().plusSeconds(120));
+        String path = "/api/v1/challenge-operations/";
+        MockHttpServletRequestBuilder request = MockMvcRequestBuilders.get(path + op.getId())
             .header("Authorization", bearer(op.getCreatorUserId()));
-        var mvc = mvc();
+        MockMvc mvc = mvc();
         mvc.perform(request).andExpect(MockMvcResultMatchers.jsonPath("$.status").value("PENDING"));
         transactions.confirmReservation(op.getId(), UUID.randomUUID());
         transactions.finalizeReservedPublication(op.getId());
         mvc.perform(request).andExpect(MockMvcResultMatchers.jsonPath("$.result.challengeId").value(op.getChallengeId().toString()));
-        var failed = prepare(Instant.now().plusSeconds(120));
+        ChallengeCreationOperationEntity failed = prepare(Instant.now().plusSeconds(120));
         transactions.rejectInsufficientFunds(failed.getId());
-        var failure = MockMvcRequestBuilders.get(path + failed.getId())
+        MockHttpServletRequestBuilder failure = MockMvcRequestBuilders.get(path + failed.getId())
             .header("Authorization", bearer(failed.getCreatorUserId()));
         mvc.perform(failure).andExpect(MockMvcResultMatchers.status().isOk())
             .andExpect(MockMvcResultMatchers.jsonPath("$.error.code").value("insufficient_coins"));
@@ -443,9 +460,9 @@ class ChallengeServiceApplicationTest {
         String previous = null;
         UUID requestId = UUID.randomUUID();
         for (UUID id : List.of(op.getId(), UUID.randomUUID())) {
-            var foreign = MockMvcRequestBuilders.get(path + id)
+            MockHttpServletRequestBuilder foreign = MockMvcRequestBuilders.get(path + id)
                 .header("Authorization", bearer(UUID.randomUUID())).header("X-Request-Id", requestId.toString());
-            var result = mvc.perform(foreign).andReturn().getResponse();
+            MockHttpServletResponse result = mvc.perform(foreign).andReturn().getResponse();
             assertThat(result.getStatus()).isEqualTo(404);
             if (previous != null) assertThat(result.getContentAsString()).isEqualTo(previous);
             previous = result.getContentAsString();
@@ -456,8 +473,8 @@ class ChallengeServiceApplicationTest {
     @CsvSource({"AFTER_COMMIT,false", "BEFORE_COMMIT,false", "BEFORE_COMMIT,true"})
     void recoversUnknownCommit(CommitFaultDriver.Fault failure, boolean expire,
                                @Autowired JdbcClient jdbc) {
-        var op = prepare(Instant.now().plusSeconds(expire ? 4 : 120));
-        var hold = UUID.randomUUID();
+        ChallengeCreationOperationEntity op = prepare(Instant.now().plusSeconds(expire ? 4 : 120));
+        UUID hold = UUID.randomUUID();
         transactions.confirmReservation(op.getId(), hold);
         try {
             CommitFaultDriver.fault.set(failure);
@@ -470,7 +487,7 @@ class ChallengeServiceApplicationTest {
         } finally {
             CommitFaultDriver.fault.remove();
         }
-        var state = operations.findById(op.getId()).orElseThrow().getState();
+        ChallengeCreationOperationState state = operations.findById(op.getId()).orElseThrow().getState();
         assertThat(state).isEqualTo(failure == CommitFaultDriver.Fault.AFTER_COMMIT
             ? ChallengeCreationOperationState.SUCCEEDED : ChallengeCreationOperationState.RESERVED);
         String query = "SELECT count(*) FROM challenges WHERE id=?";
@@ -481,7 +498,7 @@ class ChallengeServiceApplicationTest {
                 .until(() -> Instant.now().isAfter(mapper.readValue(op.getPublicationPayload(), PublicationPayload.class).program().start().scheduledAt()));
         }
         publication.resumePublication(op.getId());
-        var recovered = operations.findById(op.getId()).orElseThrow();
+        ChallengeCreationOperationEntity recovered = operations.findById(op.getId()).orElseThrow();
         if (expire) {
             assertThat(recovered.getState()).isEqualTo(ChallengeCreationOperationState.RELEASING);
             when(coinReservationClient.release(eq(recovered.getReleaseOperationId()), eq(hold), eq(op.getChallengeId()), any()))
@@ -514,11 +531,12 @@ class ChallengeServiceApplicationTest {
             case 403 -> new CatalogForbiddenException();
             default -> new CatalogUnavailableException();
         };
-        var author = UUID.randomUUID();
-        var key = UUID.randomUUID();
+        UUID author = UUID.randomUUID();
+        UUID key = UUID.randomUUID();
         String bearer = bearer(author);
         when(catalog.getCatalog(bearer.substring(7))).thenThrow(failure);
-        var req = post("/api/v1/challenges").header("Authorization", bearer).header("Idempotency-Key", key)
+        MockHttpServletRequestBuilder req = post("/api/v1/challenges")
+            .header("Authorization", bearer).header("Idempotency-Key", key)
             .contentType("application/json").content(mapper.writeValueAsString(samplePayload(Instant.now().plusSeconds(120)).program()));
         mvc().perform(req).andExpect(status().is(status));
         assertThat(operations.findByCreatorAndKey(author, key)).isEmpty();
@@ -529,19 +547,20 @@ class ChallengeServiceApplicationTest {
     @ValueSource(ints = {-1, 0, 1})
     void checksStartAtFinalization(int offset) {
         Instant start = Instant.parse("2030-01-02T03:04:05Z");
-        var op = prepare(start);
+        ChallengeCreationOperationEntity op = prepare(start);
         transactions.confirmReservation(op.getId(), UUID.randomUUID());
         when(clock.instant()).thenReturn(start.plusSeconds(offset));
         transactions.finalizeReservedPublication(op.getId());
-        var saved = operations.findById(op.getId()).orElseThrow();
+        ChallengeCreationOperationEntity saved = operations.findById(op.getId()).orElseThrow();
         assertThat(saved.getState()).isEqualTo(offset < 0 ? ChallengeCreationOperationState.SUCCEEDED : ChallengeCreationOperationState.RELEASING);
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"active_hold_exists", "invalid_coins_response", "permission_denied"})
     void excludesPermanentReserveFailuresFromRetries(String reason) {
-        var op = prepare(Instant.now().plusSeconds(120));
-        var reserve = when(coinReservationClient.reserve(op.getId(), op.getCreatorUserId(), op.getChallengeId(), 10));
+        ChallengeCreationOperationEntity op = prepare(Instant.now().plusSeconds(120));
+        OngoingStubbing<ReserveCoinsForParticipationResponse> reserve =
+            when(coinReservationClient.reserve(op.getId(), op.getCreatorUserId(), op.getChallengeId(), 10));
         switch (reason) {
             case "active_hold_exists" -> reserve.thenReturn(ReserveCoinsForParticipationResponse.newBuilder()
                 .setJoinOperationId(op.getId().toString()).setOutcome(ReserveOutcome.ACTIVE_HOLD_EXISTS).build());
@@ -550,7 +569,7 @@ class ChallengeServiceApplicationTest {
         }
         publication.resumePublication(op.getId());
         publication.resumePublication(op.getId());
-        var saved = operations.findById(op.getId()).orElseThrow();
+        ChallengeCreationOperationEntity saved = operations.findById(op.getId()).orElseThrow();
         assertThat(saved.getReviewReason()).isEqualTo(reason);
         assertThat(saved.getNextAttemptAt()).isNull();
         assertThat(saved.getState()).isEqualTo(ChallengeCreationOperationState.PENDING_RESERVE);
@@ -561,10 +580,11 @@ class ChallengeServiceApplicationTest {
     @Test
     void reportsInvalidProgramAndMalformedJsonAtHttpBoundary() throws Exception {
         UUID author = UUID.randomUUID();
-        var key = UUID.randomUUID();
-        var req = post("/api/v1/challenges").header("Authorization", bearer(author)).header("Idempotency-Key", key)
+        UUID key = UUID.randomUUID();
+        MockHttpServletRequestBuilder req = post("/api/v1/challenges")
+            .header("Authorization", bearer(author)).header("Idempotency-Key", key)
             .contentType("application/json");
-        var mvc = mvc();
+        MockMvc mvc = mvc();
         String program = mapper.writeValueAsString(samplePayload(Instant.now().plusSeconds(120)).program());
         mvc.perform(req.content(program.replace("\"targetValue\":10", "\"targetValue\":0")))
             .andExpect(status().is(422)).andExpect(jsonPath("$.error.details[0].field").value("days[0].tasks[0].targetValue"));
@@ -589,18 +609,19 @@ class ChallengeServiceApplicationTest {
     @Test
     void replaysReorderedProgramButConflictsOnReassignedPositions(
             @Autowired PublicationRequestFingerprint fingerprint) throws Exception {
-        var original = mapper.valueToTree(samplePayload(Instant.EPOCH).program()).deepCopy();
-        var days = (ArrayNode) original.get("days");
-        var firstDay = (ObjectNode) days.get(0);
-        var tasks = (ArrayNode) firstDay.get("tasks");
-        var extra = ((ObjectNode) tasks.get(0)).deepCopy();
+        JsonNode original = mapper.valueToTree(samplePayload(Instant.EPOCH).program()).deepCopy();
+        ArrayNode days = (ArrayNode) original.get("days");
+        ObjectNode firstDay = (ObjectNode) days.get(0);
+        ArrayNode tasks = (ArrayNode) firstDay.get("tasks");
+        ObjectNode extra = ((ObjectNode) tasks.get(0)).deepCopy();
         extra.put("position", 2).put("exerciseId", 2).put("variationId", 2);
         tasks.add(extra);
         days.add(firstDay.deepCopy().put("dayNumber", 2));
-        var author = UUID.randomUUID();
-        var key = UUID.randomUUID();
+        UUID author = UUID.randomUUID();
+        UUID key = UUID.randomUUID();
         transactions.savePublicationRequest(author, key, fingerprint.calculate(mapper.treeToValue(original, CreateChallengeRequest.class)), samplePayload(Instant.now()));
-        var req = post("/api/v1/challenges").header("Authorization", bearer(author)).header("Idempotency-Key", key)
+        MockHttpServletRequestBuilder req = post("/api/v1/challenges")
+            .header("Authorization", bearer(author)).header("Idempotency-Key", key)
             .contentType("application/json");
         days.add(days.remove(0));
         tasks.add(tasks.remove(0));
@@ -613,7 +634,7 @@ class ChallengeServiceApplicationTest {
 
     @Test
     void schemaKeepsOnlyPrimaryAndUniqueIndexes(@Autowired JdbcClient jdbc) {
-        var indexes = jdbc.sql("""
+        Map<String, Object> indexes = jdbc.sql("""
             SELECT count(*) AS total, count(c.oid) AS owned FROM pg_index i
             JOIN pg_class t ON t.oid=i.indrelid
             LEFT JOIN pg_constraint c ON c.conindid=i.indexrelid AND c.contype IN ('p','u')
@@ -658,7 +679,7 @@ class ChallengeServiceApplicationTest {
 
         assertTrue(operations.findByCreatorAndKey(author, UUID.randomUUID()).isEmpty());
         assertEquals(secondOperation, operations.findByCreatorAndKey(secondAuthor, key).orElseThrow().getId());
-        var stored = operations.findByCreatorAndKey(author, key).orElseThrow();
+        ChallengeCreationOperationEntity stored = operations.findByCreatorAndKey(author, key).orElseThrow();
         assertEquals(id, stored.getId());
         assertEquals(author, stored.getCreatorUserId());
         assertEquals(key, stored.getIdempotencyKey());
@@ -697,7 +718,7 @@ class ChallengeServiceApplicationTest {
 
     @Test
     void liquibaseCreatesChallengesTable() throws Exception {
-        var result  = POSTGRES.execInContainer(
+        ExecResult result = POSTGRES.execInContainer(
             "psql", "-U", POSTGRES.getUsername(), "-d", POSTGRES.getDatabaseName(),
             "-Atc", "SELECT EXISTS (SELECT FROM pg_tables WHERE schemaname = 'public' AND tablename = 'challenges')"
         );

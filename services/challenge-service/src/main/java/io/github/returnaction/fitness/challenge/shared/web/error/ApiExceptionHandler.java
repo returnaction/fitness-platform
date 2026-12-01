@@ -1,5 +1,6 @@
 package io.github.returnaction.fitness.challenge.shared.web.error;
 
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.exc.MismatchedInputException;
 import java.util.UUID;
 import org.springframework.security.core.Authentication;
@@ -68,8 +69,8 @@ public class ApiExceptionHandler {
         if (hasPreviousPublication(request)) {
             return handleIdempotencyKeyConflict(request);
         }
-        var path = new StringBuilder();
-        for (var part : mismatch.getPath()) {
+        StringBuilder path = new StringBuilder();
+        for (JacksonException.Reference part : mismatch.getPath()) {
             if (part.getPropertyName() == null) {
                 path.append('[').append(part.getIndex()).append(']');
             } else {
@@ -99,7 +100,7 @@ public class ApiExceptionHandler {
             return false;
         }
         try {
-            var key = UUID.fromString(header.trim());
+            UUID key = UUID.fromString(header.trim());
             return publications.hasOperation(author, key);
         } catch (IllegalArgumentException invalidKey) {
             return false;
@@ -122,7 +123,7 @@ public class ApiExceptionHandler {
     }
 
     private ResponseEntity<ApiErrorResponse> validationResponse(List<FieldError> errors, HttpServletRequest request) {
-        var details = errors.stream()
+        List<ApiErrorResponse.ErrorDetail> details = errors.stream()
             .map(field -> new ApiErrorResponse.ErrorDetail(field.getField(), validationCode(field.getCode())))
             .toList();
         return response(HttpStatus.UNPROCESSABLE_CONTENT, "validation_error", "Check the submitted data.", details,

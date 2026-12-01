@@ -28,7 +28,7 @@ class PublicationReleaseTest {
     void retriesTheSameReleaseAndStopsForReviewOnAnInvalidReply() {
         operation.reserved(UUID.randomUUID(), now);
         operation.beginRelease(now);
-        var id = operation.getId();
+        UUID id = operation.getId();
         when(operations.findById(id)).thenReturn(Optional.of(operation));
         when(transactions.tryStartAttempt(id, ChallengeCreationOperationState.RELEASING)).thenReturn(Optional.of(operation));
         when(coins.release(operation.getReleaseOperationId(), operation.getHoldId(), operation.getChallengeId(),

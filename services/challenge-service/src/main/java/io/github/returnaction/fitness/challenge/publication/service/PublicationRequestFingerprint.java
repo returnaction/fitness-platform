@@ -27,7 +27,7 @@ public class PublicationRequestFingerprint {
      * Вычисляет отпечаток всей программы с учётом номеров дней и позиций заданий.
      */
     public byte[] calculate(CreateChallengeRequest request) {
-        var orderedRequest = new CreateChallengeRequest(
+        CreateChallengeRequest orderedRequest = new CreateChallengeRequest(
             request.title(),
             request.description(),
             request.mode(),
@@ -51,8 +51,10 @@ public class PublicationRequestFingerprint {
         if (request.days() == null) {
             return null;
         }
-        var byDay = Comparator.comparing(CreateChallengeRequest.Day::dayNumber, Comparator.nullsFirst(Integer::compare));
-        var byPosition = Comparator.comparing(CreateChallengeRequest.Task::position, Comparator.nullsFirst(Integer::compare));
+        Comparator<CreateChallengeRequest.Day> byDay =
+            Comparator.comparing(CreateChallengeRequest.Day::dayNumber, Comparator.nullsFirst(Integer::compare));
+        Comparator<CreateChallengeRequest.Task> byPosition =
+            Comparator.comparing(CreateChallengeRequest.Task::position, Comparator.nullsFirst(Integer::compare));
         return request.days().stream()
             .sorted(Comparator.nullsFirst(byDay))
             .map(day -> {

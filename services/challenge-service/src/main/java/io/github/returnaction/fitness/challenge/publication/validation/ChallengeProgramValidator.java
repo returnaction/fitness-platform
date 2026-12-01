@@ -27,7 +27,7 @@ public class ChallengeProgramValidator {
     private final Clock clock;
 
     public void validateNew(CreateChallengeRequest request) {
-        var errors = new BeanPropertyBindingResult(request, "program");
+        BeanPropertyBindingResult errors = new BeanPropertyBindingResult(request, "program");
         beanValidator.validate(request, errors);
         if (request.visibility() != null && request.visibility() != ChallengeVisibility.PUBLIC) {
             errors.rejectValue("visibility", "invalid_value");
@@ -41,7 +41,7 @@ public class ChallengeProgramValidator {
     }
 
     private void validateParticipants(CreateChallengeRequest request, Errors errors) {
-        var participants = request.participants();
+        CreateChallengeRequest.Participants participants = request.participants();
         if (participants == null) {
             return; // Обязательность participants уже проверяет @NotNull.
         }
@@ -72,7 +72,7 @@ public class ChallengeProgramValidator {
     }
 
     private void validateStart(CreateChallengeRequest request, Errors errors) {
-        var start = request.start();
+        CreateChallengeRequest.Start start = request.start();
         if (start == null || start.mode() == null) {
             return; // Обязательность этих полей уже проверяет @NotNull.
         }
@@ -95,9 +95,9 @@ public class ChallengeProgramValidator {
             return;
         }
 
-        var dayNumbers = new HashSet<Integer>();
+        HashSet<Integer> dayNumbers = new HashSet<>();
         for (int i = 0; i < days.size(); i++) {
-            var day = days.get(i);
+            CreateChallengeRequest.Day day = days.get(i);
             if (day == null) {
                 continue;
             }
@@ -121,9 +121,9 @@ public class ChallengeProgramValidator {
             return;
         }
 
-        var positions = new HashSet<Integer>();
+        HashSet<Integer> positions = new HashSet<>();
         for (int i = 0; i < tasks.size(); i++) {
-            var task = tasks.get(i);
+            CreateChallengeRequest.Task task = tasks.get(i);
             if (task != null && task.position() != null && !positions.add(task.position())) {
                 errors.rejectValue(dayPath + ".tasks[" + i + "].position", "invalid_value");
             }

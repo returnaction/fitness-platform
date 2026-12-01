@@ -1,5 +1,6 @@
 package io.github.returnaction.fitness.challenge.publication.service;
 
+import io.github.returnaction.fitness.challenge.publication.catalog.CatalogUnavailableException;
 import io.github.returnaction.fitness.challenge.publication.dto.*;
 import io.github.returnaction.fitness.challenge.publication.entity.*;
 import io.github.returnaction.fitness.challenge.publication.exception.*;
@@ -51,20 +52,20 @@ class ChallengePublicationReplayTest {
     @EnumSource(value = ChallengeCreationOperationState.class, names = {"PENDING_RESERVE", "RESERVED", "RELEASING"})
     void returnsSavedPendingOperationAfterDeadline(ChallengeCreationOperationState state) {
         saved(state);
-        var response = replay(request);
+        PublicationResult response = replay(request);
         assertThat(response).isEqualTo(PendingChallengeResponse.from(operationId));
     }
 
     @Test
     void returnsPublishedChallengeAfterDeadline() {
         saved(ChallengeCreationOperationState.SUCCEEDED);
-        var response = replay(request);
+        PublicationResult response = replay(request);
         assertThat(response).isEqualTo(CreateChallengeResponse.from(challengeId));
     }
 
     @Test
     void preservesFinalFailures() {
-        var operation = saved(ChallengeCreationOperationState.FAILED);
+        ChallengeCreationOperationEntity operation = saved(ChallengeCreationOperationState.FAILED);
         when(operation.getFailureCode()).thenReturn("insufficient_coins", "scheduled_start_passed");
         assertThatThrownBy(() -> replay(request)).isInstanceOf(InsufficientCoinsException.class);
         assertThatThrownBy(() -> replay(request)).isInstanceOf(ScheduledStartPassedException.class);
@@ -73,15 +74,15 @@ class ChallengePublicationReplayTest {
     @Test
     void changedIncompleteBodyConflictsBeforeValidation() {
         saved(ChallengeCreationOperationState.SUCCEEDED);
-        var changed = new CreateChallengeRequest(null, null, null, null, null, null, null, null);
+        CreateChallengeRequest changed = new CreateChallengeRequest(null, null, null, null, null, null, null, null);
         assertThatThrownBy(() -> replay(changed)).isInstanceOf(IdempotencyKeyConflictException.class);
     }
 
     @Test
     void anotherAuthorMayUseSameKey() {
         saved(ChallengeCreationOperationState.SUCCEEDED);
-        var otherAuthor = UUID.randomUUID();
-        var unavailable = new io.github.returnaction.fitness.challenge.publication.catalog.CatalogUnavailableException();
+        UUID otherAuthor = UUID.randomUUID();
+        CatalogUnavailableException unavailable = new CatalogUnavailableException();
         when(preparation.validateProgramAndCollectSnapshots(request, "token")).thenThrow(unavailable);
         assertThatThrownBy(() -> service.publish(otherAuthor, key, request, "token")).isSameAs(unavailable);
         verify(repository).findByCreatorAndKey(otherAuthor, key);

@@ -14,7 +14,7 @@ public class ServletFiltersConfiguration {
 
     @Bean
     FilterRegistrationBean<RequestIdFilter> requestIdFilterRegistration() {
-        var registration = new FilterRegistrationBean<>(new RequestIdFilter());
+        FilterRegistrationBean<RequestIdFilter> registration = new FilterRegistrationBean<>(new RequestIdFilter());
         registration.setName("requestIdFilter");
         registration.addUrlPatterns("/*");
         registration.setOrder(Ordered.HIGHEST_PRECEDENCE);

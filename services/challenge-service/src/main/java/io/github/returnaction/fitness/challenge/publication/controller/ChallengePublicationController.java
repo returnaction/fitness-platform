@@ -32,7 +32,7 @@ public class ChallengePublicationController {
                                                      @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization,
                                                      @Valid @RequestBody CreateChallengeRequest body) {
 
-        var result = publicationService.publish(author, idempotencyKey, body, authorization.substring(7));
+        PublicationResult result = publicationService.publish(author, idempotencyKey, body, authorization.substring(7));
         return switch (result) {
             case CreateChallengeResponse created -> ResponseEntity.status(HttpStatus.CREATED).body(created);
             case PendingChallengeResponse pending -> ResponseEntity.accepted().body(pending);
