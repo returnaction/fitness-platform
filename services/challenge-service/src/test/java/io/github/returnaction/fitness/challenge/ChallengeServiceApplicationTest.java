@@ -129,7 +129,7 @@ class ChallengeServiceApplicationTest {
             var a = first.get(20, TimeUnit.SECONDS);
             var b = second.get(20, TimeUnit.SECONDS);
             var stored = operations.findByCreatorAndKey(creator, key).orElseThrow();
-            assertThat(a.getBody()).isEqualTo(b.getBody()).isEqualTo(
+            assertThat(a).isEqualTo(b).isEqualTo(
                 io.github.returnaction.fitness.challenge.publication.dto.PendingChallengeResponse.from(stored.getId()));
             assertThat(stored.getState()).isEqualTo(ChallengeCreationOperationState.PENDING_RESERVE);
             assertThat(stored.getPublicationPayload()).contains("Instructions", "REP", "Variant").doesNotContain(token);

@@ -1,15 +1,22 @@
 package io.github.returnaction.fitness.challenge.publication.controller;
 
+import io.github.returnaction.fitness.challenge.publication.dto.CreateChallengeRequest;
+import io.github.returnaction.fitness.challenge.publication.dto.CreateChallengeResponse;
+import io.github.returnaction.fitness.challenge.publication.dto.PendingChallengeResponse;
+import io.github.returnaction.fitness.challenge.publication.dto.PublicationResult;
 import io.github.returnaction.fitness.challenge.publication.service.ChallengePublicationService;
+import jakarta.validation.Valid;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.web.bind.annotation.*;
-import jakarta.validation.Valid;
-import io.github.returnaction.fitness.challenge.publication.dto.CreateChallengeRequest;
-
-import java.util.UUID;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequiredArgsConstructor
@@ -18,10 +25,14 @@ public class ChallengePublicationController {
     private final ChallengePublicationService publicationService;
 
     @PostMapping
-    public ResponseEntity<?> publish(@AuthenticationPrincipal UUID author,
+    public ResponseEntity<PublicationResult> publish(@AuthenticationPrincipal UUID author,
                                      @RequestHeader("Idempotency-Key") String key,
                                      @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization,
                                      @Valid @RequestBody CreateChallengeRequest body) {
-        return publicationService.publish(author, PublicationId.parse(key), body, authorization.substring(7));
+        var result = publicationService.publish(author, PublicationId.parse(key), body, authorization.substring(7));
+        return switch (result) {
+            case CreateChallengeResponse created -> ResponseEntity.status(HttpStatus.CREATED).body(created);
+            case PendingChallengeResponse pending -> ResponseEntity.accepted().body(pending);
+        };
     }
 }
