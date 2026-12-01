@@ -1,10 +1,13 @@
 package io.github.returnaction.fitness.challenge.publication.entity;
 
+import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import lombok.AccessLevel;
@@ -12,6 +15,8 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -23,6 +28,11 @@ import java.util.UUID;
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class ChallengeEntity extends NewPublicationEntity {
+
+    @OneToMany(mappedBy = "challenge", cascade = CascadeType.PERSIST)
+    @OrderBy("dayNumber ASC")
+    @Getter(AccessLevel.NONE)
+    private List<ChallengeDayEntity> days = new ArrayList<>();
 
     @Id
     @Column(name = "id", nullable = false, updatable = false)
@@ -126,5 +136,17 @@ public class ChallengeEntity extends NewPublicationEntity {
         this.nextJoinSequence = 2L;
         this.createdAt = now;
         this.updatedAt = now;
+    }
+
+    /** Добавляет день в программу и возвращает его для заполнения заданиями. */
+    public ChallengeDayEntity addDay(short dayNumber, Instant now) {
+        ChallengeDayEntity day = new ChallengeDayEntity(this, dayNumber, now);
+        days.add(day);
+        return day;
+    }
+
+    /** Создаёт участие автора с первым номером вступления в опубликованный челлендж. */
+    public ChallengeParticipantEntity createAuthorParticipation(Instant now) {
+        return new ChallengeParticipantEntity(this, now);
     }
 }

@@ -1,14 +1,22 @@
 package io.github.returnaction.fitness.challenge.publication.entity;
 
+import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -20,12 +28,18 @@ import java.util.UUID;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class ChallengeDayEntity extends NewPublicationEntity {
 
+    @OneToMany(mappedBy = "day", cascade = CascadeType.PERSIST)
+    @OrderBy("position ASC")
+    @Getter(AccessLevel.NONE)
+    private List<ChallengeTaskEntity> tasks = new ArrayList<>();
+
     @Id
     @Column(name = "id", nullable = false, updatable = false)
     private UUID id;
 
-    @Column(name = "challenge_id", nullable = false)
-    private UUID challengeId;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "challenge_id", nullable = false)
+    private ChallengeEntity challenge;
 
     @Column(name = "day_number", nullable = false)
     private Short dayNumber;
@@ -43,20 +57,19 @@ public class ChallengeDayEntity extends NewPublicationEntity {
     private Instant updatedAt;
 
     /**
-     * Связывает номер дня с челленджем и сохраняет переданные сроки открытия и окончания дня.
+     * Создаёт день программы. Даты открытия и окончания назначаются позже.
      */
-    public ChallengeDayEntity(UUID id,
-                              UUID challengeId,
-                              Short dayNumber,
-                              Instant opensAt,
-                              Instant deadlineAt,
-                              Instant now) {
-        this.id = id;
-        this.challengeId = challengeId;
+    ChallengeDayEntity(ChallengeEntity challenge, short dayNumber, Instant now) {
+        this.id = UUID.randomUUID();
+        this.challenge = challenge;
         this.dayNumber = dayNumber;
-        this.opensAt = opensAt;
-        this.deadlineAt = deadlineAt;
         this.createdAt = now;
         this.updatedAt = now;
+    }
+
+    /** Добавляет задание в этот день программы. */
+    public void addTask(ChallengeTaskEntity task) {
+        task.assignTo(this);
+        tasks.add(task);
     }
 }

@@ -1,7 +1,7 @@
 {
   "info": {
-    "name": "Fitness Platform — локальная авторизация, профиль, Coins и каталог упражнений",
-    "description": "Auth, профиль, Coins и каталог упражнений через Gateway: регистрация, вход, refresh, просмотр и обновление профиля, каталог упражнений, баланс, ежедневная награда, выход и проверка отзыва. Реальные секреты не экспортировать. Недоступность Identity проверяется отдельно.",
+    "name": "Fitness Platform — локальная авторизация, профиль, Coins, каталог и челленджи",
+    "description": "Auth, профиль, Coins и каталог упражнений через Gateway: регистрация, вход, refresh, просмотр и обновление профиля, каталог упражнений, баланс, ежедневная награда, выход и проверка отзыва. Реальные секреты не экспортировать. Недоступность Identity проверяется отдельно. Для отладки публикации выполните регистрацию, получите ежедневную награду и откройте папку «Челленджи».",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -47,6 +47,21 @@
     },
     {
       "key": "revoked_access_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "challenge_key",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "challenge_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "challenge_operation_id",
       "value": "",
       "type": "string"
     }
@@ -804,6 +819,146 @@
                   "    }",
                   "  }",
                   "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Челленджи",
+      "description": "Для нового пользователя выполните «Авторизация → 1. Регистрация», затем «Coins → 3. Получить ежедневную награду». Отправляйте запросы через Gateway. По challenge_key найдите заявку в БД Challenge.",
+      "item": [
+        {
+          "name": "1. Опубликовать челлендж",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{challenge_key}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Тестовая дуэль\",\n  \"mode\": \"HEAD_TO_HEAD\",\n  \"visibility\": \"PUBLIC\",\n  \"stakeAmount\": 10,\n  \"participants\": {\n    \"min\": 2,\n    \"max\": 2\n  },\n  \"start\": {\n    \"mode\": \"WHEN_FULL\",\n    \"extension\": {\n      \"maxCount\": 0,\n      \"intervalSeconds\": null\n    }\n  },\n  \"days\": [\n    {\n      \"dayNumber\": 1,\n      \"tasks\": [\n        {\n          \"position\": 1,\n          \"exerciseId\": 3,\n          \"variationId\": 7,\n          \"metric\": \"REPETITIONS\",\n          \"targetValue\": 10\n        }\n      ]\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{base_url}}/api/v1/challenges",
+            "description": "Публикует дуэль со ставкой 10 монет и стартом при наборе двух участников. Повторите с прежним телом и challenge_key после тайм-аута. Для создания другого челленджа очистите challenge_key и проверьте доступный баланс."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('access_token')) {",
+                  "  throw new Error('Выполните регистрацию или вход, чтобы сохранить access_token.');",
+                  "}",
+                  "if (!pm.collectionVariables.get('challenge_key')) {",
+                  "  pm.collectionVariables.set('challenge_key', pm.variables.replaceIn('{{$guid}}'));",
+                  "}",
+                  "pm.collectionVariables.set('challenge_id', '');",
+                  "pm.collectionVariables.set('challenge_operation_id', '');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Публикация создана или обрабатывается', () => pm.expect(pm.response.code).to.be.oneOf([201, 202]));",
+                  "if (pm.response.code === 201) {",
+                  "  const body = pm.response.json();",
+                  "  pm.test('Челлендж открыт и автор участвует', () => {",
+                  "    pm.expect(body.challengeId).to.be.a('string').and.not.empty;",
+                  "    pm.expect(body.status).to.equal('OPEN');",
+                  "    pm.expect(body.participationStatus).to.equal('JOINED');",
+                  "  });",
+                  "  pm.collectionVariables.set('challenge_id', body.challengeId);",
+                  "} else if (pm.response.code === 202) {",
+                  "  const body = pm.response.json();",
+                  "  pm.test('Ответ содержит адрес для проверки операции', () => {",
+                  "    pm.expect(body.operationId).to.be.a('string').and.not.empty;",
+                  "    pm.expect(body.status).to.equal('PENDING');",
+                  "    pm.expect(body.statusUrl).to.equal('/api/v1/challenge-operations/' + body.operationId);",
+                  "  });",
+                  "  pm.collectionVariables.set('challenge_operation_id', body.operationId);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2. Проверить статус публикации",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}"
+              }
+            ],
+            "url": "{{base_url}}/api/v1/challenge-operations/{{challenge_operation_id}}",
+            "description": "После 202 ID операции подставляется автоматически. После 201 при необходимости скопируйте id из challenge_creation_operations в challenge_operation_id. Войдите под тем же автором."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('access_token')) {",
+                  "  throw new Error('Выполните регистрацию или вход, чтобы сохранить access_token.');",
+                  "}",
+                  "if (!pm.collectionVariables.get('challenge_operation_id') && pm.collectionVariables.get('challenge_id')) {",
+                  "  console.info('Публикация завершилась. Для GET укажите id заявки из БД в challenge_operation_id.');",
+                  "  pm.execution.skipRequest();",
+                  "} else if (!pm.collectionVariables.get('challenge_operation_id')) {",
+                  "  throw new Error('Нужен operationId из ответа 202 или id заявки из challenge_creation_operations.');",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const body = pm.response.json();",
+                  "  pm.test('Статус относится к выбранной операции', () => {",
+                  "    pm.expect(body.operationId).to.equal(pm.variables.get('challenge_operation_id'));",
+                  "    pm.expect(body.status).to.be.oneOf(['PENDING', 'SUCCEEDED', 'FAILED']);",
+                  "  });",
+                  "  if (body.status === 'SUCCEEDED') {",
+                  "    pm.test('Операция завершилась созданием челленджа', () => {",
+                  "      pm.expect(body.result.challengeId).to.be.a('string').and.not.empty;",
+                  "      pm.expect(body.result.status).to.equal('OPEN');",
+                  "      pm.expect(body.result.participationStatus).to.equal('JOINED');",
+                  "    });",
+                  "    pm.collectionVariables.set('challenge_id', body.result.challengeId);",
+                  "  } else if (body.status === 'FAILED') {",
+                  "    pm.test('Ответ содержит причину отказа', () => pm.expect(body.error.code).to.be.a('string').and.not.empty);",
+                  "  }",
+                  "}"
                 ]
               }
             }

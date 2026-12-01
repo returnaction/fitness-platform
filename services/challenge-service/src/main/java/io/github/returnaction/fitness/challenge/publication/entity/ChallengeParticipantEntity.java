@@ -4,7 +4,10 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import lombok.AccessLevel;
@@ -28,8 +31,9 @@ public class ChallengeParticipantEntity extends NewPublicationEntity {
     @Column(name = "id", nullable = false, updatable = false)
     private UUID id;
 
-    @Column(name = "challenge_id", nullable = false)
-    private UUID challengeId;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "challenge_id", nullable = false)
+    private ChallengeEntity challenge;
 
     @Column(name = "user_id", nullable = false)
     private UUID userId;
@@ -44,8 +48,9 @@ public class ChallengeParticipantEntity extends NewPublicationEntity {
     @Column(name = "join_sequence", nullable = false)
     private Long joinSequence;
 
-    @Column(name = "eliminated_day_id")
-    private UUID eliminatedDayId;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "eliminated_day_id")
+    private ChallengeDayEntity eliminatedDay;
 
     @Version
     @Column(name = "version", nullable = false)
@@ -58,10 +63,10 @@ public class ChallengeParticipantEntity extends NewPublicationEntity {
     private Instant updatedAt;
 
     /** Создаёт запись об участии автора при публикации челленджа. */
-    public ChallengeParticipantEntity(UUID id, UUID challengeId, UUID userId, Instant now) {
-        this.id = id;
-        this.challengeId = challengeId;
-        this.userId = userId;
+    ChallengeParticipantEntity(ChallengeEntity challenge, Instant now) {
+        this.id = UUID.randomUUID();
+        this.challenge = challenge;
+        this.userId = challenge.getCreatorUserId();
         this.status = ChallengeParticipantStatus.JOINED;
         this.joinedAt = now;
         this.joinSequence = 1L;

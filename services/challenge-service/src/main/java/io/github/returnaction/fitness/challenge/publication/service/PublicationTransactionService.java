@@ -5,13 +5,10 @@ import io.github.returnaction.fitness.challenge.publication.entity.ChallengeCrea
 import io.github.returnaction.fitness.challenge.publication.entity.ChallengeCreationOperationState;
 import io.github.returnaction.fitness.challenge.publication.entity.ChallengeDayEntity;
 import io.github.returnaction.fitness.challenge.publication.entity.ChallengeEntity;
-import io.github.returnaction.fitness.challenge.publication.entity.ChallengeParticipantEntity;
 import io.github.returnaction.fitness.challenge.publication.entity.ChallengeTaskEntity;
 import io.github.returnaction.fitness.challenge.publication.repository.ChallengeCreationOperationRepository;
-import io.github.returnaction.fitness.challenge.publication.repository.ChallengeDayRepository;
 import io.github.returnaction.fitness.challenge.publication.repository.ChallengeParticipantRepository;
 import io.github.returnaction.fitness.challenge.publication.repository.ChallengeRepository;
-import io.github.returnaction.fitness.challenge.publication.repository.ChallengeTaskRepository;
 import io.github.returnaction.fitness.challenge.publication.snapshot.TaskSnapshot;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -34,8 +31,6 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class PublicationTransactionService {
     private final ChallengeRepository challenges;
-    private final ChallengeDayRepository days;
-    private final ChallengeTaskRepository tasks;
     private final ChallengeParticipantRepository participants;
     private final ObjectMapper mapper;
     private final Clock clock;
@@ -148,40 +143,45 @@ public class PublicationTransactionService {
 
         UUID challengeId = operation.getChallengeId();
         UUID authorId = operation.getCreatorUserId();
-        saveOpenChallenge(challengeId, authorId, payload.program(), now);
-        saveProgramDaysAndTasks(challengeId, payload, now);
-        participants.save(new ChallengeParticipantEntity(UUID.randomUUID(), challengeId, authorId, now));
+        ChallengeEntity challenge = buildChallenge(challengeId, authorId, payload, now);
+        challenges.save(challenge);
+        participants.save(challenge.createAuthorParticipation(now));
         operation.succeeded(now);
     }
 
     /**
-     * Создаёт запись открытого челленджа с ID из заявки, правилами участия, ставкой и условиями старта.
+     * Собирает челлендж, его дни и задания из программы и снимков, сохранённых до резерва ставки.
      */
-    private void saveOpenChallenge(UUID challengeId, UUID authorId, CreateChallengeRequest program, Instant now) {
-        challenges.save(new ChallengeEntity(challengeId, authorId, program.title(), program.description(),
+    private ChallengeEntity buildChallenge(UUID challengeId, UUID authorId, PublicationPayload payload, Instant now) {
+        CreateChallengeRequest program = payload.program();
+        ChallengeEntity challenge = new ChallengeEntity(challengeId, authorId, program.title(), program.description(),
             program.mode(), program.stakeAmount(), program.participants().min(), program.participants().max(),
-            (short) program.days().size(), program.start().mode(), program.start().scheduledAt(), now));
+            (short) program.days().size(), program.start().mode(), program.start().scheduledAt(), now);
+
+        List<CreateChallengeRequest.Day> programDays = program.days();
+        for (int dayIndex = 0; dayIndex < programDays.size(); dayIndex++) {
+            CreateChallengeRequest.Day requestedDay = programDays.get(dayIndex);
+            ChallengeDayEntity day = challenge.addDay(requestedDay.dayNumber().shortValue(), now);
+            List<TaskSnapshot> snapshots = payload.snapshots().get(dayIndex);
+            for (int taskIndex = 0; taskIndex < requestedDay.tasks().size(); taskIndex++) {
+                short position = requestedDay.tasks().get(taskIndex).position().shortValue();
+                day.addTask(buildTask(position, snapshots.get(taskIndex), now));
+            }
+        }
+        return challenge;
     }
 
     /**
-     * Сохраняет дни программы. Каждое задание привязывает к его дню и записывает цель и сведения об
-     * упражнении из снимка, сделанного перед резервом.
+     * Переносит цель и сохранённые сведения об упражнении в задание программы.
      */
-    private void saveProgramDaysAndTasks(UUID challengeId, PublicationPayload payload, Instant now) {
-        List<CreateChallengeRequest.Day> programDays = payload.program().days();
-        for (int dayIndex = 0; dayIndex < programDays.size(); dayIndex++) {
-            CreateChallengeRequest.Day day = programDays.get(dayIndex);
-            UUID dayId = UUID.randomUUID();
-            days.save(new ChallengeDayEntity(dayId, challengeId, day.dayNumber().shortValue(), null, null, now));
-            List<TaskSnapshot> snapshots = payload.snapshots().get(dayIndex);
-            for (int taskIndex = 0; taskIndex < day.tasks().size(); taskIndex++) {
-                TaskSnapshot snapshot = snapshots.get(taskIndex);
-                short position = day.tasks().get(taskIndex).position().shortValue();
-                tasks.save(new ChallengeTaskEntity(UUID.randomUUID(), dayId, position,
-                    snapshot.exerciseId(), snapshot.variationId(), snapshot.target().value(),
-                    mapper.writeValueAsString(snapshot.target()), mapper.writeValueAsString(snapshot), now));
-            }
-        }
+    private ChallengeTaskEntity buildTask(short position, TaskSnapshot snapshot, Instant now) {
+        return new ChallengeTaskEntity(position,
+            snapshot.exerciseId(),
+            snapshot.variationId(),
+            snapshot.target().value(),
+            mapper.writeValueAsString(snapshot.target()),
+            mapper.writeValueAsString(snapshot),
+            now);
     }
 
     /**

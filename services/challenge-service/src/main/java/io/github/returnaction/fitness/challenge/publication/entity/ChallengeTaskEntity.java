@@ -2,7 +2,10 @@ package io.github.returnaction.fitness.challenge.publication.entity;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -27,8 +30,9 @@ public class ChallengeTaskEntity extends NewPublicationEntity {
     @Column(name = "id", nullable = false, updatable = false)
     private UUID id;
 
-    @Column(name = "challenge_day_id", nullable = false)
-    private UUID challengeDayId;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "challenge_day_id", nullable = false)
+    private ChallengeDayEntity day;
 
     @Column(name = "position", nullable = false)
     private Short position;
@@ -57,20 +61,17 @@ public class ChallengeTaskEntity extends NewPublicationEntity {
     private Instant updatedAt;
 
     /**
-     * Связывает задание с днём и позицией, записывает выбранный вариант упражнения, величину цели и оба
+     * Создаёт задание на указанной позиции и записывает выбранный вариант упражнения, величину цели и оба
      * снимка.
      */
-    public ChallengeTaskEntity(UUID id,
-                               UUID challengeDayId,
-                               Short position,
+    public ChallengeTaskEntity(Short position,
                                Short exerciseId,
                                Short variationId,
                                Long targetValue,
                                String targetSnapshot,
                                String exerciseSnapshot,
                                Instant now) {
-        this.id = id;
-        this.challengeDayId = challengeDayId;
+        this.id = UUID.randomUUID();
         this.position = position;
         this.exerciseId = exerciseId;
         this.variationId = variationId;
@@ -79,5 +80,10 @@ public class ChallengeTaskEntity extends NewPublicationEntity {
         this.exerciseSnapshot = exerciseSnapshot;
         this.createdAt = now;
         this.updatedAt = now;
+    }
+
+    /** Указывает день, в который добавлено задание. */
+    void assignTo(ChallengeDayEntity day) {
+        this.day = day;
     }
 }
