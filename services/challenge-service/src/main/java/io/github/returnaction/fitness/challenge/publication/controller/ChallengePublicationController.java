@@ -26,10 +26,10 @@ public class ChallengePublicationController {
 
     @PostMapping
     public ResponseEntity<PublicationResult> publish(@AuthenticationPrincipal UUID author,
-                                     @RequestHeader("Idempotency-Key") PublicationId key,
+                                     @RequestHeader("Idempotency-Key") UUID idemptotencyKey,
                                      @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization,
                                      @Valid @RequestBody CreateChallengeRequest body) {
-        var result = publicationService.publish(author, key.value(), body, authorization.substring(7));
+        var result = publicationService.publish(author, idemptotencyKey, body, authorization.substring(7));
         return switch (result) {
             case CreateChallengeResponse created -> ResponseEntity.status(HttpStatus.CREATED).body(created);
             case PendingChallengeResponse pending -> ResponseEntity.accepted().body(pending);

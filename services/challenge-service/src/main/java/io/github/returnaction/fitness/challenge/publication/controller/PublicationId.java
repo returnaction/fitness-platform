@@ -2,7 +2,7 @@ package io.github.returnaction.fitness.challenge.publication.controller;
 
 import java.util.UUID;
 
-/** Canonical UUID used in publication headers and operation paths. */
+/** Canonical UUID used in operation paths. */
 public record PublicationId(UUID value) {
     public static PublicationId valueOf(String text) {
         UUID id = UUID.fromString(text);

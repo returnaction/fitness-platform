@@ -349,7 +349,7 @@ class ChallengeServiceApplicationTest {
                 .setOutcome(ReserveOutcome.RESERVED).build();
         });
         var request = MockMvcRequestBuilders.post("/api/v1/challenges")
-            .header("Authorization", bearer(author)).header("Idempotency-Key", UUID.randomUUID().toString())
+            .header("Authorization", bearer(author)).header("Idempotency-Key", "1-1-1-1-1")
             .contentType("application/json");
         var start = Instant.now().plusSeconds(120);
         var program = mapper.writeValueAsString(samplePayload(start).program());
@@ -525,7 +525,7 @@ class ChallengeServiceApplicationTest {
             .andExpect(jsonPath("$.error.details[0].code").value("required"));
         mvc.perform(req.content("{")).andExpect(status().isBadRequest());
         mvc.perform(post("/api/v1/challenges").header("Authorization", bearer(author))
-            .header("Idempotency-Key", "1-1-1-1-1").contentType("application/json").content("{}"))
+            .header("Idempotency-Key", "invalid-uuid").contentType("application/json").content("{}"))
             .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value("invalid_request"));
         verifyNoInteractions(catalog, coinReservationClient);
         assertThat(operations.findByCreatorAndKey(author, key)).isEmpty();

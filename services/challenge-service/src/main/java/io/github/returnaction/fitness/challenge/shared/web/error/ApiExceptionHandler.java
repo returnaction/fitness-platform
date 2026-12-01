@@ -99,8 +99,8 @@ public class ApiExceptionHandler {
             return false;
         }
         try {
-            var key = UUID.fromString(header);
-            return key.toString().equalsIgnoreCase(header) && publications.hasOperation(author, key);
+            var key = UUID.fromString(header.trim());
+            return publications.hasOperation(author, key);
         } catch (IllegalArgumentException invalidKey) {
             return false;
         }
