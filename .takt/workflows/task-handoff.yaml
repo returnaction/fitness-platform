@@ -1,0 +1,46 @@
+name: task-handoff
+description: Give the same validated SDD task and contract references to both roles.
+initial_step: handoff
+max_steps: 2
+steps:
+  - name: handoff
+    parallel:
+      - name: developer
+        persona: backend-developer
+        edit: false
+        instruction: |
+          Read the task packet supplied by the launcher: {task}
+          Open the referenced documents and contract operations. Report the task ID,
+          criteria, exact contract references, implementation scope and dependencies.
+          This step prepares the handoff. Return blocked if evidence is missing.
+        rules:
+          - condition: ready
+          - condition: blocked
+      - name: tester
+        persona: test-engineer
+        edit: false
+        instruction: |
+          Read the task packet supplied by the launcher: {task}
+          Open the referenced documents and the same contract operations. Report
+          the task ID, exact contract references and scenarios derived from the criteria.
+          This step prepares the handoff. Return blocked if evidence is missing.
+        rules:
+          - condition: ready
+          - condition: blocked
+    rules:
+      - condition: any("blocked")
+        next: ABORT
+      - condition: all("ready")
+        next: review-handoff
+  - name: review-handoff
+    persona: code-reviewer
+    edit: false
+    instruction: |
+      Compare both handoffs with the original packet. Confirm task identity,
+      criteria and contract paths and operations. Report any discrepancy in Russian.
+      Review the assignment only. Implementation, builds and remediation come later.
+    rules:
+      - condition: Both roles received the same task and applicable contracts
+        next: COMPLETE
+      - condition: The handoffs disagree or evidence is missing
+        next: ABORT

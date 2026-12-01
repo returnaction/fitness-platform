@@ -6,11 +6,26 @@ instructions in nested directories supplement the root instructions.
 
 ## SDD Scope and Workflow
 
+### Creating a specification
+
+When the user asks for a new specification (including “напиши спеку”),
+follow the [specification workflow](specs/README.md). Start each document
+by copying its current repository template into the specification directory:
+[spec.md](specs/templates/spec.md), [plan.md](specs/templates/plan.md),
+and [tasks.md](specs/templates/tasks.md). If the user requests only one
+document, use the matching template for that document.
+
+Fill in the metadata and replace prompts and examples with project-specific
+content. Preserve the template sections and their order. When a section
+does not apply, explain why under its heading. Before reporting completion,
+compare each document with its template and check for unfilled placeholders.
+
 ### Active specification
 
 No active specification. [Completed specification 022 and local verification](specs/022-mobile-challenge-creation/verification.md).
 
 Clear the active scope after completion and keep its history in the specification directory.
+
 
 ### Before each authorized development step
 
