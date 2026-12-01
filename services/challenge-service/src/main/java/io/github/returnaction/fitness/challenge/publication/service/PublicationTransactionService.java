@@ -1,8 +1,14 @@
 package io.github.returnaction.fitness.challenge.publication.service;
 
+import tools.jackson.databind.ObjectMapper;
+import java.time.Clock;
 import io.github.returnaction.fitness.challenge.publication.entity.ChallengeCreationOperationEntity;
 import io.github.returnaction.fitness.challenge.publication.exception.IdempotencyKeyConflictException;
 import io.github.returnaction.fitness.challenge.publication.repository.ChallengeCreationOperationRepository;
+import io.github.returnaction.fitness.challenge.publication.repository.ChallengeRepository;
+import io.github.returnaction.fitness.challenge.publication.repository.ChallengeDayRepository;
+import io.github.returnaction.fitness.challenge.publication.repository.ChallengeTaskRepository;
+import io.github.returnaction.fitness.challenge.publication.repository.ChallengeParticipantRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,9 +26,12 @@ import io.github.returnaction.fitness.challenge.publication.entity.ChallengeCrea
 @Service
 @RequiredArgsConstructor
 public class PublicationTransactionService {
-    private final jakarta.persistence.EntityManager entities;
-    private final tools.jackson.databind.ObjectMapper mapper;
-    private final java.time.Clock clock;
+    private final ChallengeRepository challenges;
+    private final ChallengeDayRepository days;
+    private final ChallengeTaskRepository tasks;
+    private final ChallengeParticipantRepository participants;
+    private final ObjectMapper mapper;
+    private final Clock clock;
     private final ChallengeCreationOperationRepository operations;
 
     public record Prepared(ChallengeCreationOperationEntity operation, boolean created) {}
@@ -42,21 +51,21 @@ public class PublicationTransactionService {
         }
         var challenge = operation.getChallengeId();
         var author = operation.getCreatorUserId();
-        entities.persist(new ChallengeEntity(challenge, author, program.title(), program.description(),
+        challenges.save(new ChallengeEntity(challenge, author, program.title(), program.description(),
             program.mode(), program.stakeAmount(), program.participants().min(), program.participants().max(),
             (short) program.days().size(), program.start().mode(), program.start().scheduledAt(), now));
         for (int d = 0; d < program.days().size(); d++) {
             var day = program.days().get(d);
             var dayId = UUID.randomUUID();
-            entities.persist(new ChallengeDayEntity(dayId, challenge, day.dayNumber().shortValue(), null, null, now));
+            days.save(new ChallengeDayEntity(dayId, challenge, day.dayNumber().shortValue(), null, null, now));
             for (int t = 0; t < day.tasks().size(); t++) {
                 var snapshot = payload.snapshots().get(d).get(t);
-                entities.persist(new ChallengeTaskEntity(UUID.randomUUID(), dayId, day.tasks().get(t).position().shortValue(),
+                tasks.save(new ChallengeTaskEntity(UUID.randomUUID(), dayId, day.tasks().get(t).position().shortValue(),
                     snapshot.exerciseId(), snapshot.variationId(), snapshot.target().value(),
                     mapper.writeValueAsString(snapshot.target()), mapper.writeValueAsString(snapshot), now));
             }
         }
-        entities.persist(new ChallengeParticipantEntity(UUID.randomUUID(), challenge, author, now));
+        participants.save(new ChallengeParticipantEntity(UUID.randomUUID(), challenge, author, now));
         operation.succeeded(now);
     }
 

@@ -15,7 +15,7 @@ import java.util.UUID;
 @Table(name = "challenge_days")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class ChallengeDayEntity {
+public class ChallengeDayEntity extends NewPublicationEntity {
 
     @Id
     @Column(name = "id", nullable = false, updatable = false)
