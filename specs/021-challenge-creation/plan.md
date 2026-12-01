@@ -1,7 +1,7 @@
 # План реализации: создание и публикация челленджа
 
 > **Спецификация:** [Создание челленджа](spec.md)  
-> **Статус:** approved  
+> **Статус:** complete<br>
 > **Связанные документы system-design:** [модель Challenge](../../system-design/services/challenge/38-challenge-data-model.md), [расписание](../../system-design/services/challenge/60-challenge-schedule-and-access.md), [контракт Coins](../../system-design/services/coins/34-coins-stake-and-settlement-contract.md)
 
 ## Краткое решение

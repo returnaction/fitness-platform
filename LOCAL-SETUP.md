@@ -85,8 +85,7 @@ OpenSSL он создаёт в `secrets` сертификаты и ключи gR
 Для Challenge предусмотрена отдельная база `fitness_challenge` в локальной
 PostgreSQL вне Docker. Создание роли `fitness_challenge_app`, выдача прав и
 проверка подключения описаны в [подготовке БД Challenge](docs/database-setup.md#challenge-service).
-Текущую версию Challenge можно запустить до подготовки базы. Подключение
-PostgreSQL и Liquibase запланировано в T2-01.
+Challenge подключается к этой базе и применяет Liquibase при запуске. В локальном `services/gateway-service/.env` задайте `CHALLENGE_HTTP_BASE_URL=http://127.0.0.1:8083`. [Публикация через Gateway](services/challenge-service/README.md)
 
 ### 4.3. Собрать сервисы
 
@@ -126,5 +125,6 @@ java -jar services/gateway-service/target/gateway-service-0.1.4.jar --spring.pro
 Для шагов выше достаточно `initialize-local-env.ps1`.
 
 - `verify-registration-e2e.py` проверяет сценарий регистрации.
+- `verify-challenge-publication-e2e.py` проверяет публикацию, резерв, восстановление и возврат на временном стеке.
 - `verify-daily-reward-e2e.py` проверяет ежедневную награду через реальные Gateway, Identity, Accounts и Coins с временным PostgreSQL.
 - `verify-markdown-links.ps1` проверяет ссылки в документации.

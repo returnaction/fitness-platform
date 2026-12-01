@@ -1,12 +1,14 @@
 # Gateway Service
 
 Реализация [Spec 012](../../specs/012-gateway-refactor/spec.md).
-Настройки валидируются при запуске. Одиннадцать операций каталога проксируются после
+Настройки валидируются при запуске. Тринадцать операций каталога проксируются после
 загрузки ключей и проверок доступа: пять auth-операций в Identity, GET/PUT
 `/api/v1/accounts/me` в Accounts по [Spec 014](../../specs/014-accounts-profile/spec.md)
 и три операции Coins: GET `/api/v1/coins/me` по [Spec 017](../../specs/017-coins-wallet-realtime/spec.md),
 GET `/api/v1/coins/daily-reward/status` и POST `/api/v1/coins/daily-reward/claims`.
 Защищённый GET `/api/v1/exercise-catalog` возвращает полный каталог упражнений по [Spec 007](../../specs/007-exercise-catalog-readonly-mvp/spec.md).
+Для Challenge доступны защищённые `POST /api/v1/challenges` и `GET /api/v1/challenge-operations/{operationId}`. Локальный адрес сервиса задаёт `CHALLENGE_HTTP_BASE_URL=http://127.0.0.1:8083`. [Публикация и восстановление](../challenge-service/README.md)
+
 GET/PUT профиля реализованы в Accounts и проверены сквозным сценарием через Gateway
 на временной тестовой среде (Spec 014 T009).
 Баланс Coins реализован и проверен локальным сквозным сценарием через Gateway (Spec 017 T005).

@@ -8,14 +8,7 @@ instructions in nested directories supplement the root instructions.
 
 ### Active specification
 
-- **Specification and goal:** [021 — challenge creation and publication](specs/021-challenge-creation/spec.md).
-- **Branch:** `53-challenge-drafts-spec`. **Status:** approved.
-- **Included scope:** backend creation via Gateway, one catalog read and durable exercise snapshots before creator stake reservation, durable publication and creator stake reservation in Coins.
-- **Excluded scope:** server deployment and server database migrations (local verification only), Flutter, device-local forms and cross-device draft sync, discovery, joining by other players, start, video review and payouts.
-- **Plan and tasks:** [plan](specs/021-challenge-creation/plan.md), [tasks](specs/021-challenge-creation/tasks.md).
-- **Verification and decisions:** [verification](specs/021-challenge-creation/verification.md), [questions](specs/021-challenge-creation/questions.md).
-- **Authorized work:** prepare the initial specification only. Implementation requires separate authorization.
-- **Execution mode:** report evidence and stop for review after each authorized task.
+No active specification. [Completed specification 021 and local verification](specs/021-challenge-creation/verification.md).
 
 Clear the active scope after completion and keep its history in the specification directory.
 
