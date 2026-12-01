@@ -6,6 +6,8 @@ import io.github.returnaction.fitness.challenge.publication.dto.CreateChallengeR
 import io.github.returnaction.fitness.challenge.publication.exception.InvalidProgramException;
 import io.github.returnaction.fitness.challenge.publication.exception.InvalidTaskField;
 import io.github.returnaction.fitness.challenge.publication.validation.ChallengeProgramValidator;
+import io.github.returnaction.fitness.challenge.publication.snapshot.TaskSnapshot;
+import io.github.returnaction.fitness.challenge.publication.snapshot.TaskSnapshotFactory;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 

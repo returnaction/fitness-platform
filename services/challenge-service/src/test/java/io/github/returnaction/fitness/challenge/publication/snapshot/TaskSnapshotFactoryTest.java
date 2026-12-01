@@ -1,4 +1,4 @@
-package io.github.returnaction.fitness.challenge.publication.service;
+package io.github.returnaction.fitness.challenge.publication.snapshot;
 
 import io.github.returnaction.fitness.challenge.publication.client.catalog.ExerciseCatalogResponse.Category;
 import io.github.returnaction.fitness.challenge.publication.client.catalog.ExerciseCatalogResponse.Exercise;

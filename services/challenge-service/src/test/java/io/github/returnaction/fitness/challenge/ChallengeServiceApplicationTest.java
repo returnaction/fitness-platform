@@ -19,7 +19,7 @@ import io.github.returnaction.fitness.challenge.publication.exception.CatalogUna
 import io.github.returnaction.fitness.challenge.publication.exception.InvalidCoinsResponseException;
 import io.github.returnaction.fitness.challenge.publication.repository.ChallengeCreationOperationRepository;
 import io.github.returnaction.fitness.challenge.publication.service.*;
-import io.github.returnaction.fitness.challenge.publication.service.TaskSnapshot;
+import io.github.returnaction.fitness.challenge.publication.snapshot.TaskSnapshot;
 import io.github.returnaction.fitness.challenge.publication.worker.PublicationRecoveryWorker;
 import io.github.returnaction.fitness.challenge.shared.web.RequestIdFilter;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseOutcome;

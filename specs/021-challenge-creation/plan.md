@@ -92,7 +92,8 @@ ChallengeServiceApplication.java
 publication/
   controller/   ChallengePublicationController, ChallengeOperationController
   dto/          HTTP-запросы и ответы
-  service/      ChallengePublicationService, PublicationTransactionService, TaskSnapshotFactory, TaskSnapshot
+  service/      ChallengePublicationService, PublicationTransactionService
+  snapshot/     TaskSnapshot, TaskSnapshotFactory
   entity/       ChallengeCreationOperationEntity, ChallengeEntity, ChallengeDayEntity,
                 ChallengeTaskEntity, ChallengeParticipantEntity
   repository/   Spring Data JPA-репозитории Challenge

@@ -1,6 +1,7 @@
 package io.github.returnaction.fitness.challenge.publication.service;
 
 import io.github.returnaction.fitness.challenge.publication.dto.CreateChallengeRequest;
+import io.github.returnaction.fitness.challenge.publication.snapshot.TaskSnapshot;
 import java.util.List;
 
 /**

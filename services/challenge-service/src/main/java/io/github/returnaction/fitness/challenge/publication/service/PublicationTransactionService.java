@@ -12,6 +12,7 @@ import io.github.returnaction.fitness.challenge.publication.repository.Challenge
 import io.github.returnaction.fitness.challenge.publication.repository.ChallengeParticipantRepository;
 import io.github.returnaction.fitness.challenge.publication.repository.ChallengeRepository;
 import io.github.returnaction.fitness.challenge.publication.repository.ChallengeTaskRepository;
+import io.github.returnaction.fitness.challenge.publication.snapshot.TaskSnapshot;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
