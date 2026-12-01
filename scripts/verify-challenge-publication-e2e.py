@@ -1,5 +1,7 @@
 """Run specification 021 against packaged services and fresh, disposable PostgreSQL databases."""
 
+from concurrent.futures import ThreadPoolExecutor
+import copy
 import runpy
 import sys
 import time
@@ -130,6 +132,84 @@ def verify_refusals(gateway, container, stack):
     print("OK insufficient funds, unavailable Catalog and elapsed start; verified both databases", flush=True)
 
 
+def verify_recovery(gateway, container, stack):
+    user, token = funded_player(gateway)
+    key = str(uuid.uuid4())
+    body = program("GROUP", 1)
+    path = gateway + "/api/v1/challenges"
+    gate = stack["coins_gate"]
+    gate.block()
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            replies = list(pool.map(lambda _: request(path, "POST", body, token, key), range(2)))
+        assert all(status == 202 for status, _, _ in replies), replies
+        operation = str(uuid.UUID(replies[0][2]["operationId"]))
+        assert replies[1][2]["operationId"] == operation
+        assert gate.held.wait(5)
+        assert sql(container, "test_coins", f"SELECT count(*) FROM coin_holds WHERE join_operation_id='{operation}'") == "1"
+        for field in ("stake", "exercise"):
+            changed = copy.deepcopy(body)
+            if field == "stake":
+                changed["stakeAmount"] = 20
+            else:
+                changed["days"][0]["tasks"][0]["exerciseId"] = 2
+            assert request(path, "POST", changed, token, key)[2]["error"]["code"] == "idempotency_key_conflict"
+        process = stack["challenge"][0]
+        process.terminate()
+        process.wait(timeout=20)
+        catalog = stack["exercise-catalog"][0]
+        catalog.terminate()
+        catalog.wait(timeout=20)
+    finally:
+        gate.release()
+    restart_service(stack, "challenge")
+    completed = await_operation(gateway, token, operation, "SUCCEEDED")
+    challenge = str(uuid.UUID(completed["result"]["challengeId"]))
+    # The client lost the original response and Catalog is still offline.
+    status, _, replay = request(path, "POST", body, token, key)
+    assert status == 201 and replay == completed["result"]
+    assert sql(container, "test_coins", f"SELECT count(*) FROM coin_ledger_entries WHERE challenge_id='{challenge}'") == "1"
+    assert sql(container, "test_challenge", f"SELECT count(*) FROM challenge_participants WHERE challenge_id='{challenge}'") == "1"
+    restart_service(stack, "exercise-catalog")
+
+    # Recreate a lost RELEASE acknowledgement on the disposable Challenge side. Coins retains its actual result.
+    expired = sql(container, "test_challenge", "SELECT id FROM challenge_creation_operations WHERE failure_code='scheduled_start_passed' LIMIT 1")
+    assert expired
+    sql(container, "test_challenge", f"UPDATE challenge_creation_operations SET state='RELEASING',next_attempt_at=now() WHERE id='{expired}'")
+    deadline = time.monotonic() + 30
+    while sql(container, "test_challenge", f"SELECT state FROM challenge_creation_operations WHERE id='{expired}'") != "FAILED":
+        assert time.monotonic() < deadline
+        time.sleep(0.5)
+    expired_challenge = sql(container, "test_challenge", f"SELECT challenge_id FROM challenge_creation_operations WHERE id='{expired}'")
+    assert sql(container, "test_coins", f"SELECT count(*) FROM coin_ledger_entries WHERE challenge_id='{expired_challenge}' AND entry_type='CHALLENGE_STAKE_RELEASE'") == "1"
+
+    # A fixture with a reference to another challenge's hold must stay pending across process restart.
+    foreign_hold = sql(container, "test_coins", f"SELECT id FROM coin_holds WHERE challenge_id='{challenge}'")
+    sql(container, "test_challenge", f"""
+        INSERT INTO challenge_creation_operations(id,creator_user_id,idempotency_key,request_fingerprint,challenge_id,
+         publication_payload,state,hold_id,release_operation_id,failure_code,next_attempt_at)
+        SELECT gen_random_uuid(), creator_user_id,gen_random_uuid(),request_fingerprint,gen_random_uuid(),publication_payload,
+         'RELEASING',gen_random_uuid(),gen_random_uuid(),'scheduled_start_passed',now()+interval '1 hour'
+         FROM challenge_creation_operations WHERE id='{operation}'""")
+    # Keep the original reservation intact; only test data in Coins can provide an unrelated hold.
+    foreign_op = sql(container, "test_challenge", f"SELECT id FROM challenge_creation_operations WHERE creator_user_id='{user}' AND state='RELEASING'")
+    fixture_hold = sql(container, "test_challenge", f"SELECT hold_id FROM challenge_creation_operations WHERE id='{foreign_op}'")
+    sql(container, "test_coins", f"""
+        INSERT INTO coin_holds(id,user_id,challenge_id,join_operation_id,amount,status)
+        SELECT '{fixture_hold}',user_id,gen_random_uuid(),gen_random_uuid(),amount,status FROM coin_holds WHERE id='{foreign_hold}'""")
+    sql(container, "test_challenge", f"UPDATE challenge_creation_operations SET next_attempt_at=now() WHERE id='{foreign_op}'")
+    deadline = time.monotonic() + 30
+    while sql(container, "test_challenge", f"SELECT coalesce(review_reason,'') FROM challenge_creation_operations WHERE id='{foreign_op}'") != "hold_challenge_mismatch":
+        assert time.monotonic() < deadline
+        time.sleep(0.5)
+    restart_service(stack, "challenge")
+    assert request(gateway + "/api/v1/challenge-operations/" + foreign_op, token=token)[2]["status"] == "PENDING"
+    foreign_key = sql(container, "test_challenge", f"SELECT idempotency_key FROM challenge_creation_operations WHERE id='{foreign_op}'")
+    assert request(path, "POST", body, token, foreign_key)[0] == 202
+    assert sql(container, "test_challenge", f"SELECT attempt_count,next_attempt_at IS NULL FROM challenge_creation_operations WHERE id='{foreign_op}'") == "1|t"
+    print("OK concurrent publication, lost gRPC response, process restart, release replay and persistent manual review", flush=True)
+
+
 def verify(gateway, container, stack):
     for mode, days in (("HEAD_TO_HEAD", 1), ("GROUP", 7)):
         user, token = funded_player(gateway)
@@ -162,6 +242,7 @@ def verify(gateway, container, stack):
 
     try:
         verify_refusals(gateway, container, stack)
+        verify_recovery(gateway, container, stack)
     finally:
         stack["coins_gate"].close()
 

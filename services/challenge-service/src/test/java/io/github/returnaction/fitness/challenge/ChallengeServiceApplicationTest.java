@@ -321,12 +321,58 @@ class ChallengeServiceApplicationTest {
         }
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"AFTER_COMMIT,false", "BEFORE_COMMIT,false", "BEFORE_COMMIT,true"})
+    void recoversUnknownCommit(CommitFaultDriver.Fault failure, boolean expire,
+                               @Autowired org.springframework.jdbc.core.simple.JdbcClient jdbc) {
+        var op = prepare(Instant.now().plusSeconds(expire ? 4 : 120));
+        var hold = UUID.randomUUID();
+        transactions.recordReserve(op.getId(), hold, false);
+        try {
+            CommitFaultDriver.fault.set(failure);
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> transactions.finalizeReserved(op.getId()))
+                .isInstanceOf(RuntimeException.class);
+            assertThat(CommitFaultDriver.fault.get()).isEqualTo(CommitFaultDriver.Fault.OFFLINE);
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> processor.advance(op.getId()))
+                .isInstanceOf(RuntimeException.class);
+            verifyNoInteractions(coinReservationClient);
+        } finally {
+            CommitFaultDriver.fault.remove();
+        }
+        var state = operations.findById(op.getId()).orElseThrow().getState();
+        assertThat(state).isEqualTo(failure == CommitFaultDriver.Fault.AFTER_COMMIT
+            ? ChallengeCreationOperationState.SUCCEEDED : ChallengeCreationOperationState.RESERVED);
+        String query = "SELECT count(*) FROM challenges WHERE id=?";
+        assertThat(jdbc.sql(query).param(op.getChallengeId()).query(Long.class).single())
+            .isEqualTo(state == ChallengeCreationOperationState.SUCCEEDED ? 1L : 0L);
+        if (expire) {
+            org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(8))
+                .until(() -> Instant.now().isAfter(mapper.readValue(op.getPublicationPayload(), PublicationPayload.class).program().start().scheduledAt()));
+        }
+        processor.advance(op.getId());
+        var recovered = operations.findById(op.getId()).orElseThrow();
+        if (expire) {
+            assertThat(recovered.getState()).isEqualTo(ChallengeCreationOperationState.RELEASING);
+            when(coinReservationClient.release(eq(recovered.getReleaseOperationId()), eq(hold), eq(op.getChallengeId()), any()))
+                .thenReturn(io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseReservedCoinsResponse.newBuilder()
+                    .setReleaseOperationId(recovered.getReleaseOperationId().toString()).setHoldId(hold.toString())
+                    .setOutcome(io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseOutcome.RELEASED).build());
+            processor.advance(op.getId());
+            assertThat(operations.findById(op.getId()).orElseThrow().getFailureCode()).isEqualTo("scheduled_start_passed");
+        } else {
+            assertThat(recovered.getState()).isEqualTo(ChallengeCreationOperationState.SUCCEEDED);
+            verifyNoInteractions(coinReservationClient);
+        }
+        assertThat(jdbc.sql(query).param(op.getChallengeId()).query(Long.class).single()).isEqualTo(expire ? 0L : 1L);
+    }
+
     @Container
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
 
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.url", () -> CommitFaultDriver.PREFIX + POSTGRES.getJdbcUrl());
+        registry.add("spring.datasource.driver-class-name", () -> CommitFaultDriver.class.getName());
         registry.add("spring.datasource.password", POSTGRES::getPassword);
         registry.add("spring.datasource.username", POSTGRES::getUsername);
     }
