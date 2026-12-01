@@ -25,7 +25,12 @@ public class SecurityExceptionHandler implements AuthenticationEntryPoint, Acces
     public void commence(@NonNull HttpServletRequest request,
                          @NonNull HttpServletResponse response,
                          @NonNull AuthenticationException exception) {
-
+        if (exception instanceof org.springframework.security.authentication.InsufficientAuthenticationException) {
+            // Аутентификационный фильтр сам обрабатывает отсутствующий Bearer на маршрутах API.
+            // Здесь denyAll отклонил запрос к закрытому пути.
+            resolve(request, response, new AccessDeniedException("Access denied"));
+            return;
+        }
         resolve(request, response, exception);
     }
 

@@ -32,6 +32,9 @@ public record CreateChallengeRequest(
     @NotNull @Valid Start start,
     @NotNull @Size(min = 1, max = 30) List<@NotNull @Valid Day> days
 ) {
+    public CreateChallengeRequest {
+        days = days == null ? null : java.util.Collections.unmodifiableList(new java.util.ArrayList<>(days));
+    }
 
     public record Participants(
         @NotNull @Min(2) Integer min,
@@ -56,6 +59,9 @@ public record CreateChallengeRequest(
         @NotNull @Min(1) @Max(30) Integer dayNumber,
         @NotNull @Size(min = 1, max = 10) List<@NotNull @Valid Task> tasks
     ) {
+        public Day {
+            tasks = tasks == null ? null : java.util.Collections.unmodifiableList(new java.util.ArrayList<>(tasks));
+        }
     }
 
     public record Task(

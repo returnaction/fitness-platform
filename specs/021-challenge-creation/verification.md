@@ -1,5 +1,9 @@
 # Проверка спецификации 021
 
+## T5-05
+
+1 декабря 2026 года из корня выполнена `.\mvnw.cmd verify '-Dfitness.localGrpcClientSmoke=true' '-Dfitness.localStepCaSmoke=true'`. Результат BUILD SUCCESS за 11 мин 43 с, 11 модулей реактора. По сводкам Surefire прошли 672 теста, 0 ошибок, 0 отказов, 0 пропусков. Из них Coins — 116, Challenge — 96 (в том числе 30 проверок `ChallengeServiceApplicationTest` на PostgreSQL Testcontainers и 4 проверки `CoinReservationClientTest`). `StakeReservationIntegrationTest` выполнил 9 проверок на PostgreSQL; проверки прав и транспорта mTLS реально выполнялись. SpotBugs не обнаружил дефектов. Предварительный прогон выявил открытые изменяемые коллекции DTO и расхождение 401/403 для закрытых путей. Итоговый прогон выполнен после исправлений. Серверное окружение в локальную приёмку 021 не входит.
+
 ## T5-04
 
 Добавлено [сопоставление сценариев с тестами](#покрытие-сценариев-021). Прошли дополнительные MVC/PostgreSQL сценарии, включая точную границу scheduledAt, перестановку дней и заданий и число индексов. Прошли mTLS-проверки прав и отказа без сертификата в Coins, `python scripts/verify-challenge-grpc-bootstrap.py` и расширенный `python scripts/verify-challenge-publication-e2e.py`, включая повтор после пополнения, обе единицы цели, попытки UPDATE/DELETE и сохранность текста при изменении Catalog.
