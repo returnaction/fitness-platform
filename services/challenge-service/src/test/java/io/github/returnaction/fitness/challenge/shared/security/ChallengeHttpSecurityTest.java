@@ -45,6 +45,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -104,7 +105,7 @@ class ChallengeHttpSecurityTest {
 
     @Test
     void deniesUnlistedMethodAndAllowsPublicHealth() throws Exception {
-        mvc.perform(get(PUBLICATION).header("Authorization", bearer(AUTHOR.toString())))
+        mvc.perform(put(PUBLICATION).header("Authorization", bearer(AUTHOR.toString())))
             .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value("forbidden"));
         mvc.perform(get("/actuator/health")).andExpect(status().isOk());
     }

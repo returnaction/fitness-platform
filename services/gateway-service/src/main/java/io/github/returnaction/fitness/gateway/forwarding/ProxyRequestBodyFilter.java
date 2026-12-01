@@ -16,8 +16,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * Keeps MVC parameter access from consuming a form body. Query strings are
- * rejected by security.
+ * Защищает тело формы от чтения через MVC-параметры при проксировании.
  */
 @Component
 @Order(0)
@@ -28,7 +27,8 @@ public final class ProxyRequestBodyFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !policy.publicRequests().matches(request) && !policy.protectedRequests().matches(request);
+        return request.getQueryString() != null
+                || (!policy.publicRequests().matches(request) && !policy.protectedRequests().matches(request));
     }
 
     @Override

@@ -14,6 +14,8 @@ import static org.springframework.http.HttpMethod.PUT;
 
 public final class GatewayRouteCatalog {
 
+    static final String CHALLENGES = "/api/v1/challenges";
+
     private static final List<GatewayRoute> ROUTES = List.of(
             new GatewayRoute(POST, "/api/v1/auth/register", IDENTITY, PUBLIC),
             new GatewayRoute(POST, "/api/v1/auth/login", IDENTITY, PUBLIC),
@@ -28,7 +30,8 @@ public final class GatewayRouteCatalog {
             new GatewayRoute(GET, "/api/v1/coins/daily-reward/status", COINS, AUTHENTICATED),
             new GatewayRoute(POST, "/api/v1/coins/daily-reward/claims", COINS, AUTHENTICATED),
 
-            new GatewayRoute(POST, "/api/v1/challenges", UpstreamId.CHALLENGE, AUTHENTICATED),
+            new GatewayRoute(GET, CHALLENGES, UpstreamId.CHALLENGE, AUTHENTICATED),
+            new GatewayRoute(POST, CHALLENGES, UpstreamId.CHALLENGE, AUTHENTICATED),
             new GatewayRoute(GET, "/api/v1/challenge-operations/{operationId}", UpstreamId.CHALLENGE, AUTHENTICATED),
             new GatewayRoute(GET, "/api/v1/exercise-catalog", EXERCISE_CATALOG, AUTHENTICATED));
 

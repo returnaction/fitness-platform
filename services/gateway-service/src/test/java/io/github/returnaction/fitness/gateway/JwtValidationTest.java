@@ -364,9 +364,43 @@ class JwtValidationTest {
         assertThat(ACCOUNTS.calls.get()).isEqualTo(2);
         assertThat(COINS.calls.get()).isEqualTo(3);
         assertThat(EXERCISE_CATALOG.calls.get()).isEqualTo(1);
-        assertThat(CHALLENGE.calls.get()).isEqualTo(2);
-        verify(sessions, times(9)).isActive(ArgumentMatchers.any(), ArgumentMatchers.any(),
+        assertThat(CHALLENGE.calls.get()).isEqualTo(3);
+        verify(sessions, times(10)).isActive(ArgumentMatchers.any(), ArgumentMatchers.any(),
                 ArgumentMatchers.any(), ArgumentMatchers.any());
+    }
+
+    @Test
+    void discoveryForwardsPageParametersOnlyForAnActiveSession() throws Exception {
+        var claims = claims();
+        UUID user = UUID.fromString((String) claims.get("sub"));
+        UUID session = UUID.fromString((String) claims.get("sid"));
+        when(sessions.isActive(ArgumentMatchers.eq(user), ArgumentMatchers.eq(session),
+                ArgumentMatchers.any(), ArgumentMatchers.any()))
+                .thenReturn(false)
+                .thenThrow(new SessionVerificationUnavailableException("offline"))
+                .thenReturn(true);
+        String cursor = "cursor=" + UUID.randomUUID();
+        String path = "/api/v1/challenges?limit=2&" + cursor;
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                .header("Authorization", "Bearer " + sign(claims)).GET().build();
+        try (var client = HttpClient.newHttpClient()) {
+            var inactive = client.send(request, HttpResponse.BodyHandlers.ofString());
+            assertThat(inactive.statusCode()).isEqualTo(401);
+            assertThat(inactive.body()).contains("invalid_access_token");
+            var offline = client.send(request, HttpResponse.BodyHandlers.ofString());
+            assertThat(offline.statusCode()).isEqualTo(503);
+            assertThat(offline.body()).contains("identity_unavailable");
+            assertThat(CHALLENGE.calls.get()).isZero();
+
+            var active = client.send(request, HttpResponse.BodyHandlers.ofString());
+            assertThat(active.statusCode()).isEqualTo(200);
+            assertThat(CHALLENGE.calls.get()).isOne();
+            var received = CHALLENGE.received.get();
+            assertThat(received.method()).isEqualTo("GET");
+            URI forwarded = URI.create(received.path());
+            assertThat(forwarded.getPath()).isEqualTo("/api/v1/challenges");
+            assertThat(forwarded.getQuery().split("&")).containsExactlyInAnyOrder("limit=2", cursor);
+        }
     }
 
     @Test

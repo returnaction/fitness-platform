@@ -72,10 +72,13 @@ class RouteValidationTest {
             for (String bearer : List.of("", "Bearer invalid", "Bearer expired-token")) {
                 assertError(client, "POST", "/unknown?x=1", bearer, 404, "not_found");
                 assertError(client, "OPTIONS", "/unknown", bearer, 404, "not_found");
+                assertError(client, "GET", "/api/v1/challenges?limit=1&limit=2", bearer, 400, "invalid_request");
+                assertError(client, "POST", "/api/v1/challenges?limit=1", bearer, 400, "invalid_request");
                 for (var route : GatewayRouteCatalog.routes()) {
                     String unsupportedMethod = switch (route.path().replace("{operationId}", "00000000-0000-0000-0000-000000000001")) {
                         case "/api/v1/accounts/me", "/api/v1/coins/me", "/api/v1/coins/daily-reward/status",
                                 "/api/v1/exercise-catalog", "/api/v1/challenge-operations/00000000-0000-0000-0000-000000000001" -> "POST";
+                        case "/api/v1/challenges" -> "DELETE";
                         default -> "GET";
                     };
                     assertError(client, unsupportedMethod, route.path().replace("{operationId}", "00000000-0000-0000-0000-000000000001") + "?x=1", bearer, 405, "method_not_allowed");
@@ -120,7 +123,7 @@ class RouteValidationTest {
 
     @Test
     void policyMatchesOnlyCatalogOperationsAndProtectedRouteStaysClosed() throws Exception {
-        assertThat(GatewayRouteCatalog.routes()).hasSize(13);
+        assertThat(GatewayRouteCatalog.routes()).hasSize(14);
         try (var client = HttpClient.newHttpClient()) {
             for (var route : GatewayRouteCatalog.routes()) {
                 var request = new MockHttpServletRequest(route.method().name(), route.path().replace("{operationId}", "00000000-0000-0000-0000-000000000001"));
@@ -181,6 +184,7 @@ class RouteValidationTest {
         assertThat(response.headers().firstValue("Access-Control-Allow-Methods")).isEmpty();
         if (status == 405) {
             String expected = path.startsWith("/api/v1/accounts/me") ? "GET, PUT"
+                    : path.startsWith("/api/v1/challenges") ? "GET, POST"
                     : path.startsWith("/api/v1/coins/me")
                     || path.startsWith("/api/v1/coins/daily-reward/status")
                     || path.startsWith("/api/v1/challenge-operations/")

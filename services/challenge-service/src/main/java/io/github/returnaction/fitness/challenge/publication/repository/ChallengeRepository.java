@@ -1,12 +1,33 @@
 package io.github.returnaction.fitness.challenge.publication.repository;
 
 import io.github.returnaction.fitness.challenge.publication.entity.ChallengeEntity;
+import io.github.returnaction.fitness.challenge.discovery.dto.JoinableChallenge;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
+import java.util.List;
 import java.util.UUID;
 
 /**
  * Сохраняет сам челлендж после того, как Coins подтвердил резерв ставки автора.
  */
 public interface ChallengeRepository extends JpaRepository<ChallengeEntity, UUID> {
+
+    /** Отбирает доступные группы по составу и времени базы до ограничения размера страницы. */
+    @Query("""
+        select new io.github.returnaction.fitness.challenge.discovery.dto.JoinableChallenge(
+            c.id, c.title, c.mode, c.stakeAmount, count(p), c.maxParticipants, c.startMode, c.scheduledStartAt)
+        from ChallengeEntity c join ChallengeParticipantEntity p on p.challenge = c
+        where c.visibility = PUBLIC and c.status = OPEN
+          and (c.startMode <> AT_SCHEDULE or instant < c.scheduledStartAt)
+          and (cast(:cursor as uuid) is null or c.id > :cursor)
+          and not exists (select mine.id from ChallengeParticipantEntity mine
+                          where mine.challenge = c and mine.userId = :player)
+        group by c.id, c.title, c.mode, c.stakeAmount, c.maxParticipants, c.startMode, c.scheduledStartAt
+        having c.maxParticipants is null or count(p) < c.maxParticipants
+        order by c.id
+        """)
+    List<JoinableChallenge> findJoinable(@Param("player") UUID player, @Param("cursor") UUID cursor, Limit limit);
 }

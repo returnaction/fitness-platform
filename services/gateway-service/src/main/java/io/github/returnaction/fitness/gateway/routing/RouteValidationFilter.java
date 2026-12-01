@@ -13,6 +13,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.List;
+import java.util.Set;
+import org.springframework.http.HttpMethod;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NonNull;
 import org.springframework.http.HttpHeaders;
@@ -27,6 +29,8 @@ public final class RouteValidationFilter extends OncePerRequestFilter {
     private final GatewayErrorWriter errorWriter;
     private final ManagementPort management;
     private final List<RouteMatcher> routes = createRouteMatchers();
+    private static final RequestMatcher DISCOVERY = withDefaults().matcher(HttpMethod.GET, GatewayRouteCatalog.CHALLENGES);
+    private static final Set<String> PAGE_PARAMETERS = Set.of("cursor", "limit");
 
     private static List<RouteMatcher> createRouteMatchers() {
         var paths = withDefaults();
@@ -57,12 +61,21 @@ public final class RouteValidationFilter extends OncePerRequestFilter {
                     RequestIdResolver.getOrCreate(request));
             return;
         }
-        if (request.getQueryString() != null) {
+        if (request.getQueryString() != null && !hasPageParameters(request)) {
             errorWriter.write(response, HttpServletResponse.SC_BAD_REQUEST, GatewayErrorCode.INVALID_REQUEST,
                     RequestIdResolver.getOrCreate(request));
             return;
         }
         chain.doFilter(request, response);
+    }
+
+    /** Разрешает только одиночные параметры страницы на маршруте списка челленджей. */
+    private boolean hasPageParameters(HttpServletRequest request) {
+        if (!DISCOVERY.matches(request) || request.getQueryString().isEmpty()) {
+            return false;
+        }
+        return !request.getParameterMap().isEmpty() && request.getParameterMap().entrySet().stream()
+                .allMatch(entry -> PAGE_PARAMETERS.contains(entry.getKey()) && entry.getValue().length == 1);
     }
 
     private List<String> allowedMethods(HttpServletRequest request) {

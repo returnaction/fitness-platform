@@ -30,6 +30,7 @@ import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.
 import io.grpc.Status;
 import jakarta.persistence.EntityManager;
 import jakarta.servlet.Filter;
+import javax.sql.DataSource;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -63,6 +64,8 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -346,6 +349,84 @@ class ChallengeServiceApplicationTest {
             new JWTClaimsSet.Builder().subject(author.toString()).build());
         jwt.sign(new MACSigner(new byte[32]));
         return "Bearer " + jwt.serialize();
+    }
+
+    @Test
+    @Transactional
+    void discoveryFiltersBeforePagingAndUsesCurrentMembershipAndDeadline(
+            @Autowired DataSource database, @Autowired JdbcClient jdbc) throws Exception {
+        new ResourceDatabasePopulator(new ClassPathResource("discovery/groups.sql")).execute(database);
+        UUID author = UUID.fromString("00000000-0000-0000-0000-000000000100");
+        UUID viewer = UUID.fromString("00000000-0000-0000-0000-000000000200");
+        assertEmptyPage(discoveryPage(author, ""));
+
+        JsonNode first = discoveryPage(viewer, "?limit=1");
+        String cursor = first.get("nextCursor").asString();
+        assertThat(cursor).isEqualTo(new UUID(0, 4).toString());
+        assertThat(first.get("items")).isEqualTo(mapper.readTree("""
+            [{"challengeId":"00000000-0000-0000-0000-000000000004","title":"One free place","mode":"GROUP",
+              "stakeAmount":10,"joined":1,"maxParticipants":2,"startMode":"WHEN_FULL","scheduledAt":null}]
+            """));
+
+        jdbc.sql("UPDATE challenges SET status = 'CANCELLED' WHERE title = 'Closes between pages'").update();
+        String continuation = "?limit=1&cursor=" + cursor;
+        JsonNode last = discoveryPage(viewer, continuation);
+        assertThat(last.get("items").size()).isEqualTo(1);
+        JsonNode unlimited = last.get("items").get(0);
+        assertThat(unlimited.get("challengeId").asString()).isEqualTo(new UUID(0, 6).toString());
+        assertThat(unlimited.get("joined").asInt()).isEqualTo(2);
+        assertThat(unlimited.get("maxParticipants").isNull()).isTrue();
+        assertThat(unlimited.get("startMode").asString()).isEqualTo("AT_SCHEDULE");
+        assertThat(Instant.parse(unlimited.get("scheduledAt").asString())).isNotNull();
+        assertThat(last.get("nextCursor").isNull()).isTrue();
+
+        // PostgreSQL keeps now() fixed throughout this transaction, including synchronous MVC requests.
+        jdbc.sql("UPDATE challenges SET scheduled_start_at = now() WHERE title = 'Unlimited'").update();
+        assertEmptyPage(discoveryPage(viewer, continuation));
+    }
+
+    private JsonNode discoveryPage(UUID player, String query) throws Exception {
+        var response = mvc().perform(MockMvcRequestBuilders.get("/api/v1/challenges" + query)
+                .header("Authorization", bearer(player)))
+            .andExpect(status().isOk()).andReturn().getResponse();
+        return mapper.readTree(response.getContentAsString());
+    }
+
+    @Test
+    @Transactional
+    void discoveryDefaultsToTwentyAndAcceptsLimitOneHundred(@Autowired JdbcClient jdbc) throws Exception {
+        jdbc.sql("""
+            INSERT INTO challenges (id, creator_user_id, title, mode, stake_amount, min_participants,
+                                    max_participants, duration_days, start_mode, extension_max_count)
+            SELECT gen_random_uuid(), gen_random_uuid(), 'Group ' || n, 'GROUP', 10, 2, 2, 1, 'WHEN_FULL', 0
+            FROM generate_series(1, 21) AS n
+            """).update();
+        jdbc.sql("""
+            INSERT INTO challenge_participants (id, challenge_id, user_id, joined_at, join_sequence)
+            SELECT gen_random_uuid(), id, creator_user_id, now(), 1 FROM challenges
+            """).update();
+        UUID viewer = UUID.randomUUID();
+        JsonNode first = discoveryPage(viewer, "");
+        assertThat(first.get("items").size()).isEqualTo(20);
+        assertThat(first.get("nextCursor")).isEqualTo(first.get("items").get(19).get("challengeId"));
+        JsonNode all = discoveryPage(viewer, "?limit=100");
+        assertThat(all.get("items").size()).isEqualTo(21);
+        assertThat(all.get("nextCursor").isNull()).isTrue();
+    }
+
+    private static void assertEmptyPage(JsonNode page) {
+        assertThat(page.get("items").isArray()).isTrue();
+        assertThat(page.get("items").size()).isZero();
+        assertThat(page.get("nextCursor").isNull()).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"limit=0", "limit=101", "limit=x", "cursor=1-1-1-1-1",
+        "cursor=", "limit=1&limit=2", "userId=1"})
+    void discoveryRejectsInvalidPage(String query) throws Exception {
+        mvc().perform(MockMvcRequestBuilders.get("/api/v1/challenges?" + query)
+                .header("Authorization", bearer(UUID.randomUUID())))
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value("invalid_request"));
     }
 
     @ParameterizedTest
