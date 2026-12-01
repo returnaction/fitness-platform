@@ -1,6 +1,5 @@
 package io.github.returnaction.fitness.challenge.publication.service;
 
-import io.github.returnaction.fitness.challenge.publication.catalog.TaskSnapshot;
 import io.github.returnaction.fitness.challenge.publication.dto.CreateChallengeRequest;
 import io.github.returnaction.fitness.challenge.publication.entity.ChallengeCreationOperationEntity;
 import io.github.returnaction.fitness.challenge.publication.entity.ChallengeCreationOperationState;

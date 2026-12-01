@@ -1,9 +1,9 @@
 package io.github.returnaction.fitness.challenge.publication.service;
 
-import io.github.returnaction.fitness.challenge.publication.catalog.CatalogUnavailableException;
 import io.github.returnaction.fitness.challenge.publication.dto.*;
 import io.github.returnaction.fitness.challenge.publication.entity.*;
 import io.github.returnaction.fitness.challenge.publication.exception.*;
+import io.github.returnaction.fitness.challenge.publication.exception.CatalogUnavailableException;
 import io.github.returnaction.fitness.challenge.publication.repository.ChallengeCreationOperationRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;

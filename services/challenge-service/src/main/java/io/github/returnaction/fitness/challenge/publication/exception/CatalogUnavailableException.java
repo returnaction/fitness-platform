@@ -1,4 +1,4 @@
-package io.github.returnaction.fitness.challenge.publication.catalog;
+package io.github.returnaction.fitness.challenge.publication.exception;
 
 /**
  * Означает, что получить каталог для публикации сейчас не удалось. HTTP-обработчик сообщает автору о

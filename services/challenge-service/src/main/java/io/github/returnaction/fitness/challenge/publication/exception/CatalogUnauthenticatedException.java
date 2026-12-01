@@ -1,4 +1,4 @@
-package io.github.returnaction.fitness.challenge.publication.catalog;
+package io.github.returnaction.fitness.challenge.publication.exception;
 
 /** Catalog не принял авторизацию запроса. */
 public class CatalogUnauthenticatedException extends RuntimeException {

@@ -1,5 +1,6 @@
-package io.github.returnaction.fitness.challenge.publication.grpc;
+package io.github.returnaction.fitness.challenge.publication.client.coins;
 
+import io.github.returnaction.fitness.challenge.publication.exception.InvalidCoinsResponseException;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ChallengeCoinReservationServiceGrpc;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseReason;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseReservedCoinsRequest;

@@ -1,4 +1,4 @@
-package io.github.returnaction.fitness.challenge.publication.catalog;
+package io.github.returnaction.fitness.challenge.publication.service;
 
 /**
  * Проверенные данные одного задания на момент публикации.

@@ -1,4 +1,4 @@
-package io.github.returnaction.fitness.challenge.publication.catalog;
+package io.github.returnaction.fitness.challenge.publication.exception;
 
 import lombok.Getter;
 
@@ -14,7 +14,7 @@ public class InvalidTaskField extends IllegalArgumentException {
     /**
      * Запоминает имя поля задания и код нарушения для ответа автору.
      */
-    InvalidTaskField(String field, String code) {
+    public InvalidTaskField(String field, String code) {
         super(field);
         this.field = field;
         this.code = code;

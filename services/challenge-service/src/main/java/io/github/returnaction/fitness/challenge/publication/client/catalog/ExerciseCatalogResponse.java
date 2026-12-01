@@ -1,4 +1,4 @@
-package io.github.returnaction.fitness.challenge.publication.catalog;
+package io.github.returnaction.fitness.challenge.publication.client.catalog;
 
 import java.util.List;
 

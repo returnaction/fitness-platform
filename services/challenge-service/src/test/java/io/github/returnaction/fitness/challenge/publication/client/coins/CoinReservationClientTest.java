@@ -1,5 +1,6 @@
-package io.github.returnaction.fitness.challenge.publication.grpc;
+package io.github.returnaction.fitness.challenge.publication.client.coins;
 
+import io.github.returnaction.fitness.challenge.publication.exception.InvalidCoinsResponseException;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.assertj.core.api.Assertions.assertThat;

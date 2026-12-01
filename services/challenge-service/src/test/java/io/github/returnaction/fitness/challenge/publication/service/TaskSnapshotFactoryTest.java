@@ -1,8 +1,10 @@
-package io.github.returnaction.fitness.challenge.publication.catalog;
+package io.github.returnaction.fitness.challenge.publication.service;
 
-import io.github.returnaction.fitness.challenge.publication.catalog.ExerciseCatalogResponse.Category;
-import io.github.returnaction.fitness.challenge.publication.catalog.ExerciseCatalogResponse.Exercise;
-import io.github.returnaction.fitness.challenge.publication.catalog.ExerciseCatalogResponse.Variation;
+import io.github.returnaction.fitness.challenge.publication.client.catalog.ExerciseCatalogResponse.Category;
+import io.github.returnaction.fitness.challenge.publication.client.catalog.ExerciseCatalogResponse.Exercise;
+import io.github.returnaction.fitness.challenge.publication.client.catalog.ExerciseCatalogResponse.Variation;
+import io.github.returnaction.fitness.challenge.publication.client.catalog.ExerciseCatalogResponse;
+import io.github.returnaction.fitness.challenge.publication.exception.InvalidTaskField;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;

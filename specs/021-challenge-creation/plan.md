@@ -92,12 +92,14 @@ ChallengeServiceApplication.java
 publication/
   controller/   ChallengePublicationController, ChallengeOperationController
   dto/          HTTP-запросы и ответы
-  service/      ChallengePublicationService, PublicationTransactionService, ChallengeProgramValidator
+  service/      ChallengePublicationService, PublicationTransactionService, TaskSnapshotFactory, TaskSnapshot
   entity/       ChallengeCreationOperationEntity, ChallengeEntity, ChallengeDayEntity,
                 ChallengeTaskEntity, ChallengeParticipantEntity
   repository/   Spring Data JPA-репозитории Challenge
-  catalog/      ExerciseCatalogClient
-  grpc/         CoinReservationClient
+  validation/   ChallengeProgramValidator
+  exception/    исключения публикации, включая ошибки Catalog, Coins и полей задания
+  client/catalog/ ExerciseCatalogClient, ExerciseCatalogResponse
+  client/coins/   CoinReservationClient
   worker/       PublicationRecoveryWorker
 shared/
   security/         конфигурация Spring Security, фильтр и обработчик отказов

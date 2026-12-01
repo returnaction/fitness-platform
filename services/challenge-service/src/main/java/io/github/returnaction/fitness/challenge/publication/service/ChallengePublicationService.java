@@ -1,5 +1,6 @@
 package io.github.returnaction.fitness.challenge.publication.service;
 
+import io.github.returnaction.fitness.challenge.publication.client.coins.CoinReservationClient;
 import io.github.returnaction.fitness.challenge.publication.dto.CreateChallengeRequest;
 import io.github.returnaction.fitness.challenge.publication.dto.CreateChallengeResponse;
 import io.github.returnaction.fitness.challenge.publication.dto.OperationResponse;
@@ -7,10 +8,9 @@ import io.github.returnaction.fitness.challenge.publication.dto.PendingChallenge
 import io.github.returnaction.fitness.challenge.publication.dto.PublicationResult;
 import io.github.returnaction.fitness.challenge.publication.entity.ChallengeCreationOperationEntity;
 import io.github.returnaction.fitness.challenge.publication.exception.InsufficientCoinsException;
+import io.github.returnaction.fitness.challenge.publication.exception.InvalidCoinsResponseException;
 import io.github.returnaction.fitness.challenge.publication.exception.OperationNotFoundException;
 import io.github.returnaction.fitness.challenge.publication.exception.ScheduledStartPassedException;
-import io.github.returnaction.fitness.challenge.publication.grpc.CoinReservationClient;
-import io.github.returnaction.fitness.challenge.publication.grpc.InvalidCoinsResponseException;
 import io.github.returnaction.fitness.challenge.publication.repository.ChallengeCreationOperationRepository;
 import io.github.returnaction.fitness.challenge.shared.web.error.ApiErrorResponse;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseReason;

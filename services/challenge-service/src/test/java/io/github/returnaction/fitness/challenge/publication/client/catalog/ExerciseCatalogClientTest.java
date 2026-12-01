@@ -1,5 +1,8 @@
-package io.github.returnaction.fitness.challenge.publication.catalog;
+package io.github.returnaction.fitness.challenge.publication.client.catalog;
 
+import io.github.returnaction.fitness.challenge.publication.exception.CatalogForbiddenException;
+import io.github.returnaction.fitness.challenge.publication.exception.CatalogUnauthenticatedException;
+import io.github.returnaction.fitness.challenge.publication.exception.CatalogUnavailableException;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 

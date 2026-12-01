@@ -1,5 +1,7 @@
-package io.github.returnaction.fitness.challenge.publication.catalog;
+package io.github.returnaction.fitness.challenge.publication.service;
 
+import io.github.returnaction.fitness.challenge.publication.client.catalog.ExerciseCatalogResponse;
+import io.github.returnaction.fitness.challenge.publication.exception.InvalidTaskField;
 import org.springframework.stereotype.Component;
 
 /**

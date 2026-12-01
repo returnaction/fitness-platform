@@ -1,12 +1,10 @@
 package io.github.returnaction.fitness.challenge.publication.service;
 
-import io.github.returnaction.fitness.challenge.publication.catalog.ExerciseCatalogClient;
-import io.github.returnaction.fitness.challenge.publication.catalog.ExerciseCatalogResponse;
-import io.github.returnaction.fitness.challenge.publication.catalog.InvalidTaskField;
-import io.github.returnaction.fitness.challenge.publication.catalog.TaskSnapshot;
-import io.github.returnaction.fitness.challenge.publication.catalog.TaskSnapshotFactory;
+import io.github.returnaction.fitness.challenge.publication.client.catalog.ExerciseCatalogClient;
+import io.github.returnaction.fitness.challenge.publication.client.catalog.ExerciseCatalogResponse;
 import io.github.returnaction.fitness.challenge.publication.dto.CreateChallengeRequest;
 import io.github.returnaction.fitness.challenge.publication.exception.InvalidProgramException;
+import io.github.returnaction.fitness.challenge.publication.exception.InvalidTaskField;
 import io.github.returnaction.fitness.challenge.publication.validation.ChallengeProgramValidator;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;

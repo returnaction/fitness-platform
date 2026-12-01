@@ -1,5 +1,8 @@
-package io.github.returnaction.fitness.challenge.publication.catalog;
+package io.github.returnaction.fitness.challenge.publication.client.catalog;
 
+import io.github.returnaction.fitness.challenge.publication.exception.CatalogForbiddenException;
+import io.github.returnaction.fitness.challenge.publication.exception.CatalogUnauthenticatedException;
+import io.github.returnaction.fitness.challenge.publication.exception.CatalogUnavailableException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
