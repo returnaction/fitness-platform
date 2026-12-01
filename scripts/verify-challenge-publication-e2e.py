@@ -3,6 +3,7 @@
 from concurrent.futures import ThreadPoolExecutor
 import copy
 import runpy
+import shutil
 import sys
 import subprocess
 import time
@@ -26,7 +27,17 @@ def start_services(container, directory, ports, environment, gateway_env):
         env = environment(database)
         env["SERVER_PORT"] = str(port)
         if service == "challenge":
+            package = Path("io/github/returnaction/fitness/challenge")
+            classes = fixture["ROOT"] / "services/challenge-service/target/test-classes" / package
+            driver = directory / "test-driver" / package
+            driver.mkdir(parents=True)
+            for file in classes.glob("CommitFaultDriver*.class"):
+                shutil.copy2(file, driver)
+            assert (driver / "CommitFaultDriver.class").is_file(), "Compile Challenge tests before running acceptance"
             env.update({
+                "FITNESS_TEST_COMMIT_FAULT_DIR": str(directory),
+                "SPRING_DATASOURCE_DRIVER_CLASS_NAME": "io.github.returnaction.fitness.challenge.CommitFaultDriver",
+                "DATABASE_URL": "jdbc:test-fault:" + env["DATABASE_URL"],
                 "CHALLENGE_CATALOG_BASE_URL": gateway_env["EXERCISE_CATALOG_HTTP_BASE_URL"],
                 "CHALLENGE_COINS_GRPC_HOST": "localhost",
                 "CHALLENGE_COINS_GRPC_PORT": str(proxy_port),
@@ -36,7 +47,7 @@ def start_services(container, directory, ports, environment, gateway_env):
                 "CHALLENGE_COINS_GRPC_PRIVATE_KEY": str(directory / "challenge.key"),
             })
         app = service + "-service"
-        process = fixture["start"](app, env, directory)
+        process = fixture["start"](app, env, directory, directory / "test-driver" if service == "challenge" else None)
         fixture["await_health"](port, process, directory / (app + ".log"))
         gateway_env[service.upper().replace("-", "_") + "_HTTP_BASE_URL"] = f"http://127.0.0.1:{port}"
         stack[service] = (process, env, directory)
@@ -70,7 +81,7 @@ def restart_service(stack, name):
         process.terminate()
         process.wait(timeout=20)
     app = name + "-service"
-    process = fixture["start"](app, env, directory)
+    process = fixture["start"](app, env, directory, directory / "test-driver" if name == "challenge" else None)
     stack[name] = (process, env, directory)
     fixture["await_health"](int(env["SERVER_PORT"]), process, directory / (app + ".log"))
 
@@ -250,6 +261,56 @@ def verify_recovery(gateway, container, stack):
     print("OK concurrent publication, lost gRPC response, process restart, release replay and persistent manual review", flush=True)
 
 
+def verify_finalization_commit(gateway, container, stack, fault, expire):
+    _, token = funded_player(gateway)
+    key = str(uuid.uuid4())
+    body = program("GROUP", 1)
+    start = datetime.now(timezone.utc) + timedelta(seconds=8 if expire else 120)
+    body["start"].update(mode="AT_SCHEDULE", scheduledAt=start.isoformat())
+    directory = stack["challenge"][2]
+    signal = directory / fault
+    offline = directory / "OFFLINE"
+    path = gateway + "/api/v1/challenges"
+    signal.touch()
+    try:
+        status, _, pending = request(path, "POST", body, token, key)
+        assert status == 202 and offline.exists(), (status, pending, fault)
+        operation = str(uuid.UUID(pending["operationId"]))
+        stored = sql(container, "test_challenge",
+                     f"SELECT challenge_id,state FROM challenge_creation_operations WHERE id='{operation}'")
+        challenge, state = stored.split("|")
+        challenge = str(uuid.UUID(challenge))
+        committed = fault == "AFTER_COMMIT"
+        assert state == ("SUCCEEDED" if committed else "RESERVED")
+        def program_rows():
+            return tuple(sql(container, "test_challenge", query) for query in (
+                f"SELECT count(*) FROM challenges WHERE id='{challenge}'",
+                f"SELECT count(*) FROM challenge_days WHERE challenge_id='{challenge}'",
+                f"SELECT count(*) FROM challenge_tasks t JOIN challenge_days d ON d.id=t.challenge_day_id WHERE d.challenge_id='{challenge}'",
+                f"SELECT count(*) FROM challenge_participants WHERE challenge_id='{challenge}'"))
+        assert program_rows() == (str(int(committed)),) * 4
+        if expire:
+            time.sleep(max(0, (start - datetime.now(timezone.utc)).total_seconds()) + 0.1)
+        def holds():
+            return sql(container, "test_coins", f"SELECT status FROM coin_holds WHERE challenge_id='{challenge}'")
+        def entries():
+            return sql(container, "test_coins", f"SELECT entry_type FROM coin_ledger_entries WHERE challenge_id='{challenge}' ORDER BY entry_type")
+        assert holds() == "ACTIVE" and entries() == "CHALLENGE_STAKE_LOCK"
+    finally:
+        signal.unlink(missing_ok=True)
+        offline.unlink(missing_ok=True)
+    result = await_operation(gateway, token, operation, "FAILED" if expire else "SUCCEEDED")
+    status, _, replay = request(path, "POST", body, token, key)
+    if expire:
+        assert status == 409 and replay["error"]["code"] == result["error"]["code"] == "scheduled_start_passed"
+        assert holds() == "RELEASED" and entries().splitlines() == ["CHALLENGE_STAKE_LOCK", "CHALLENGE_STAKE_RELEASE"]
+    else:
+        assert status == 201 and replay == result["result"] and replay["challengeId"] == challenge
+        assert holds() == "ACTIVE" and entries() == "CHALLENGE_STAKE_LOCK"
+    assert program_rows() == (str(int(not expire)),) * 4
+    print(f"OK {fault}, expired={expire}: finalization, replay, hold and ledger", flush=True)
+
+
 def verify(gateway, container, stack):
     for mode, days in (("HEAD_TO_HEAD", 1), ("GROUP", 7)):
         user, token = funded_player(gateway)
@@ -284,6 +345,8 @@ def verify(gateway, container, stack):
         verify_contract_edges(gateway, container)
         verify_refusals(gateway, container, stack)
         verify_recovery(gateway, container, stack)
+        for fault, expire in (("AFTER_COMMIT", False), ("BEFORE_COMMIT", False), ("BEFORE_COMMIT", True)):
+            verify_finalization_commit(gateway, container, stack, fault, expire)
     finally:
         stack["coins_gate"].close()
 

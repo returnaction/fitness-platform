@@ -86,14 +86,18 @@ def service_jar(service):
     return max(jars, key=lambda path: path.stat().st_mtime)
 
 
-def start(service, environment, directory):
+def start(service, environment, directory, loader_path=None):
     jar = service_jar(service)
     staged = directory / jar.name
     if not staged.exists():
         shutil.copy2(jar, staged)
     log = (directory / (service + ".log")).open("a", encoding="utf-8")
+    command = ["java", "-jar", str(staged)]
+    if loader_path is not None:
+        command = ["java", f"-Dloader.path={loader_path}", "-cp", str(staged),
+                   "org.springframework.boot.loader.launch.PropertiesLauncher"]
     process = subprocess.Popen(
-        ["java", "-jar", str(staged)],
+        command,
         cwd=ROOT,
         env=environment,
         stdout=log,
