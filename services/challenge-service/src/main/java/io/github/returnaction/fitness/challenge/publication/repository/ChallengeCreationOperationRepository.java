@@ -22,6 +22,8 @@ public interface ChallengeCreationOperationRepository extends JpaRepository<Chal
         """, nativeQuery = true)
     java.util.List<UUID> dueOperations();
 
+    Optional<ChallengeCreationOperationEntity> findByIdAndCreatorUserId(UUID id, UUID creatorUserId);
+
     /**
      * Ищет предыдущую попытку публикации этого автора с тем же ключом.
      */

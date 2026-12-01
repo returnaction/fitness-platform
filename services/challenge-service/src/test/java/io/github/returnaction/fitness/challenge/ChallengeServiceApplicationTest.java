@@ -292,6 +292,35 @@ class ChallengeServiceApplicationTest {
         verify(coinReservationClient).reserve(any(), eq(author), any(), eq(10L));
     }
 
+    @Test
+    void servesOwnerStatusAndHidesOtherOperations() throws Exception {
+        var op = prepare(Instant.now().plusSeconds(120));
+        var path = "/api/v1/challenge-operations/";
+        var request = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(path + op.getId())
+            .header("Authorization", bearer(op.getCreatorUserId()));
+        var mvc = mvc();
+        mvc.perform(request).andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.status").value("PENDING"));
+        transactions.recordReserve(op.getId(), UUID.randomUUID(), false);
+        transactions.finalizeReserved(op.getId());
+        mvc.perform(request).andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.result.challengeId").value(op.getChallengeId().toString()));
+        var failed = prepare(Instant.now().plusSeconds(120));
+        transactions.recordReserve(failed.getId(), null, true);
+        var failure = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(path + failed.getId())
+            .header("Authorization", bearer(failed.getCreatorUserId()));
+        mvc.perform(failure).andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.error.code").value("insufficient_coins"));
+        String previous = null;
+        UUID requestId = UUID.randomUUID();
+        for (UUID id : List.of(op.getId(), UUID.randomUUID())) {
+            var foreign = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(path + id)
+                .header("Authorization", bearer(UUID.randomUUID())).header("X-Request-Id", requestId.toString());
+            var result = mvc.perform(foreign).andReturn().getResponse();
+            assertThat(result.getStatus()).isEqualTo(404);
+            if (previous != null) assertThat(result.getContentAsString()).isEqualTo(previous);
+            previous = result.getContentAsString();
+        }
+    }
+
     @Container
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
 

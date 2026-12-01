@@ -1,5 +1,9 @@
 # Проверка спецификации 021
 
+## T4-12
+
+`servesOwnerStatusAndHidesOtherOperations` через рабочий MVC-контроллер с PostgreSQL проверил PENDING, SUCCEEDED, FAILED и одинаковое тело 404 для неизвестной и чужой операции при одном requestId.
+
 ## T4-11
 
 `publicationPostReturnsCommittedOrPending` выполнился для двух исходов Coins через MockMvc с рабочим контроллером, цепочкой Security и PostgreSQL. Проверены 201 и 202, тот же результат при повторе, 409 при изменении тела и ровно один запрос к каждому внешнему клиенту.

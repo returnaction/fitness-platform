@@ -15,6 +15,8 @@ import org.springframework.stereotype.Service;
 
 import java.security.MessageDigest;
 import java.util.Optional;
+import io.github.returnaction.fitness.challenge.publication.dto.OperationResponse;
+import io.github.returnaction.fitness.challenge.shared.web.error.ApiErrorResponse;
 import java.util.UUID;
 import java.util.function.Supplier;
 
@@ -83,6 +85,24 @@ public class ChallengePublicationService {
         }
 
         return Optional.of(responseForPreviousOperation(operation));
+    }
+
+    public OperationResponse status(UUID author, UUID id, String requestId) {
+        var operation = operationRepository.findByIdAndCreatorUserId(id, author)
+            .orElseThrow(io.github.returnaction.fitness.challenge.publication.exception.OperationNotFoundException::new);
+        return switch (operation.getState()) {
+            case PENDING_RESERVE, RESERVED, RELEASING -> new OperationResponse(id, "PENDING", null, null);
+            case SUCCEEDED -> new OperationResponse(id, "SUCCEEDED", CreateChallengeResponse.from(operation.getChallengeId()), null);
+            case FAILED -> {
+                String message = switch (operation.getFailureCode()) {
+                    case "insufficient_coins" -> "Недостаточно монет для ставки.";
+                    case "scheduled_start_passed" -> "Время старта уже наступило. Ставка возвращена. Выберите новое время старта.";
+                    default -> throw new IllegalStateException("Unknown publication failure code");
+                };
+                yield new OperationResponse(id, "FAILED", null, new ApiErrorResponse.Error(operation.getFailureCode(),
+                    message, java.util.List.of(), requestId));
+            }
+        };
     }
 
     public ResponseEntity<?> responseForPreviousOperation(ChallengeCreationOperationEntity operation) {
