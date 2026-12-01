@@ -151,7 +151,7 @@ class ChallengeServiceApplicationTest {
     }
 
     @Autowired private PublicationTransactionService transactions;
-    @Autowired private PublicationProcessor processor;
+    @Autowired private ChallengePublicationService publication;
     @Autowired private ObjectMapper mapper;
     @Autowired private ChallengeCreationOperationRepository operations;
 
@@ -177,7 +177,7 @@ class ChallengeServiceApplicationTest {
             }
             stub.thenReturn(response.build());
         }
-        processor.advance(op.getId());
+        publication.advance(op.getId());
         var saved = operations.findById(op.getId()).orElseThrow();
         switch (outcome) {
             case "UNAVAILABLE" -> {
@@ -227,10 +227,10 @@ class ChallengeServiceApplicationTest {
             .setOutcome(ReleaseOutcome.RELEASED).build();
         when(coinReservationClient.release(command, hold, op.getChallengeId(), reason))
             .thenThrow(Status.DEADLINE_EXCEEDED.asRuntimeException()).thenReturn(response);
-        processor.advance(op.getId());
+        publication.advance(op.getId());
         assertThat(operations.findById(op.getId()).orElseThrow().getState()).isEqualTo(ChallengeCreationOperationState.RELEASING);
         jdbc.sql("UPDATE challenge_creation_operations SET next_attempt_at=now() WHERE id=?").param(op.getId()).update();
-        processor.advance(op.getId());
+        publication.advance(op.getId());
         var failed = operations.findById(op.getId()).orElseThrow();
         assertThat(failed.getState()).isEqualTo(ChallengeCreationOperationState.FAILED);
         assertThat(failed.getFailureCode()).isEqualTo("scheduled_start_passed");
@@ -245,8 +245,8 @@ class ChallengeServiceApplicationTest {
         transactions.finalizeReserved(op.getId());
         when(coinReservationClient.release(any(), any(), any(), any()))
             .thenThrow(Status.FAILED_PRECONDITION.withDescription("hold_challenge_mismatch").asRuntimeException());
-        processor.advance(op.getId());
-        processor.advance(op.getId());
+        publication.advance(op.getId());
+        publication.advance(op.getId());
         var saved = operations.findById(op.getId()).orElseThrow();
         assertThat(saved.getState()).isEqualTo(ChallengeCreationOperationState.RELEASING);
         assertThat(saved.getReviewReason()).isEqualTo("hold_challenge_mismatch");
@@ -281,12 +281,8 @@ class ChallengeServiceApplicationTest {
         var op = prepare(Instant.now().plusSeconds(120));
         transactions.recordReserve(op.getId(), UUID.randomUUID(), false);
         try (var replacement = new AnnotationConfigApplicationContext()) {
-            replacement.registerBean(ChallengeCreationOperationRepository.class, () -> operations);
-            replacement.registerBean(PublicationTransactionService.class, () -> transactions);
-            replacement.registerBean(CoinReservationClient.class, () -> coinReservationClient);
-            replacement.registerBean(ObjectMapper.class, () -> mapper);
-            replacement.register(PublicationProcessor.class,
-                PublicationRecoveryWorker.class);
+            replacement.setParent(web);
+            replacement.register(ChallengePublicationService.class, PublicationRecoveryWorker.class);
             replacement.refresh();
             replacement.getBean(PublicationRecoveryWorker.class).recover();
         }
@@ -385,7 +381,7 @@ class ChallengeServiceApplicationTest {
             Assertions.assertThatThrownBy(() -> transactions.finalizeReserved(op.getId()))
                 .isInstanceOf(RuntimeException.class);
             assertThat(CommitFaultDriver.fault.get()).isEqualTo(CommitFaultDriver.Fault.OFFLINE);
-            Assertions.assertThatThrownBy(() -> processor.advance(op.getId()))
+            Assertions.assertThatThrownBy(() -> publication.advance(op.getId()))
                 .isInstanceOf(RuntimeException.class);
             verifyNoInteractions(coinReservationClient);
         } finally {
@@ -401,7 +397,7 @@ class ChallengeServiceApplicationTest {
             Awaitility.await().atMost(Duration.ofSeconds(8))
                 .until(() -> Instant.now().isAfter(mapper.readValue(op.getPublicationPayload(), PublicationPayload.class).program().start().scheduledAt()));
         }
-        processor.advance(op.getId());
+        publication.advance(op.getId());
         var recovered = operations.findById(op.getId()).orElseThrow();
         if (expire) {
             assertThat(recovered.getState()).isEqualTo(ChallengeCreationOperationState.RELEASING);
@@ -409,7 +405,7 @@ class ChallengeServiceApplicationTest {
                 .thenReturn(ReleaseReservedCoinsResponse.newBuilder()
                     .setReleaseOperationId(recovered.getReleaseOperationId().toString()).setHoldId(hold.toString())
                     .setOutcome(ReleaseOutcome.RELEASED).build());
-            processor.advance(op.getId());
+            publication.advance(op.getId());
             assertThat(operations.findById(op.getId()).orElseThrow().getFailureCode()).isEqualTo("scheduled_start_passed");
         } else {
             assertThat(recovered.getState()).isEqualTo(ChallengeCreationOperationState.SUCCEEDED);
@@ -469,8 +465,8 @@ class ChallengeServiceApplicationTest {
             case "invalid_coins_response" -> reserve.thenThrow(new InvalidCoinsResponseException());
             default -> reserve.thenThrow(Status.PERMISSION_DENIED.asRuntimeException());
         }
-        processor.advance(op.getId());
-        processor.advance(op.getId());
+        publication.advance(op.getId());
+        publication.advance(op.getId());
         var saved = operations.findById(op.getId()).orElseThrow();
         assertThat(saved.getReviewReason()).isEqualTo(reason);
         assertThat(saved.getNextAttemptAt()).isNull();
