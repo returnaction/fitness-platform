@@ -39,6 +39,24 @@ class CoinReservationClientTest {
     }
 
     @Test
+    void rejectsReleaseAcknowledgementsForDifferentCommandOrHold() {
+        var command = UUID.randomUUID();
+        var hold = UUID.randomUUID();
+        var released = ReleaseReservedCoinsResponse.newBuilder()
+            .setReleaseOperationId(command.toString()).setHoldId(hold.toString())
+            .setOutcome(ReleaseOutcome.RELEASED).build();
+        var replies = java.util.List.of(
+            released.toBuilder().setReleaseOperationId(UUID.randomUUID().toString()).build(),
+            released.toBuilder().setHoldId(UUID.randomUUID().toString()).build(),
+            released.toBuilder().clearOutcome().build());
+        for (var reply : replies) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                CoinReservationClient.validateRelease(command, hold, reply))
+                .isInstanceOf(InvalidCoinsResponseException.class);
+        }
+    }
+
+    @Test
     void closesChannelWhenSpringContextStops() {
         ManagedChannel channel = mock(ManagedChannel.class);
         try (var context = new AnnotationConfigApplicationContext()) {

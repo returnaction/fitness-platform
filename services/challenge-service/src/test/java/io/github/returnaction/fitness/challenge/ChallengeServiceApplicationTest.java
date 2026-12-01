@@ -139,6 +139,34 @@ class ChallengeServiceApplicationTest {
         }
     }
 
+    @Test
+    void concurrentDifferentProgramsKeepOnlyWinningPayload(@Autowired PublicationRequestFingerprint fingerprints)
+            throws Exception {
+        var creator = UUID.randomUUID();
+        var key = UUID.randomUUID();
+        var start = Instant.now().plusSeconds(120);
+        var barrier = new CyclicBarrier(2);
+        var programs = List.of(samplePayload(start), samplePayload(start.plusSeconds(60)));
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            var attempts = programs.stream().map(payload -> pool.submit(() -> {
+                barrier.await(10, TimeUnit.SECONDS);
+                try {
+                    var prepared = transactions.prepare(creator, key, fingerprints.calculate(payload.program()), payload);
+                    assertThat(prepared.created()).isTrue();
+                    return true;
+                } catch (io.github.returnaction.fitness.challenge.publication.exception.IdempotencyKeyConflictException conflict) {
+                    return false;
+                }
+            })).toList();
+            boolean firstWon = attempts.getFirst().get(20, TimeUnit.SECONDS);
+            assertThat(attempts.getLast().get(20, TimeUnit.SECONDS)).isNotEqualTo(firstWon);
+            var winner = programs.get(firstWon ? 0 : 1);
+            var saved = operations.findByCreatorAndKey(creator, key).orElseThrow();
+            assertThat(saved.getRequestFingerprint()).containsExactly(fingerprints.calculate(winner.program()));
+            assertThat(mapper.readValue(saved.getPublicationPayload(), PublicationPayload.class)).isEqualTo(winner);
+        }
+    }
+
     private static PublicationPayload samplePayload(Instant start) {
         var variation = new TaskSnapshot(1,
             (short) 3, (short) 7, "Burpee", "Standard", "Description", "Instructions",
@@ -496,6 +524,9 @@ class ChallengeServiceApplicationTest {
             .andExpect(jsonPath("$.error.details[0].field").value("start.extension.intervalSeconds"))
             .andExpect(jsonPath("$.error.details[0].code").value("required"));
         mvc.perform(req.content("{")).andExpect(status().isBadRequest());
+        mvc.perform(post("/api/v1/challenges").header("Authorization", bearer(author))
+            .header("Idempotency-Key", "1-1-1-1-1").contentType("application/json").content("{}"))
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value("invalid_request"));
         verifyNoInteractions(catalog, coinReservationClient);
         assertThat(operations.findByCreatorAndKey(author, key)).isEmpty();
     }
@@ -503,7 +534,7 @@ class ChallengeServiceApplicationTest {
     @Test
     void replaysReorderedProgramButConflictsOnReassignedPositions(
             @Autowired PublicationRequestFingerprint fingerprint) throws Exception {
-        var original = mapper.valueToTree(samplePayload(Instant.now().plusSeconds(120)).program()).deepCopy();
+        var original = mapper.valueToTree(samplePayload(Instant.EPOCH).program()).deepCopy();
         var days = (ArrayNode) original.get("days");
         var firstDay = (ObjectNode) days.get(0);
         var tasks = (ArrayNode) firstDay.get("tasks");

@@ -104,6 +104,11 @@ public class CoinReservationClient {
             .build();
 
         var result = stub.withDeadlineAfter(deadlineSeconds, TimeUnit.SECONDS).releaseReservedCoins(request);
+        return validateRelease(releaseOperationId, holdId, result);
+    }
+
+    static ReleaseReservedCoinsResponse validateRelease(UUID releaseOperationId, UUID holdId,
+                                                        ReleaseReservedCoinsResponse result) {
         if (!releaseOperationId.toString().equalsIgnoreCase(result.getReleaseOperationId())
             || !holdId.toString().equalsIgnoreCase(result.getHoldId())
             || result.getOutcome() != io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseOutcome.RELEASED) {

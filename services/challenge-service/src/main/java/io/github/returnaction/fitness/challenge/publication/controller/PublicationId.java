@@ -1,20 +1,14 @@
 package io.github.returnaction.fitness.challenge.publication.controller;
 
 import java.util.UUID;
-import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
-final class PublicationId {
-    private PublicationId() {}
-
-    static UUID parse(String value) {
-        try {
-            var id = UUID.fromString(value);
-            if (id.toString().equalsIgnoreCase(value)) {
-                return id;
-            }
-        } catch (IllegalArgumentException ignored) {
-            // Некорректный и сокращённый UUID получают общий ответ invalid_request.
+/** Canonical UUID used in publication headers and operation paths. */
+public record PublicationId(UUID value) {
+    public static PublicationId valueOf(String text) {
+        UUID id = UUID.fromString(text);
+        if (!id.toString().equalsIgnoreCase(text)) {
+            throw new IllegalArgumentException("Expected a canonical UUID");
         }
-        throw new MethodArgumentTypeMismatchException(value, UUID.class, "id", null, null);
+        return new PublicationId(id);
     }
 }

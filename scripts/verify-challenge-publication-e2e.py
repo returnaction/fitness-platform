@@ -103,7 +103,12 @@ def verify_refusals(gateway, container, stack):
     body = program("GROUP", 1)
     status, _, wallet = request(gateway + "/api/v1/coins/me", token=token)
     assert status == 200 and wallet["availableBalance"] == 10
-    assert request(path, "POST", body, token, str(uuid.uuid4()))[0] == 201
+    original = copy.deepcopy(body)
+    start = datetime.now(timezone.utc) + timedelta(seconds=8)
+    original["start"].update(mode="AT_SCHEDULE", scheduledAt=start.isoformat())
+    original_key = str(uuid.uuid4())
+    status, _, created = request(path, "POST", original, token, original_key)
+    assert status == 201
     key = str(uuid.uuid4())
     status, _, result = request(path, "POST", body, token, key)
     assert status == 409 and result["error"]["code"] == "insufficient_coins"
@@ -116,6 +121,9 @@ def verify_refusals(gateway, container, stack):
     process.wait(timeout=20)
     catalog_key = str(uuid.uuid4())
     try:
+        time.sleep(max(0, (start - datetime.now(timezone.utc)).total_seconds()) + 0.1)
+        status, _, replay = request(path, "POST", original, token, original_key)
+        assert status == 201 and replay == created
         status, _, result = request(path, "POST", body, token, catalog_key)
         assert status == 503 and result["error"]["code"] == "catalog_unavailable"
         assert sql(container, "test_challenge", f"SELECT count(*) FROM challenge_creation_operations WHERE idempotency_key='{catalog_key}'") == "0"
