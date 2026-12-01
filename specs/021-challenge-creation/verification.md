@@ -1,5 +1,35 @@
 # Проверка спецификации 021
 
+## Повторная приёмка после переработки T4-03–T5-06
+
+Проверена ветка `53-challenge-drafts-spec`. Первый коммит диапазона — `c299fb8b4c52a8684a17eb39886e090133505e48`, родитель для сравнения — `f71d0c1e148da1518fd12373e25c5cdf946b2e1e`. Ниже указаны исходные коммиты и проверки переработанного кода.
+
+| Задача | Исходный коммит | Реализация и проверенное поведение |
+| --- | --- | --- |
+| T4-03 | `c299fb8` | `ChallengePublicationService`, `PublicationRequestFingerprint`. Повтор после даты старта с выключенным Catalog возвращает сохранённый результат. Перестановка дней и заданий сохраняет отпечаток, изменение значений даёт 409. |
+| T4-04 | `44d7e15` | `CreateChallengeRequest`, `ChallengeProgramValidator`, `ApiExceptionHandler`. MockMvc проверяет привязку DTO, 400 для некорректного запроса и 422 с индексами дней и заданий. Дата проверяется часами сервиса для новой программы. |
+| T4-05 | `6a1e1e4` | `PublicationTransactionService`, `ChallengeCreationOperationRepository`. При конкуренции сохранён один payload. Coins видит его из отдельной транзакции. При разных программах проигравший получает конфликт. |
+| T4-06 | `b72287b` | `appliesReserveOutcome` проверяет сохранение hold, окончательный отказ при недостатке средств и повтор при неизвестном результате. |
+| T4-07 | `ab15fcf` | `finalizesReservedProgramOnce` и `verify_finalization_commit` проверяют совместную фиксацию OPEN, дней, заданий, JOINED и SUCCEEDED, а также откат всех записей. |
+| T4-08 | `f8540d0` | `retriesExpiredPublicationReleaseWithDurableId` и `verify_recovery` проверяют сохранение UUID возврата, повтор и одну проводку возврата. |
+| T4-09 | `a5b49cc` | `stopsReleaseOnHoldMismatch`, `excludesPermanentReserveFailuresFromRetries`, `PublicationReleaseTest` и тесты gRPC-клиента проверяют неверный ответ, ручную сверку и остановку повторов. |
+| T4-10 | `8441034` | `PublicationRecoveryWorker` вызывает тот же сервис, что и POST. Проверены интервалы 5/15/30/60, предупреждение через пять минут и продолжение из сохранённого состояния после перезапуска. |
+| T4-11 | `2389965` | `ChallengePublicationController` выбирает 201/202 по типу результата. MockMvc проверяет тела, ошибки и приоритет проверки UUID заголовка. |
+| T4-12 | `45f1a6c` | `servesOwnerStatusAndHidesOtherOperations` проверяет три состояния через GET и одинаковый ответ 404 для чужой и неизвестной операции. |
+| T4-13 | `1dd0a1f` | `JwtValidationTest`, `RouteValidationTest` и сквозной сценарий проверяют защищённые маршруты Gateway к Challenge. |
+| T5-01 | `43ce25c` | `verify-challenge-publication-e2e.py` проверяет публикацию дуэли и семидневной группы, данные программы, автора, резерв и проводку. |
+| T5-02 | `47cac2c` | `verify_refusals` сверяет HTTP и обе БД при изменившемся балансе, недоступном Catalog и истечении времени старта. |
+| T5-03 | `a8a7772` | `CommitFaultDriver` и `verify_finalization_commit` разрывают тестовое JDBC-соединение до и после COMMIT. При зафиксированном COMMIT повтор возвращает 201 с исходным ID. При откате до старта операция завершается успехом, после старта — подтверждённым возвратом. Число резервов и проводок проверено в Coins. |
+| T5-04 | `1668dd9` | [Сопоставление сценариев с автотестами](#покрытие-сценариев-021) дополнено проверками гонки, истёкшей даты и неверного RELEASE. |
+| T5-05 | `74d8e43` | Корневой Maven Wrapper с включёнными проверками локальных gRPC-клиентов и сертификатов. Результаты приведены ниже. |
+| T5-06 | `ac7efe2` | [README Challenge](../../services/challenge-service/README.md) содержит команды полной проверки и требования к тестовому драйверу. |
+
+1 декабря 2026 года из корня выполнена `.\mvnw.cmd verify '-Dfitness.localGrpcClientSmoke=true' '-Dfitness.localStepCaSmoke=true'`. Все 11 модулей завершились успешно за 7 мин 52 с. XML-отчёты Surefire для всех запущенных классов и сводки модулей дали 672 теста, 0 отказов, 0 ошибок, 0 пропусков. Все 10 отчётов SpotBugs содержат 0 дефектов.
+
+В Challenge прошли 96 тестов, включая 31 сценарий `ChallengeServiceApplicationTest` с PostgreSQL Testcontainers и 5 проверок `CoinReservationClientTest`, в том числе оба RPC по mTLS. В Coins прошли 116 тестов, включая 9 сценариев `StakeReservationIntegrationTest`. В Gateway прошли 49 тестов.
+
+`python scripts/verify-challenge-grpc-bootstrap.py` подтвердил выпуск и ротацию тестового CA. `python scripts/verify-challenge-publication-e2e.py` прошёл через Gateway с отдельными процессами и временными PostgreSQL. В сквозных сценариях Coins ведёт настоящий кошелёк и ledger. Сбой COMMIT вносит подключённый к Challenge тестовый JDBC-драйвер. Применение Liquibase ограничивалось изолированными тестовыми БД. Оба контракта, Challenge и Gateway, прошли проверку закреплённой версией `openapi-spec-validator==0.7.2`.
+
 ## T5-06
 
 README Challenge и руководство запуска сверены с именем собранного JAR, Maven Wrapper, настройками окружения и командами сквозной проверки. Все 145 проверенных относительных ссылок на файлы из изменённых Markdown-документов разрешились. `python -m openapi_spec_validator` подтвердил оба контракта (Challenge и Gateway). На итоговых JAR повторно прошёл `python scripts/verify-challenge-publication-e2e.py`, включая оба режима, отказы, возврат, конкуренцию, перезапуск и ручную сверку. Приёмка выполнена на изолированном локальном стеке.
