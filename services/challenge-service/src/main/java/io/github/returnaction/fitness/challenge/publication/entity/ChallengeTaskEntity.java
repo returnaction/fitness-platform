@@ -13,6 +13,10 @@ import org.hibernate.type.SqlTypes;
 import java.time.Instant;
 import java.util.UUID;
 
+/**
+ * Задание опубликованного дня. Вместе с целью хранит копию сведений об упражнении, актуальных при
+ * создании заявки.
+ */
 @Entity
 @Table(name = "challenge_tasks")
 @Getter
@@ -52,6 +56,10 @@ public class ChallengeTaskEntity extends NewPublicationEntity {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    /**
+     * Связывает задание с днём и позицией, записывает выбранный вариант упражнения, величину цели и оба
+     * снимка.
+     */
     public ChallengeTaskEntity(UUID id,
                                UUID challengeDayId,
                                Short position,

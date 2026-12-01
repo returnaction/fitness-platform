@@ -23,12 +23,20 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
+/**
+ * Извлекает пользователя из токена, уже проверенного Gateway. На время обработки запроса кладёт его UUID
+ * и роли в контекст Spring Security, откуда их получает контроллер.
+ */
 @RequiredArgsConstructor
 public class ChallengeAuthenticationFilter extends OncePerRequestFilter {
 
     private static final Set<String> KNOWN_ROLES = Set.of("USER", "MODERATOR", "ADMIN", "SUPER_ADMIN");
     private final SecurityExceptionHandler securityExceptionHandler;
 
+    /**
+     * Ограничивает чтение токена маршрутами публикации и проверки операции. Для остальных путей правила
+     * доступа определяет конфигурация Spring Security.
+     */
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) throws ServletException {
         String path = request.getRequestURI().substring(request.getContextPath().length());
@@ -39,6 +47,16 @@ public class ChallengeAuthenticationFilter extends OncePerRequestFilter {
         return !publication && !operation;
     }
 
+    /**
+     * Передаёт личность автора дальше по цепочке HTTP-запроса.
+     *
+     * <ol>
+     *   <li>Читает данные пользователя из Bearer-токена. При ошибке очищает контекст и передаёт отказ
+     *       обработчику безопасности.</li>
+     *   <li>Создаёт контекст с автором и ролями и продолжает обработку запроса.</li>
+     *   <li>Очищает контекст в конце, в том числе если контроллер выбросил исключение.</li>
+     * </ol>
+     */
     @Override
     protected void doFilterInternal(@NonNull HttpServletRequest request,
                                     @NonNull HttpServletResponse response,
@@ -75,6 +93,10 @@ public class ChallengeAuthenticationFilter extends OncePerRequestFilter {
 
     }
 
+    /**
+     * Разбирает Bearer-заголовок после проверки токена на Gateway. Берёт UUID автора из поля {@code sub},
+     * читает роли и собирает объект аутентификации для Spring Security.
+     */
     private UsernamePasswordAuthenticationToken readAuthentication(HttpServletRequest request) throws ParseException {
 
         String authorization = request.getHeader("Authorization");
@@ -103,6 +125,10 @@ public class ChallengeAuthenticationFilter extends OncePerRequestFilter {
         return new UsernamePasswordAuthenticationToken(userId, null, authorities);
     }
 
+    /**
+     * Переводит известные роли токена в полномочия Spring. При отсутствии ролей возвращает пустой список,
+     * при неверном типе поля отклоняет запрос.
+     */
     private List<GrantedAuthority> readAuthorities(JWTClaimsSet claims) {
         if (!claims.getClaims().containsKey("roles")) {
             return List.of();

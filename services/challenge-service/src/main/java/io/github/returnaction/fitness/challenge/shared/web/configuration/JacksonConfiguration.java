@@ -9,8 +9,15 @@ import tools.jackson.databind.cfg.CoercionAction;
 import tools.jackson.databind.cfg.CoercionInputShape;
 import tools.jackson.databind.type.LogicalType;
 
+/**
+ * Задаёт правила чтения типов JSON в Challenge API, чтобы опечатка в типе поля стала ошибкой запроса.
+ */
 @Configuration
 public class JacksonConfiguration {
+    /**
+     * Настраивает Jackson отклонять подмену типов, например дробь для целого поля, число вместо значения
+     * перечисления или логическое значение вместо строки.
+     */
     @Bean
     JsonMapperBuilderCustomizer publicationInputTypes() {
         return builder -> builder

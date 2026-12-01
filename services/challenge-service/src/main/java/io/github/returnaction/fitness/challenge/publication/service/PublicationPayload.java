@@ -4,7 +4,15 @@ import io.github.returnaction.fitness.challenge.publication.catalog.TaskSnapshot
 import io.github.returnaction.fitness.challenge.publication.dto.CreateChallengeRequest;
 import java.util.List;
 
+/**
+ * Программа и снимки заданий, которые останутся в заявке после перезапуска. При финализации сервис читает
+ * упражнения отсюда, даже если Catalog уже недоступен.
+ */
 public record PublicationPayload(int schemaVersion, CreateChallengeRequest program, List<List<TaskSnapshot>> snapshots) {
+    /**
+     * Копирует списки снимков по дням и проверяет версию формата, по которой сервис умеет восстановить
+     * программу.
+     */
     public PublicationPayload {
         snapshots = List.copyOf(snapshots.stream().map(List::copyOf).toList());
         if (schemaVersion != 1) {

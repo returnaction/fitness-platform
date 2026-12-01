@@ -9,6 +9,10 @@ import org.springframework.stereotype.Component;
 
 import java.util.UUID;
 
+/**
+ * Планировщик публикации. Подбирает незавершённые заявки из PostgreSQL и передаёт их сервису, чтобы
+ * продолжить после задержки или перезапуска.
+ */
 @Component
 @Slf4j
 @RequiredArgsConstructor
@@ -17,6 +21,16 @@ public class PublicationRecoveryWorker {
     private final ChallengeCreationOperationRepository operations;
     private final ChallengePublicationService publication;
 
+    /**
+     * Выполняет один проход по расписанию.
+     *
+     * <ol>
+     *   <li>Запрашивает ID заявок, для которых пришло время повтора.</li>
+     *   <li>Для каждой вызывает {@code resumePublication}: сохранённое состояние определяет, нужен
+     *       резерв, создание челленджа или возврат.</li>
+     *   <li>При сбое одной заявки записывает её ID и тип ошибки в журнал и продолжает со следующей.</li>
+     * </ol>
+     */
     @Scheduled(cron = "${challenge.recovery.cron}")
     public void recover() {
         for (UUID id : operations.dueOperations()) {

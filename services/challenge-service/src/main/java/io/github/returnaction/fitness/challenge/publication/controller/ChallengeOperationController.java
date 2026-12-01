@@ -12,12 +12,19 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.UUID;
 
+/**
+ * Позволяет автору узнать, чем закончилась публикация, для которой он получил ID операции.
+ */
 @RestController
 @RequiredArgsConstructor
 public class ChallengeOperationController {
 
     private final ChallengePublicationService publication;
 
+    /**
+     * Передаёт сервису ID операции из адреса и ID текущего автора. Возвращает состояние заявки и, когда
+     * работа завершена, результат или причину отказа.
+     */
     @GetMapping("/api/v1/challenge-operations/{operationId}")
     public OperationResponse status(@AuthenticationPrincipal UUID owner,
                                     @PathVariable UUID operationId,

@@ -31,6 +31,10 @@ public class CoinReservationClient {
     private final long deadlineSeconds;
 
 
+    /**
+     * Создаёт защищённый канал к Coins. Для взаимной проверки сервисов использует доверенный сертификат,
+     * клиентский сертификат Challenge и его ключ.
+     */
     @Autowired
     public CoinReservationClient(@Value("${challenge.coins-grpc.host}") String host,
                                  @Value("${challenge.coins-grpc.port}") int port,
@@ -47,19 +51,31 @@ public class CoinReservationClient {
             .build(), deadlineSeconds);
     }
 
+    /**
+     * Подключает клиент команд к уже готовому gRPC-каналу и задаёт предельное время ожидания ответа.
+     */
     CoinReservationClient(ManagedChannel channel, long deadlineSeconds) {
         this.channel = channel;
         this.stub = ChallengeCoinReservationServiceGrpc.newBlockingStub(channel);
         this.deadlineSeconds = deadlineSeconds;
     }
 
+    /**
+     * Закрывает gRPC-канал при остановке приложения.
+     */
     @PreDestroy
     public void close() {
         this.channel.shutdownNow();
     }
 
     /**
-     * Просит Coins зарезервировать ставку пользователя.
+     * Просит Coins зарезервировать ставку автора.
+     *
+     * <ol>
+     *   <li>Включает в команду ID операции, автора, будущего челленджа и сумму ставки.</li>
+     *   <li>Вызывает Coins с ограничением времени ожидания.</li>
+     *   <li>Сверяет ответ с отправленной командой перед передачей результата сервису публикации.</li>
+     * </ol>
      */
     public ReserveCoinsForParticipationResponse reserve(UUID joinOperationId,
                                                         UUID userId,
@@ -78,6 +94,10 @@ public class CoinReservationClient {
         return validateReserve(joinOperationId, result);
     }
 
+    /**
+     * Сверяет ID команды и исход резервирования. Для успеха нужен корректный ID резерва, а для отказа
+     * поле резерва должно отсутствовать.
+     */
     static ReserveCoinsForParticipationResponse validateReserve(UUID joinOperationId, ReserveCoinsForParticipationResponse result) {
         boolean validOutcome = switch (result.getOutcome()) {
             case RESERVED -> result.hasHoldId() && isUuid(result.getHoldId());
@@ -91,7 +111,13 @@ public class CoinReservationClient {
     }
 
     /**
-     * Просит Coins вернуть ранее зарезервированную ставку.
+     * Просит Coins вернуть ставку.
+     *
+     * <ol>
+     *   <li>Передаёт ID команды возврата, резерва и челленджа вместе с причиной.</li>
+     *   <li>Ждёт ответ в пределах заданного времени.</li>
+     *   <li>Проверяет, что Coins подтвердил возврат именно этой команды и этого резерва.</li>
+     * </ol>
      */
     public ReleaseReservedCoinsResponse release(UUID releaseOperationId,
                                                 UUID holdId,
@@ -109,6 +135,9 @@ public class CoinReservationClient {
         return validateRelease(releaseOperationId, holdId, result);
     }
 
+    /**
+     * Принимает подтверждение возврата только при совпадении обоих ID и результате {@code RELEASED}.
+     */
     static ReleaseReservedCoinsResponse validateRelease(UUID releaseOperationId, UUID holdId,
                                                         ReleaseReservedCoinsResponse result) {
         if (!releaseOperationId.toString().equalsIgnoreCase(result.getReleaseOperationId())
@@ -119,6 +148,9 @@ public class CoinReservationClient {
         return result;
     }
 
+    /**
+     * Проверяет, что строка содержит UUID в полной стандартной записи, независимо от регистра букв.
+     */
     private static boolean isUuid(String value) {
         try {
             return UUID.fromString(value).toString().equalsIgnoreCase(value);

@@ -26,6 +26,15 @@ public class ChallengeProgramValidator {
 
     private final Clock clock;
 
+    /**
+     * Проверяет новую программу до обращения к Catalog.
+     *
+     * <ol>
+     *   <li>Собирает нарушения ограничений полей и проверяет публичную видимость.</li>
+     *   <li>Сверяет число участников с режимом, условия старта и порядок дней и заданий.</li>
+     *   <li>Если найдены ошибки, передаёт все накопленные пути полей в обработчик ответа.</li>
+     * </ol>
+     */
     public void validateNew(CreateChallengeRequest request) {
         BeanPropertyBindingResult errors = new BeanPropertyBindingResult(request, "program");
         beanValidator.validate(request, errors);
@@ -40,6 +49,10 @@ public class ChallengeProgramValidator {
         }
     }
 
+    /**
+     * Для дуэли проверяет ровно два места. Для группы сверяет минимум с максимумом и требует максимум,
+     * если челлендж стартует при заполнении группы.
+     */
     private void validateParticipants(CreateChallengeRequest request, Errors errors) {
         CreateChallengeRequest.Participants participants = request.participants();
         if (participants == null) {
@@ -71,6 +84,10 @@ public class ChallengeProgramValidator {
         }
     }
 
+    /**
+     * Для старта по расписанию требует будущую дату. Для старта при заполнении группы проверяет, что
+     * автор не задал фиксированное время.
+     */
     private void validateStart(CreateChallengeRequest request, Errors errors) {
         CreateChallengeRequest.Start start = request.start();
         if (start == null || start.mode() == null) {
@@ -90,6 +107,10 @@ public class ChallengeProgramValidator {
         }
     }
 
+    /**
+     * Проверяет, что номера дней укладываются в длину программы и не повторяются, затем передаёт задания
+     * каждого дня на проверку позиций.
+     */
     private void validateDays(List<CreateChallengeRequest.Day> days, Errors errors) {
         if (days == null) {
             return;
@@ -116,6 +137,10 @@ public class ChallengeProgramValidator {
         }
     }
 
+    /**
+     * Находит повторяющиеся позиции заданий внутри одного дня и привязывает ошибку к соответствующему
+     * полю запроса.
+     */
     private void validateTaskPositions(List<CreateChallengeRequest.Task> tasks, String dayPath, Errors errors) {
         if (tasks == null) {
             return;

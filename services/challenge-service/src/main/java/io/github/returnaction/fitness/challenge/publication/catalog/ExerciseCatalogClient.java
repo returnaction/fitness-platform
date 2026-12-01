@@ -15,13 +15,24 @@ public class ExerciseCatalogClient {
 
     private final RestClient restClient;
 
+    /**
+     * Настраивает HTTP-клиент для адреса Catalog из конфигурации Challenge.
+     */
     public ExerciseCatalogClient(@Value("${challenge.catalog.base-url}") String baseUrl) {
         this.restClient = RestClient.builder()
             .baseUrl(baseUrl).build();
     }
 
     /**
-     * Получает полный каталог от имени автора челленджа.
+     * Загружает упражнения для всей программы одним запросом.
+     *
+     * <ol>
+     *   <li>Посылает GET в Catalog с токеном автора.</li>
+     *   <li>Читает категории, упражнения и варианты из ответа. Пустой ответ считает недоступностью
+     *       каталога.</li>
+     *   <li>Передаёт отказ в авторизации, запрет доступа и временную недоступность как отдельные
+     *       ошибки.</li>
+     * </ol>
      */
     public ExerciseCatalogResponse getCatalog(String accessToken) {
 

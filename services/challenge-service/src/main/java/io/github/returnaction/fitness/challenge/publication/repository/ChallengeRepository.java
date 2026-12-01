@@ -5,5 +5,8 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.UUID;
 
+/**
+ * Сохраняет сам челлендж после того, как Coins подтвердил резерв ставки автора.
+ */
 public interface ChallengeRepository extends JpaRepository<ChallengeEntity, UUID> {
 }

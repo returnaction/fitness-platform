@@ -9,9 +9,22 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
+/**
+ * Настраивает доступ к Challenge API и служебным маршрутам при запуске приложения.
+ */
 @Configuration
 public class SecurityConfiguration {
 
+    /**
+     * Собирает цепочку безопасности.
+     *
+     * <ol>
+     *   <li>Включает обработку каждого запроса без HTTP-сессии и подключает фильтр автора.</li>
+     *   <li>Открывает перечисленные служебные маршруты, а для публикации и чтения заявки требует
+     *       аутентификацию.</li>
+     *   <li>Закрывает остальные маршруты и передаёт ошибки доступа общему обработчику.</li>
+     * </ol>
+     */
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http,
                                             SecurityExceptionHandler securityExceptionHandler) throws Exception {

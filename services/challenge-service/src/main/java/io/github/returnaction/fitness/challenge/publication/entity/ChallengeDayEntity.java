@@ -11,6 +11,9 @@ import lombok.NoArgsConstructor;
 import java.time.Instant;
 import java.util.UUID;
 
+/**
+ * Один день опубликованной программы. По его ID задания привязаны к нужному дню.
+ */
 @Entity
 @Table(name = "challenge_days")
 @Getter
@@ -39,6 +42,9 @@ public class ChallengeDayEntity extends NewPublicationEntity {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    /**
+     * Связывает номер дня с челленджем и сохраняет переданные сроки открытия и окончания дня.
+     */
     public ChallengeDayEntity(UUID id,
                               UUID challengeId,
                               Short dayNumber,

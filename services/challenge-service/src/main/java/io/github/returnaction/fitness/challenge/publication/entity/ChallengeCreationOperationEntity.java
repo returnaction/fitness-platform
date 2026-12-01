@@ -16,7 +16,8 @@ import java.time.Instant;
 import java.util.UUID;
 
 /**
- * Попытка публикации с исходными данными и текущим состоянием операции.
+ * Заявка на публикацию в базе Challenge. Хранит исходную программу, текущий шаг и сведения о ставке, по
+ * которым сервис может продолжить работу после сбоя.
  */
 @Entity
 @Table(name = "challenge_creation_operations")
@@ -94,14 +95,25 @@ public class ChallengeCreationOperationEntity {
         this.updatedAt = now;
     }
 
+    /**
+     * Проверяет, применим ли пришедший ответ: заявка всё ещё на ожидаемом шаге и не передана на ручную
+     * сверку.
+     */
     public boolean awaitsResult(ChallengeCreationOperationState expected) {
         return state == expected && reviewReason == null;
     }
 
+    /**
+     * Проверяет, наступило ли время назначенной попытки. Заявки на ручной сверке пропускаются.
+     */
     public boolean availableAt(Instant now) {
         return nextAttemptAt != null && !nextAttemptAt.isAfter(now) && reviewReason == null;
     }
 
+    /**
+     * Учитывает очередную попытку и откладывает следующую на 5, 15, 30, затем на 60 секунд. Так
+     * планировщик не повторяет команду сразу же.
+     */
     public void beginAttempt(Instant now) {
         int delay = switch (attemptCount) {
             case 0 -> 5;
@@ -114,6 +126,9 @@ public class ChallengeCreationOperationEntity {
         nextAttemptAt = now.plusSeconds(delay);
     }
 
+    /**
+     * Переводит заявку на другой шаг, обнуляет счётчик попыток этого шага и задаёт время его выполнения.
+     */
     private void transition(ChallengeCreationOperationState next, Instant retryAt, Instant now) {
         state = next;
         updatedAt = now;
@@ -121,32 +136,51 @@ public class ChallengeCreationOperationEntity {
         nextAttemptAt = retryAt;
     }
 
+    /**
+     * Запоминает ID резерва от Coins и разрешает сразу перейти к созданию челленджа.
+     */
     public void reserved(UUID hold, Instant now) {
         holdId = hold;
         transition(ChallengeCreationOperationState.RESERVED, now, now);
     }
 
+    /**
+     * Сохраняет причину ручной сверки и снимает заявку с расписания автоматических повторов.
+     */
     public void requireReview(String reason, Instant now) {
         reviewReason = reason;
         updatedAt = now;
         nextAttemptAt = null;
     }
 
+    /**
+     * Когда время старта уже наступило, создаёт ID команды возврата и сохраняет причину отказа.
+     * Последующие попытки возврата используют этот ID.
+     */
     public void beginRelease(Instant now) {
         releaseOperationId = UUID.randomUUID();
         failureCode = "scheduled_start_passed";
         transition(ChallengeCreationOperationState.RELEASING, now, now);
     }
 
+    /**
+     * Отмечает, что челлендж опубликован, и убирает заявку из очереди повторов.
+     */
     public void succeeded(Instant now) {
         transition(ChallengeCreationOperationState.SUCCEEDED, null, now);
     }
 
+    /**
+     * Сохраняет окончательную причину отказа, чтобы следующий запрос автора получил тот же результат.
+     */
     public void failed(String reason, Instant now) {
         failureCode = reason;
         transition(ChallengeCreationOperationState.FAILED, null, now);
     }
 
+    /**
+     * Возвращает копию отпечатка исходного запроса для сравнения с повторной заявкой.
+     */
     public byte[] getRequestFingerprint() {
         return requestFingerprint.clone();
     }

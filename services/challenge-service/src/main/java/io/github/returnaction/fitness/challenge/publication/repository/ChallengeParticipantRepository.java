@@ -5,5 +5,8 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.UUID;
 
+/**
+ * Сохраняет участие автора в той же транзакции, в которой создаётся челлендж.
+ */
 public interface ChallengeParticipantRepository extends JpaRepository<ChallengeParticipantEntity, UUID> {
 }

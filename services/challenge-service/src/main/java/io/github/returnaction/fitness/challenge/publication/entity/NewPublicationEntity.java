@@ -8,19 +8,25 @@ import java.util.UUID;
 import org.springframework.data.domain.Persistable;
 
 /**
- * Publication assigns IDs before insertion. Spring Data must persist these new rows,
- * including versioned rows whose initial version is already 1.
+ * Помогает Spring Data распознать новую запись с заранее выданным UUID. При первом сохранении её нужно
+ * вставить в БД, в том числе когда начальная версия записи уже равна единице.
  */
 @MappedSuperclass
 abstract class NewPublicationEntity implements Persistable<UUID> {
     @Transient
     private boolean newEntity = true;
 
+    /**
+     * Сообщает Spring Data, требуется ли впервые вставить эту запись в базу.
+     */
     @Override
     public boolean isNew() {
         return newEntity;
     }
 
+    /**
+     * После загрузки или вставки помечает запись как существующую для последующих сохранений.
+     */
     @PostLoad
     @PostPersist
     void markStored() {

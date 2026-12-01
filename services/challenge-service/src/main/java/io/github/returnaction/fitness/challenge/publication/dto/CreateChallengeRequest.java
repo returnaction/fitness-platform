@@ -32,16 +32,26 @@ public record CreateChallengeRequest(
     @NotNull @Valid Start start,
     @NotNull @Size(min = 1, max = 30) List<@NotNull @Valid Day> days
 ) {
+    /**
+     * Копирует присланный список дней. Отсутствующие значения остаются доступны валидатору, который
+     * укажет автору конкретное поле.
+     */
     public CreateChallengeRequest {
         days = days == null ? null : java.util.Collections.unmodifiableList(new java.util.ArrayList<>(days));
     }
 
+    /**
+     * Границы набора участников: сколько нужно минимум и сколько может вступить максимум.
+     */
     public record Participants(
         @NotNull @Min(2) Integer min,
         @Min(2) Integer max
     ) {
     }
 
+    /**
+     * Условия старта программы, включая назначенное время для старта по расписанию.
+     */
     public record Start(
         @NotNull ChallengeStartMode mode,
         @JsonDeserialize(using = ScheduledAtDeserializer.class) Instant scheduledAt,
@@ -49,21 +59,35 @@ public record CreateChallengeRequest(
     ) {
     }
 
+    /**
+     * Параметры продления набора. В этой версии публикации число продлений равно нулю, интервал
+     * передаётся как {@code null}.
+     */
     public record Extension(
         @NotNull @Min(0) @Max(0) Integer maxCount,
         @JsonProperty(required = true) @Null Long intervalSeconds
     ) {
     }
 
+    /**
+     * Один день в запросе автора: его номер в программе и список заданий.
+     */
     public record Day(
         @NotNull @Min(1) @Max(30) Integer dayNumber,
         @NotNull @Size(min = 1, max = 10) List<@NotNull @Valid Task> tasks
     ) {
+        /**
+         * Копирует присланные задания, сохраняя их порядок и возможность указать ошибки в исходных
+         * позициях.
+         */
         public Day {
             tasks = tasks == null ? null : java.util.Collections.unmodifiableList(new java.util.ArrayList<>(tasks));
         }
     }
 
+    /**
+     * Что выполнить в этот день: позиция задания, упражнение, его вариант и цель в повторах или секундах.
+     */
     public record Task(
         @NotNull @Min(1) @Max(10) Integer position,
         @NotNull @Positive Short exerciseId,

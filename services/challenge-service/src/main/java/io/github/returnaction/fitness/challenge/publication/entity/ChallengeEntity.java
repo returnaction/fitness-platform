@@ -14,6 +14,10 @@ import lombok.NoArgsConstructor;
 import java.time.Instant;
 import java.util.UUID;
 
+/**
+ * Опубликованный челлендж в PostgreSQL: кто его создал, какова ставка, когда он стартует и сколько
+ * участников может вступить.
+ */
 @Entity
 @Table(name = "challenges")
 @Getter

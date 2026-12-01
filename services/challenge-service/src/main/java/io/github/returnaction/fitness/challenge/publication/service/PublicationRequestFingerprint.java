@@ -11,12 +11,20 @@ import java.security.NoSuchAlgorithmException;
 import java.util.Comparator;
 import java.util.List;
 
+/**
+ * Помогает отличить повтор той же программы от другой заявки с тем же ключом. Для сравнения использует
+ * содержимое программы, включая ставку и позиции заданий.
+ */
 @Component
 @RequiredArgsConstructor
 public class PublicationRequestFingerprint {
 
     private final ObjectMapper objectMapper;
 
+    /**
+     * Сравнивает сохранённый и полученный отпечатки. Если они различаются, останавливает повторную
+     * публикацию с конфликтом ключа.
+     */
     static void requireMatch(byte[] saved, byte[] submitted) {
         if (!MessageDigest.isEqual(saved, submitted)) {
             throw new IdempotencyKeyConflictException();
@@ -24,7 +32,12 @@ public class PublicationRequestFingerprint {
     }
 
     /**
-     * Вычисляет отпечаток всей программы с учётом номеров дней и позиций заданий.
+     * Вычисляет отпечаток программы для поиска изменений при повторе.
+     *
+     * <ol>
+     *   <li>Упорядочивает копию программы по номерам дней и позициям заданий.</li>
+     *   <li>Записывает эту копию в JSON и вычисляет SHA-256 по полученным байтам.</li>
+     * </ol>
      */
     public byte[] calculate(CreateChallengeRequest request) {
         CreateChallengeRequest orderedRequest = new CreateChallengeRequest(

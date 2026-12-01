@@ -9,7 +9,13 @@ import org.springframework.stereotype.Component;
 public class TaskSnapshotFactory {
 
     /**
-     * Проверяет одно задание по каталогу и собирает его снимок.
+     * Готовит данные одного задания для хранения в челлендже.
+     *
+     * <ol>
+     *   <li>Находит в каталоге выбранное упражнение и его вариант.</li>
+     *   <li>Сверяет метрику, диапазон и шаг цели, проверяет наличие названий, описания и инструкции.</li>
+     *   <li>Собирает снимок упражнения с текстом и целью в повторах или секундах.</li>
+     * </ol>
      */
     public TaskSnapshot create(ExerciseCatalogResponse catalog,
                                Short exerciseId,

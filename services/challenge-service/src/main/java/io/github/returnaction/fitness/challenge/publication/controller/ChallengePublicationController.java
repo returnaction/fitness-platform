@@ -19,6 +19,10 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.UUID;
 
+/**
+ * Принимает от автора запрос на публикацию и возвращает HTTP-ответ с созданным челленджем или ссылкой на
+ * статус заявки.
+ */
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/v1/challenges")
@@ -26,6 +30,16 @@ public class ChallengePublicationController {
 
     private final ChallengePublicationService publicationService;
 
+    /**
+     * Принимает POST с программой челленджа.
+     *
+     * <ol>
+     *   <li>Получает автора из контекста безопасности, ключ из заголовка и проверенное Spring тело
+     *       запроса.</li>
+     *   <li>Передаёт их сервису вместе с токеном автора для обращения к Catalog.</li>
+     *   <li>Возвращает HTTP 201 для созданного челленджа или HTTP 202, пока заявка в работе.</li>
+     * </ol>
+     */
     @PostMapping
     public ResponseEntity<PublicationResult> publish(@AuthenticationPrincipal UUID author,
                                                      @RequestHeader("Idempotency-Key") UUID idempotencyKey,

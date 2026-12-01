@@ -14,6 +14,9 @@ import org.springframework.stereotype.Service;
 import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * Готовит программу к сохранению: проверяет заявку автора и дополняет каждое задание данными из Catalog.
+ */
 @Service
 @RequiredArgsConstructor
 public class PublicationPreparationService {
@@ -22,6 +25,17 @@ public class PublicationPreparationService {
     private final ExerciseCatalogClient catalogClient;
     private final TaskSnapshotFactory snapshotFactory;
 
+    /**
+     * Готовит данные для первой записи заявки.
+     *
+     * <ol>
+     *   <li>Проверяет правила новой программы, включая время старта.</li>
+     *   <li>Один раз читает Catalog от имени автора и по этому ответу собирает снимки заданий всех
+     *       дней.</li>
+     *   <li>Возвращает программу со снимками. Их сохранит вызывающий сервис перед обращением к
+     *       Coins.</li>
+     * </ol>
+     */
     public PublicationPayload validateProgramAndCollectSnapshots(CreateChallengeRequest request, String token) {
         validator.validateNew(request);
         ExerciseCatalogResponse catalog = catalogClient.getCatalog(token);
@@ -33,7 +47,12 @@ public class PublicationPreparationService {
         return new PublicationPayload(1, request, snapshots);
     }
 
-    private List<TaskSnapshot> collectDaySnapshots(ExerciseCatalogResponse catalog, CreateChallengeRequest.Day day,
+    /**
+     * Собирает снимки заданий одного дня в исходном порядке. При ошибке указывает точное поле, например
+     * {@code days[0].tasks[1].metric}.
+     */
+    private List<TaskSnapshot> collectDaySnapshots(ExerciseCatalogResponse catalog,
+                                                   CreateChallengeRequest.Day day,
                                                    int dayIndex) {
         List<TaskSnapshot> snapshots = new ArrayList<>();
         for (int taskIndex = 0; taskIndex < day.tasks().size(); taskIndex++) {

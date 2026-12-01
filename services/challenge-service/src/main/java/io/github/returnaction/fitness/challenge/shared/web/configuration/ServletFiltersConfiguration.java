@@ -12,6 +12,10 @@ import org.springframework.core.Ordered;
 @Configuration
 public class ServletFiltersConfiguration {
 
+    /**
+     * Подключает фильтр ID ко всем путям с наивысшим приоритетом, чтобы ID попал даже в ответ на отказ
+     * Spring Security.
+     */
     @Bean
     FilterRegistrationBean<RequestIdFilter> requestIdFilterRegistration() {
         FilterRegistrationBean<RequestIdFilter> registration = new FilterRegistrationBean<>(new RequestIdFilter());

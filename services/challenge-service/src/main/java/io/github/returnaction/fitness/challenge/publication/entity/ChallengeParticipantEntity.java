@@ -14,6 +14,10 @@ import lombok.NoArgsConstructor;
 import java.time.Instant;
 import java.util.UUID;
 
+/**
+ * Запись об участии конкретного пользователя в челлендже. При публикации первым участником становится
+ * автор.
+ */
 @Entity
 @Table(name = "challenge_participants")
 @Getter

@@ -25,6 +25,10 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+/**
+ * Записывает шаги публикации в PostgreSQL короткими транзакциями. Сервис публикации вызывает его до или
+ * после обращения к Coins, чтобы после сбоя продолжить с сохранённого шага.
+ */
 @Service
 @Slf4j
 @RequiredArgsConstructor
@@ -37,9 +41,24 @@ public class PublicationTransactionService {
     private final Clock clock;
     private final ChallengeCreationOperationRepository operations;
 
+    /**
+     * Результат попытки записать заявку. Содержит сохранённую операцию и признак того, вставил ли её
+     * именно этот запрос.
+     */
     public record Registration(ChallengeCreationOperationEntity operation, boolean createdByThisRequest) {
     }
 
+    /**
+     * Сохраняет заявку до первого обращения к Coins.
+     *
+     * <ol>
+     *   <li>Выделяет ID операции и будущего челленджа и пробует вставить программу со снимками.</li>
+     *   <li>Читает запись по автору и ключу. Если параллельный запрос уже занял ключ, сравнивает
+     *       отпечатки программ.</li>
+     *   <li>Возвращает сохранённую запись и сообщает, кто выиграл вставку. Разные программы с одним
+     *       ключом дают конфликт.</li>
+     * </ol>
+     */
     @Transactional
     public Registration savePublicationRequest(UUID author, UUID idempotencyKey, byte[] fingerprint,
                                                PublicationPayload payload) {
@@ -51,6 +70,17 @@ public class PublicationTransactionService {
         return new Registration(operation, inserted == 1);
     }
 
+    /**
+     * Решает, может ли этот вызов выполнить следующий шаг.
+     *
+     * <ol>
+     *   <li>Блокирует строку заявки и проверяет ожидаемое состояние, время повтора и признак ручной
+     *       сверки.</li>
+     *   <li>Если шаг доступен, увеличивает счётчик попыток и назначает время следующего повтора.</li>
+     *   <li>Возвращает заявку для работы после окончания транзакции либо пустой результат, если попытку
+     *       нужно пропустить.</li>
+     * </ol>
+     */
     @Transactional
     public Optional<ChallengeCreationOperationEntity> tryStartAttempt(UUID id, ChallengeCreationOperationState expectedState) {
         ChallengeCreationOperationEntity operation = operations.lockOperation(id).orElseThrow();
@@ -65,6 +95,10 @@ public class PublicationTransactionService {
         return Optional.of(operation);
     }
 
+    /**
+     * Записывает ID резерва, подтверждённого Coins. Если заявка всё ещё ждёт этого ответа, она становится
+     * готова к созданию челленджа.
+     */
     @Transactional
     public void confirmReservation(UUID id, UUID holdId) {
         ChallengeCreationOperationEntity operation = operations.lockOperation(id).orElseThrow();
@@ -73,6 +107,10 @@ public class PublicationTransactionService {
         }
     }
 
+    /**
+     * Завершает ожидающую резерва заявку с причиной «недостаточно монет». Повтор публикации вернёт этот
+     * же отказ.
+     */
     @Transactional
     public void rejectInsufficientFunds(UUID id) {
         ChallengeCreationOperationEntity operation = operations.lockOperation(id).orElseThrow();
@@ -81,6 +119,17 @@ public class PublicationTransactionService {
         }
     }
 
+    /**
+     * Создаёт челлендж после подтверждения ставки.
+     *
+     * <ol>
+     *   <li>Блокирует заявку и проверяет, что она всё ещё ждёт создания челленджа.</li>
+     *   <li>Читает сохранённую программу и заново проверяет время старта. Если оно наступило, записывает
+     *       команду будущего возврата и выходит.</li>
+     *   <li>Иначе в одной транзакции сохраняет открытый челлендж, дни, задания, участие автора и успешный
+     *       итог заявки.</li>
+     * </ol>
+     */
     @Transactional
     public void finalizeReservedPublication(UUID id) {
         ChallengeCreationOperationEntity operation = operations.lockOperation(id).orElseThrow();
@@ -105,12 +154,19 @@ public class PublicationTransactionService {
         operation.succeeded(now);
     }
 
+    /**
+     * Создаёт запись открытого челленджа с ID из заявки, правилами участия, ставкой и условиями старта.
+     */
     private void saveOpenChallenge(UUID challengeId, UUID authorId, CreateChallengeRequest program, Instant now) {
         challenges.save(new ChallengeEntity(challengeId, authorId, program.title(), program.description(),
             program.mode(), program.stakeAmount(), program.participants().min(), program.participants().max(),
             (short) program.days().size(), program.start().mode(), program.start().scheduledAt(), now));
     }
 
+    /**
+     * Сохраняет дни программы. Каждое задание привязывает к его дню и записывает цель и сведения об
+     * упражнении из снимка, сделанного перед резервом.
+     */
     private void saveProgramDaysAndTasks(UUID challengeId, PublicationPayload payload, Instant now) {
         List<CreateChallengeRequest.Day> programDays = payload.program().days();
         for (int dayIndex = 0; dayIndex < programDays.size(); dayIndex++) {
@@ -128,6 +184,10 @@ public class PublicationTransactionService {
         }
     }
 
+    /**
+     * Останавливает автоматические повторы и сохраняет причину для ручной сверки, если заявка ещё ждёт
+     * ответ на этот шаг.
+     */
     @Transactional
     public void requireReview(UUID id, ChallengeCreationOperationState expected, String reason) {
         ChallengeCreationOperationEntity op = operations.lockOperation(id).orElseThrow();
@@ -138,6 +198,10 @@ public class PublicationTransactionService {
         }
     }
 
+    /**
+     * После подтверждения возврата завершает ожидающую заявку с ранее сохранённой причиной отказа.
+     * Запоздалое подтверждение не меняет завершённую заявку.
+     */
     @Transactional
     public void confirmRelease(UUID id) {
         ChallengeCreationOperationEntity op = operations.lockOperation(id).orElseThrow();

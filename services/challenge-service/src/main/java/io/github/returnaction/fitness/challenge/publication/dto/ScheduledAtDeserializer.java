@@ -7,11 +7,21 @@ import tools.jackson.core.JsonToken;
 import tools.jackson.databind.DeserializationContext;
 import tools.jackson.databind.deser.std.StdScalarDeserializer;
 
+/**
+ * Читает из JSON время назначенного старта в UTC, сохраняя единый формат для всех заявок.
+ */
 public final class ScheduledAtDeserializer extends StdScalarDeserializer<Instant> {
+    /**
+     * Указывает Jackson, что результат разбора даты старта имеет тип {@link java.time.Instant}.
+     */
     public ScheduledAtDeserializer() {
         super(Instant.class);
     }
 
+    /**
+     * Принимает строку с датой в UTC и окончанием {@code Z} или {@code +00:00}. Передаёт ошибку формата
+     * Jackson, чтобы API мог указать поле времени старта.
+     */
     @Override
     public Instant deserialize(JsonParser parser, DeserializationContext context) {
         if (!parser.hasToken(JsonToken.VALUE_STRING)) {
