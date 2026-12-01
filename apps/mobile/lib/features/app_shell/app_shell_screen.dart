@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../home/home_screen.dart';
+import '../challenges/challenges_screen.dart';
 import '../profile/profile_screen.dart';
 
 class AppShellScreen extends StatefulWidget {
@@ -15,11 +16,15 @@ class _AppShellScreenState extends State<AppShellScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    body: _selectedIndex == 2 ? const ProfileScreen() : const HomeScreen(),
+    body: switch (_selectedIndex) {
+      1 => const ChallengesScreen(),
+      2 => const ProfileScreen(),
+      _ => const HomeScreen(),
+    },
     bottomNavigationBar: NavigationBar(
       selectedIndex: _selectedIndex,
       onDestinationSelected: (index) {
-        if (index != 1 && _selectedIndex != index) {
+        if (_selectedIndex != index) {
           ScaffoldMessenger.of(context).removeCurrentSnackBar();
           setState(() => _selectedIndex = index);
         }
@@ -33,7 +38,7 @@ class _AppShellScreenState extends State<AppShellScreen> {
         NavigationDestination(
           icon: Icon(Icons.emoji_events_outlined),
           label: 'Challenges',
-          enabled: false,
+          selectedIcon: Icon(Icons.emoji_events),
         ),
         NavigationDestination(
           icon: Icon(Icons.person_outline),

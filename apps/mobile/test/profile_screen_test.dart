@@ -67,7 +67,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('profile is lazy; Challenges disabled; selecting again uses cache',
+  testWidgets('profile is lazy; Challenges enabled; selecting again uses cache',
     (tester) async {
       final api = Api();
       await open(tester, api);
@@ -77,10 +77,7 @@ void main() {
       expect(find.byTooltip('Claim daily reward'), findsOneWidget);
       final destinations = tester.widgetList<NavigationDestination>(
         find.byType(NavigationDestination)).toList();
-      expect(destinations.map((d) => d.enabled), [true, false, true]);
-      await tester.tap(find.text('Challenges'));
-      await tester.pumpAndSettle();
-      expect(find.text('Your fitness journey'), findsOneWidget);
+      expect(destinations.every((d) => d.enabled), isTrue);
       await selectProfile(tester);
       expect(api.gets, 1);
       expect(find.byTooltip('Claim daily reward'), findsNothing);

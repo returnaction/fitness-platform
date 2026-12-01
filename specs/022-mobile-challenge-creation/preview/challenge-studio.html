@@ -30,11 +30,13 @@
 #challenge-studio .glyph svg{width:21px;height:21px}
 #challenge-studio label{display:grid;gap:5px;font-size:13px;color:var(--quiet)}
 #challenge-studio input,#challenge-studio select{width:100%;min-width:0;border:1px solid var(--line);background:var(--paper);border-radius:9px;padding:9px 10px;color:var(--ink);font-size:16px}
-#challenge-studio .pair{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+#challenge-studio .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 #challenge-studio .stake-stepper{display:grid;grid-template-columns:48px minmax(0,1fr) 48px;gap:8px;align-items:stretch}
 #challenge-studio .stake-stepper button{min-height:48px;font-size:23px}
 #challenge-studio .stake-stepper button:disabled{opacity:.42;cursor:default}
 #challenge-studio .stake-stepper input{text-align:center;font-weight:650;font-variant-numeric:tabular-nums}
+#challenge-studio .pair .stake-stepper{grid-template-columns:44px minmax(0,1fr) 44px;gap:0}
+#challenge-studio .pair input,#challenge-studio .pair button{padding-inline:0}
 #challenge-studio .box{padding:14px;border:1px solid var(--line);border-radius:14px;display:grid;gap:8px}
 #challenge-studio .ghost{padding:3px 6px;background:transparent;color:var(--quiet)}
 #challenge-studio .dayrow{display:flex;flex-wrap:wrap;gap:5px}
@@ -87,7 +89,7 @@ function render(){
   html=btn('home','← Challenges','ghost')+'<h2>Выберите формат</h2>'+card('duel','swords','Дуэль 1 на 1','Вы и один соперник. Два места.')+card('group','users','Группа','Открытый набор. Вы задаёте число мест.');
  }else if(page==='terms'){
   html=step(1,'Условия','mode')+'<div class="row"><strong>'+mode()+'</strong>'+btn('mode','Сменить','ghost')+'</div>'+field('title','Название','text','maxlength="100" placeholder="Например, Утренняя планка"')+field('desc','Описание · необязательно','text','maxlength="200"')+select('start','Когда начинаем',[['full','Когда все места заняты'],['scheduled','В выбранное время']]);
-  html+=s.mode==='duel'?'<small>2 места, включая вас</small>':'<div class="pair">'+field('min','Минимум мест','number','min="2"')+field('max','Максимум мест','number','min="2"')+'</div><small>Включая вас.'+(s.start==='scheduled'?' Для открытого набора оставьте максимум пустым.':'')+'</small>';
+  html+=s.mode==='duel'?'<small>2 места, включая вас</small>':'<div class="pair">'+placeField('min','Минимум мест')+placeField('max','Максимум мест')+'</div><small>Включая вас.'+(s.start==='scheduled'?' Для открытого набора оставьте максимум пустым.':'')+'</small>';
   if(s.start==='scheduled')html+=field('date','Дата и время · '+Intl.DateTimeFormat().resolvedOptions().timeZone,'datetime-local');
   html+='<div class="stack"><label for="challenge-stake">Ставка с участника, монет</label><div class="stake-stepper"><button type="button" data-a="minus" aria-label="Уменьшить ставку на одну монету">−</button><input id="challenge-stake" data-key="stake" inputmode="numeric" pattern="[0-9]*" value="'+esc(s.stake)+'"><button type="button" data-a="plus" aria-label="Увеличить ставку на одну монету">+</button></div></div><small>Доступно '+s.balance+' демомонет · Публичный челлендж</small>'+btn('next','К программе →','main');
  }else if(page==='program'){
@@ -97,7 +99,7 @@ function render(){
   if(s.days.length>1)html+=btn('delday','Удалить этот день','ghost');
   html+=btn('check','Проверить челлендж →','main');
  }else if(page==='picker'){
-  html=btn('program','← День '+(s.day+1),'ghost')+'<h2>Упражнение</h2>'+select('exercise','Из каталога',catalog.map((r,i)=>[i,r[0]]))+select('variant','Вариант',catalog[s.exercise][2].map((r,i)=>[i,r]))+field('target','Цель, '+catalog[s.exercise][1],'number','min="1"')+(s.edit>=0?btn('del','Удалить упражнение','ghost'):'')+btn('apply',s.edit>=0?'Сохранить изменения':'Добавить в день '+(s.day+1),'main');
+  html=btn('program','← День '+(s.day+1),'ghost')+'<h2>Упражнение</h2>'+select('exercise','Из каталога',catalog.map((r,i)=>[i,r[0]]))+select('variant','Вариант',catalog[s.exercise][2].map((r,i)=>[i,r]))+targetField()+(s.edit>=0?btn('del','Удалить упражнение','ghost'):'')+btn('apply',s.edit>=0?'Сохранить изменения':'Добавить в день '+(s.day+1),'main');
  }else if(page==='review'){
   html=step(3,'Проверка','program')+'<div class="box"><small>Публичный · '+mode()+'</small><h3>'+esc(s.title)+'</h3>'+(s.desc?'<p>'+esc(s.desc)+'</p>':'')+'<p>'+seats()+'</p><p>Старт '+(s.start==='full'?'при заполнении':esc(new Date(s.date).toLocaleString('ru-RU')))+'</p>'+btn('terms','Изменить условия','ghost')+'</div>';
   html+=s.days.map((d,i)=>'<div class="stack"><strong>День '+(i+1)+'</strong>'+d.map(t=>'<small>'+taskText(t)+'</small>').join('')+'</div>').join('');
@@ -109,20 +111,46 @@ function render(){
  }
  main.innerHTML=html+'<p role="alert" class="error"></p>';
  if(page==='terms')syncStepper();
+ if(page==='picker')syncTarget();
  nav.hidden=!['home','feed','profile'].includes(page);
  nav.style.display=nav.hidden?'none':'flex';
  nav.innerHTML=[['feed','house','Home'],['home','trophy','Challenges'],['profile','user','Profile']].map(([a,i,t])=>'<button data-a="'+a+'" '+(a===page?'aria-current="page"':'')+'>'+icon(i)+t+'</button>').join('');
  window.lucide?.createIcons({attrs:{width:18,height:18}});
 }
 function error(msg){main.querySelector('.error').textContent=msg;}
+function placeField(key,label){
+ return '<div class="stack"><label for="places-'+key+'">'+label+'</label><div class="stake-stepper">'+
+   '<button type="button" data-place="'+key+'" data-delta="-1" aria-label="Уменьшить '+label.toLowerCase()+'">−</button>'+
+   '<input id="places-'+key+'" data-key="'+key+'" inputmode="numeric" pattern="[0-9]*" value="'+esc(s[key])+'">'+
+   '<button type="button" data-place="'+key+'" data-delta="1" aria-label="Увеличить '+label.toLowerCase()+'">+</button></div></div>';
+}
+const maxPlaces=2147483647;
+function nextPlace(key,delta){
+ const read=k=>/^\d+$/.test(String(s[k])) ? Number(s[k]) : null;
+ const bound=(n)=>Math.min(maxPlaces,Math.max(2,n));
+ const low=key==='max'?bound(read('min')??2):2;
+ const high=key==='min'?bound(read('max')??maxPlaces):maxPlaces;
+ const value=read(key);
+ if(value===null||value<low)return delta>0?low:null;
+ if(value>high)return delta<0?high:null;
+ return value+delta>=low&&value+delta<=high?value+delta:null;
+}
+function syncPlaces(){
+ for(const button of main.querySelectorAll('[data-place]'))
+   button.disabled=nextPlace(button.dataset.place,Number(button.dataset.delta))===null;
+}
 function validStake(){return /^\d+$/.test(String(s.stake))&&Number.isSafeInteger(+s.stake)&&+s.stake>=1;}
+function targetRange(){return [[1,150],[1,200],[10,600],[1,100]][s.exercise];}
+function targetField(){return '<label for="challenge-target">Цель, '+catalog[s.exercise][1]+'</label><div class="stake-stepper"><button data-a="target-minus" aria-label="Уменьшить цель">−</button><input id="challenge-target" data-key="target" inputmode="numeric" value="'+esc(s.target)+'"><button data-a="target-plus" aria-label="Увеличить цель">+</button></div>';}
+function syncTarget(){const [low,high]=targetRange();main.querySelector('[data-a="target-minus"]').disabled=+s.target<=low;main.querySelector('[data-a="target-plus"]').disabled=+s.target>=high;}
 function syncStepper(){
+ syncPlaces();
  main.querySelector('[data-a="minus"]').disabled=!validStake()||+s.stake<=1;
  main.querySelector('[data-a="plus"]').disabled=validStake()&&+s.stake===Number.MAX_SAFE_INTEGER;
 }
 function termsError(){
  if(!s.title.trim())return 'Введите название челленджа.';
- if(s.mode==='group'&&(!Number.isInteger(+s.min)||+s.min<2||(s.max!==''&&(!Number.isInteger(+s.max)||+s.max<+s.min))||(s.start==='full'&&s.max==='')))return 'Проверьте число мест. Для старта при заполнении нужен максимум.';
+ if(s.mode==='group'&&(!/^\d+$/.test(s.min)||+s.min<2||+s.min>maxPlaces||(s.max!==''&&(!/^\d+$/.test(s.max)||+s.max<+s.min||+s.max>maxPlaces))||(s.start==='full'&&s.max==='')))return 'Проверьте число мест. Для старта при заполнении нужен максимум.';
  if(s.start==='scheduled'&&!(new Date(s.date).getTime()>Date.now()))return 'Выберите время в будущем.';
  if(!validStake())return 'Введите целую положительную ставку.';
 }
@@ -132,10 +160,23 @@ root.addEventListener('input',e=>{
  if(k==='exercise'){s.variant=0;s.target=catalog[s.exercise][3];render();}
  else if(k==='start')render();
  else if(k==='stake')syncStepper();
+ else if(k==='min'||k==='max')syncPlaces();
+ else if(k==='target')syncTarget();
  save();
 });
 root.addEventListener('click',e=>{
+ const place=e.target.closest('button[data-place]');
+ if(place){
+  const key=place.dataset.place, value=nextPlace(key,Number(place.dataset.delta));
+  if(value!==null){s[key]=value;main.querySelector('#places-'+key).value=value;syncPlaces();save();}
+  return;
+ }
  const a=e.target.closest('button')?.dataset.a;if(!a)return;
+ if(a==='target-minus'||a==='target-plus'){
+  const [low,high]=targetRange();
+  s.target=Math.min(high,Math.max(low,(Number.parseInt(s.target,10)||0)+(a==='target-plus'?1:-1)));
+  main.querySelector('#challenge-target').value=s.target;syncTarget();save();return;
+ }
  if(a==='minus'||a==='plus'){
   s.stake=validStake()?Math.max(1,+s.stake+(a==='plus'?1:-1)):1;
   main.querySelector('#challenge-stake').value=s.stake;syncStepper();save();return;
@@ -150,7 +191,8 @@ root.addEventListener('click',e=>{
   s.edit=a==='add'?-1:Number(a.slice(5));
   [s.exercise,s.variant,s.target]=s.edit<0?[0,0,10]:s.days[s.day][s.edit];s.page='picker';
  }else if(a==='apply'){
-  if(!Number.isSafeInteger(+s.target)||+s.target<1)return error('Введите целую положительную цель.');
+  const [low,high]=targetRange();
+  if(!Number.isSafeInteger(+s.target)||+s.target<low||+s.target>high)return error('Введите целую цель от '+low+' до '+high+'.');
   s.days[s.day].splice(s.edit<0?s.days[s.day].length:s.edit,s.edit<0?0:1,[s.exercise,s.variant,+s.target]);s.page='program';
  }else if(a==='del'){s.days[s.day].splice(s.edit,1);s.page='program';}
  else if(a==='check'){

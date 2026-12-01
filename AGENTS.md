@@ -8,7 +8,7 @@ instructions in nested directories supplement the root instructions.
 
 ### Active specification
 
-Active specification: [022 — Mobile challenge creation](specs/022-mobile-challenge-creation/spec.md), approved. Implementation awaits the user's instruction to start. Continue on `53-challenge-drafts-spec` for this scope. [Completed backend specification 021 and local verification](specs/021-challenge-creation/verification.md).
+No active specification. [Completed specification 022 and local verification](specs/022-mobile-challenge-creation/verification.md).
 
 Clear the active scope after completion and keep its history in the specification directory.
 
@@ -90,8 +90,15 @@ server does not make separate servers fault tolerant.
 
 ## Git Branches
 
-- Start every implementation or documentation change in a new branch created
-  from the current `main`. Do not make ordinary changes directly on `main`.
+- By default, start each new specification in a new numbered work branch
+  from the current `main`. Use the same default for standalone changes.
+- Reuse a previous specification's work branch only when the user explicitly
+  identifies the new specification as its continuation and asks to use that
+  branch. If the previous branch has already been merged into `main`, start
+  a new numbered branch from the current `main`.
+- Once the user agrees to the specified behavior, mark the specification
+  `approved`. When the user authorizes implementation, carry out its tasks
+  in the specification's work branch. No prior merge into `main` is required.
 - Name every work branch with the next unused positive integer followed by a
   short kebab-case description: `<number>-<description>`. For example:
   `1-branch-governance`, `2-identity-service`, and `3-ci-pipeline`.
@@ -101,8 +108,10 @@ server does not make separate servers fault tolerant.
   number already used: after `2-...`, the next branch must be `3-...`; gaps and
   arbitrary numbers are not allowed. Determine it from both local and remote
   branches.
-- Keep one coherent task in one branch. Merge it through a pull request after
-  its required checks pass; do not push directly to `main`.
+- Make all specification, documentation and code changes on work branches.
+  Direct commits and pushes to `main` are prohibited. Merge into `main`
+  only through a pull request after its required checks pass and the user
+  authorizes the merge.
 
 ## Documentation
 

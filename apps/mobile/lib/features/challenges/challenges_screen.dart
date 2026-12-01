@@ -1,0 +1,195 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../auth/auth_controller.dart';
+import 'challenge_draft.dart';
+import 'challenge_editor.dart';
+import 'challenge_store.dart';
+import 'publication_screen.dart';
+
+class ChallengesScreen extends ConsumerStatefulWidget {
+  const ChallengesScreen({super.key});
+  @override
+  ConsumerState<ChallengesScreen> createState() => _ChallengesScreenState();
+}
+
+class _ChallengesScreenState extends ConsumerState<ChallengesScreen> {
+  String? owner, error;
+  ChallengeWorkspace? workspace;
+  bool busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load() async {
+    try {
+      final account = await ref.read(authRepositoryProvider).profileAccountId();
+      if (!mounted) return;
+      final data = await ref.read(challengeStoreProvider).read(account);
+      if (mounted) {
+        setState(() {
+          owner = account;
+          workspace = data;
+          error = null;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => error = 'Could not load challenges for this account.');
+      }
+    }
+  }
+
+  Future<void> run(Future<void> Function() action) async {
+    if (busy) return;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      await action();
+      if (mounted) await load();
+    } catch (_) {
+      if (mounted) {
+        setState(() => error = 'Could not save your changes. Try again.');
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> edit([Publication? failed]) async {
+    final account = owner!;
+    final id = ref.read(uuidProvider).v4();
+    final draft = await ref.read(challengeStoreProvider).change(account, (
+      data,
+    ) {
+      if (failed != null) {
+        if (data.draft != null || data.attempts[failed.key]?.failed != true) {
+          throw StateError('Draft is occupied.');
+        }
+        data.draft = ChallengeDraft.fromJson({...failed.form, 'id': id});
+        data.attempts.remove(failed.key);
+      }
+      return data.draft ??= ChallengeDraft(id);
+    });
+    if (!mounted) return;
+    final attempt = await Navigator.push<Publication>(
+      context,
+      MaterialPageRoute(
+        builder: (_) =>
+            ChallengeEditor(owner: account, draft: draft, field: failed?.field),
+      ),
+    );
+    if (mounted && attempt != null) await showAttempt(attempt, send: true);
+  }
+
+  Future<void> showAttempt(Publication attempt, {bool send = false}) async {
+    final account = owner!;
+    final store = ref.read(challengeStoreProvider);
+    final current = await store.read(account);
+    if (!mounted) return;
+    final action = await Navigator.push<PublicationAction>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PublicationScreen(
+          owner: account,
+          attempt: attempt,
+          send: send,
+          canEdit: current.draft == null,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (action == PublicationAction.done) {
+      await store.change(account, (data) => data.attempts.remove(attempt.key));
+    } else if (action == PublicationAction.edit) {
+      final latest = (await store.read(account)).attempts[attempt.key];
+      if (mounted && latest != null) await edit(latest);
+    }
+  }
+
+  Future<void> discard() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Discard this draft?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Keep editing'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Discard'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) {
+      await ref.read(challengeStoreProvider).change(owner!, (data) {
+        data.draft = null;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final data = workspace;
+    final draft = data?.draft;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Challenges')),
+      body: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          if (error != null) ...[
+            Text(error!),
+            TextButton(
+              onPressed: busy ? null : load,
+              child: const Text('Reload'),
+            ),
+          ],
+          if (data == null && error == null) const LinearProgressIndicator(),
+          if (data != null) ...[
+            if (draft != null)
+              ListTile(
+                title: Text(draft.title.isEmpty ? 'Untitled' : draft.title),
+                subtitle: Text('Draft · Days: ${draft.days.length}'),
+                trailing: IconButton(
+                  tooltip: 'Discard draft',
+                  onPressed: busy ? null : () => run(discard),
+                  icon: const Icon(Icons.delete_outline),
+                ),
+              ),
+            FilledButton.icon(
+              onPressed: busy ? null : () => run(edit),
+              icon: Icon(draft == null ? Icons.add : Icons.edit),
+              label: Text(draft == null ? 'Create challenge' : 'Continue'),
+            ),
+            for (final attempt in data.attempts.values.toList().reversed)
+              Card(
+                child: ListTile(
+                  title: Text(attempt.title),
+                  subtitle: Text(
+                    '${attempt.body['stakeAmount']} coins · ${_action(attempt)}',
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: busy ? null : () => run(() => showAttempt(attempt)),
+                ),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  String _action(Publication attempt) {
+    if (attempt.succeeded) return 'Published';
+    if (attempt.failed) return 'Review result';
+    if (attempt.unknown) return 'Publication status unknown';
+    return attempt.operationId == null ? 'Resume publication' : 'Check status';
+  }
+}

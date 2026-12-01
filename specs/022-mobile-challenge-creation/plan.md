@@ -1,7 +1,7 @@
 # План реализации: Создание челленджа в мобильном приложении
 
 > **Спецификация:** [022](spec.md)
-> **Статус:** approved
+> **Статус:** implemented
 > **Связанные документы system-design:** [расписание и доступ](../../system-design/services/challenge/60-challenge-schedule-and-access.md)
 
 ## Краткое решение
