@@ -1,5 +1,6 @@
 package io.github.returnaction.fitness.challenge.publication.dto;
 
+import tools.jackson.databind.annotation.JsonDeserialize;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.github.returnaction.fitness.challenge.publication.entity.ChallengeMode;
 import io.github.returnaction.fitness.challenge.publication.entity.ChallengeStartMode;
@@ -43,7 +44,7 @@ public record CreateChallengeRequest(
 
     public record Start(
         @NotNull ChallengeStartMode mode,
-        Instant scheduledAt,
+        @JsonDeserialize(using = ScheduledAtDeserializer.class) Instant scheduledAt,
         @NotNull @Valid Extension extension
     ) {
     }

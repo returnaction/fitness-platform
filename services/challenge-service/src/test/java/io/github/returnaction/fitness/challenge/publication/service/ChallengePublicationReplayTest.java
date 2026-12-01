@@ -21,7 +21,7 @@ import static org.mockito.Mockito.*;
 class ChallengePublicationReplayTest {
     private final ChallengeCreationOperationRepository repository = mock();
     private final PublicationRequestFingerprint fingerprint = new PublicationRequestFingerprint(JsonMapper.builder().build());
-    private final ChallengePublicationService service = new ChallengePublicationService(repository, fingerprint, mock(), mock(), mock());
+    private final ChallengePublicationService service = new ChallengePublicationService(repository, fingerprint, mock(), mock());
     private final UUID author = UUID.randomUUID();
     private final UUID key = UUID.randomUUID();
     private final UUID operationId = UUID.randomUUID();

@@ -6,7 +6,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
-import tools.jackson.databind.JsonNode;
+import jakarta.validation.Valid;
+import io.github.returnaction.fitness.challenge.publication.dto.CreateChallengeRequest;
 
 import java.util.UUID;
 
@@ -20,7 +21,7 @@ public class ChallengePublicationController {
     public ResponseEntity<?> publish(@AuthenticationPrincipal UUID author,
                                      @RequestHeader("Idempotency-Key") String key,
                                      @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization,
-                                     @RequestBody JsonNode body) {
+                                     @Valid @RequestBody CreateChallengeRequest body) {
         return publicationService.publish(author, PublicationId.parse(key), body, authorization.substring(7));
     }
 }

@@ -1,5 +1,10 @@
 package io.github.returnaction.fitness.challenge.shared.web.error;
 
+import tools.jackson.databind.exc.MismatchedInputException;
+import java.util.UUID;
+import org.springframework.security.core.Authentication;
+import io.github.returnaction.fitness.challenge.publication.service.ChallengePublicationService;
+import lombok.RequiredArgsConstructor;
 import io.github.returnaction.fitness.challenge.publication.catalog.CatalogForbiddenException;
 import io.github.returnaction.fitness.challenge.publication.catalog.CatalogUnauthenticatedException;
 import io.github.returnaction.fitness.challenge.publication.catalog.CatalogUnavailableException;
@@ -35,16 +40,18 @@ import java.util.List;
  * Технические подробности не отправляются клиенту. Ответы с ошибками не кешируются,
  * даже если ошибка возникла до выполнения MVC-interceptors.
  */
+@RequiredArgsConstructor
 @Slf4j
 @RestControllerAdvice
 public class ApiExceptionHandler {
+
+    private final ChallengePublicationService publications;
 
     private static final String NO_STORE = "no-store";
 
     // Неверный формат запроса, в том числе отсутствующий Idempotency-Key или ключ не в формате UUID.
     @ExceptionHandler(
         {
-            HttpMessageNotReadableException.class,
             MethodArgumentTypeMismatchException.class,
             MissingRequestHeaderException.class
         })
@@ -52,10 +59,60 @@ public class ApiExceptionHandler {
         return response(HttpStatus.BAD_REQUEST, "invalid_request", "Check the request format.", List.of(), request);
     }
 
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    ResponseEntity<ApiErrorResponse> handleUnreadable(HttpMessageNotReadableException exception,
+                                                       HttpServletRequest request) {
+        if (!(exception.getCause() instanceof MismatchedInputException mismatch)) {
+            return handleInvalidRequest(request);
+        }
+        if (hasPreviousPublication(request)) {
+            return handleIdempotencyKeyConflict(request);
+        }
+        var path = new StringBuilder();
+        for (var part : mismatch.getPath()) {
+            if (part.getPropertyName() == null) {
+                path.append('[').append(part.getIndex()).append(']');
+            } else {
+                if (!path.isEmpty()) {
+                    path.append('.');
+                }
+                path.append(part.getPropertyName());
+            }
+        }
+        String field = path.isEmpty() ? "program" : path.toString();
+        String code = switch (field) {
+            case "start.scheduledAt" -> "invalid_format";
+            case "start.extension.intervalSeconds" -> mismatch.getOriginalMessage().startsWith("Missing required")
+                ? "required" : "invalid_value";
+            default -> "invalid_value";
+        };
+        return handleProgram(new InvalidProgramException(field, code), request);
+    }
+
+    private boolean hasPreviousPublication(HttpServletRequest request) {
+        if (!(request.getUserPrincipal() instanceof Authentication authentication)
+                || !(authentication.getPrincipal() instanceof UUID author)) {
+            return false;
+        }
+        String header = request.getHeader("Idempotency-Key");
+        if (header == null) {
+            return false;
+        }
+        try {
+            var key = UUID.fromString(header);
+            return key.toString().equalsIgnoreCase(header) && publications.hasOperation(author, key);
+        } catch (IllegalArgumentException invalidKey) {
+            return false;
+        }
+    }
+
     // Тело прочитано, но поля не прошли валидацию. Значения полей и тексты исключений не возвращаем.
     @ExceptionHandler(MethodArgumentNotValidException.class)
     ResponseEntity<ApiErrorResponse> handleValidation(MethodArgumentNotValidException exception,
                                                       HttpServletRequest request) {
+        if (hasPreviousPublication(request)) {
+            return handleIdempotencyKeyConflict(request);
+        }
         return validationResponse(exception.getBindingResult().getFieldErrors(), request);
     }
 

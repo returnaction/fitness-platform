@@ -1,5 +1,6 @@
 package io.github.returnaction.fitness.challenge.publication.validation;
 
+import java.time.Clock;
 import io.github.returnaction.fitness.challenge.publication.dto.CreateChallengeRequest;
 import io.github.returnaction.fitness.challenge.publication.entity.ChallengeMode;
 import io.github.returnaction.fitness.challenge.publication.entity.ChallengeStartMode;
@@ -25,7 +26,7 @@ public class ChallengeProgramValidator implements Validator {
 
     private final SpringValidatorAdapter beanValidator;
 
-    private final java.time.Clock clock;
+    private final Clock clock;
 
     public void validateNew(CreateChallengeRequest request) {
         var errors = new BeanPropertyBindingResult(request, "program");

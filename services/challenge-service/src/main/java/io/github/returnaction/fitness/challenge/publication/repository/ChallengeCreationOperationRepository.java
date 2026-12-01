@@ -10,6 +10,8 @@ import java.util.UUID;
 
 public interface ChallengeCreationOperationRepository extends JpaRepository<ChallengeCreationOperationEntity, UUID> {
 
+    boolean existsByCreatorUserIdAndIdempotencyKey(UUID creatorUserId, UUID idempotencyKey);
+
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @Query("select o from ChallengeCreationOperationEntity o where o.id = :id")
     Optional<ChallengeCreationOperationEntity> lockOperation(@Param("id") UUID id);

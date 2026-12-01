@@ -1,5 +1,7 @@
 package io.github.returnaction.fitness.challenge.shared.security;
 
+import io.github.returnaction.fitness.challenge.publication.service.ChallengePublicationService;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.crypto.MACSigner;
@@ -49,6 +51,8 @@ class ChallengeHttpSecurityTest {
 
     private static final UUID AUTHOR = UUID.randomUUID();
     private static final String PUBLICATION = "/api/v1/challenges";
+    @MockitoBean
+    private ChallengePublicationService publications;
     private MockMvc mvc;
 
     @BeforeEach

@@ -51,7 +51,7 @@ class PublicationErrorResponseTest {
     private void assertError(MockHttpServletRequestBuilder request, RuntimeException failure,
                              int statusCode, String code, String message) throws Exception {
         MockMvc mvc = MockMvcBuilders.standaloneSetup(new FailingController(failure))
-            .setControllerAdvice(new ApiExceptionHandler())
+            .setControllerAdvice(new ApiExceptionHandler(org.mockito.Mockito.mock()))
             .addFilters(new RequestIdFilter())
             .build();
 

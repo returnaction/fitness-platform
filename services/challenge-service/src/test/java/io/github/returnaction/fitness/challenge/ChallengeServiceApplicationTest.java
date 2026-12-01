@@ -331,6 +331,8 @@ class ChallengeServiceApplicationTest {
         assertThat(replay.getStatus()).isEqualTo(expected);
         assertThat(replay.getContentAsString()).isEqualTo(first.getContentAsString());
         assertThat(mvc.perform(request.content(program.replace("Group", "Changed"))).andReturn().getResponse().getStatus()).isEqualTo(409);
+        mvc.perform(request.content(program.replace("GROUP", "UNKNOWN"))).andExpect(status().isConflict());
+        mvc.perform(request.content(program.replace("\"targetValue\":10", "\"targetValue\":0"))).andExpect(status().isConflict());
         verify(catalog).getCatalog(anyString());
         verify(coinReservationClient).reserve(any(), eq(author), any(), eq(10L));
     }
@@ -480,6 +482,16 @@ class ChallengeServiceApplicationTest {
         String program = mapper.writeValueAsString(samplePayload(Instant.now().plusSeconds(120)).program());
         mvc.perform(req.content(program.replace("\"targetValue\":10", "\"targetValue\":0")))
             .andExpect(status().is(422)).andExpect(jsonPath("$.error.details[0].field").value("days[0].tasks[0].targetValue"));
+        mvc.perform(req.content(program.replace("GROUP", "UNKNOWN")))
+            .andExpect(status().is(422)).andExpect(jsonPath("$.error.details[0].field").value("mode"));
+        mvc.perform(req.content(program.replace("Z\"", "+03:00\"")))
+            .andExpect(status().is(422)).andExpect(jsonPath("$.error.details[0].field").value("start.scheduledAt"));
+        mvc.perform(req.content(program.replace("\"targetValue\":10", "\"targetValue\":1.5")))
+            .andExpect(status().is(422)).andExpect(jsonPath("$.error.details[0].field").value("days[0].tasks[0].targetValue"));
+        mvc.perform(req.content(program.replace(",\"intervalSeconds\":null", "")))
+            .andExpect(status().is(422))
+            .andExpect(jsonPath("$.error.details[0].field").value("start.extension.intervalSeconds"))
+            .andExpect(jsonPath("$.error.details[0].code").value("required"));
         mvc.perform(req.content("{")).andExpect(status().isBadRequest());
         verifyNoInteractions(catalog, coinReservationClient);
         assertThat(operations.findByCreatorAndKey(author, key)).isEmpty();

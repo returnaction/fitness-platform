@@ -20,7 +20,7 @@ import static org.mockito.Mockito.when;
 
 class ApiExceptionHandlerTest {
 
-    private final ApiExceptionHandler handler = new ApiExceptionHandler();
+    private final ApiExceptionHandler handler = new ApiExceptionHandler(org.mockito.Mockito.mock());
 
     @Test
     void logsUnexpectedErrorLocationWithoutPrivateMessages() {

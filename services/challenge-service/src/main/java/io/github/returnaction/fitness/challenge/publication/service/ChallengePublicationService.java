@@ -28,18 +28,11 @@ public class ChallengePublicationService {
     private final PublicationRequestFingerprint requestFingerprint;
     private final PublicationPreparationService preparation;
     private final PublicationProcessor processor;
-    private final io.github.returnaction.fitness.challenge.publication.validation.PublicationRequestReader reader;
+    public boolean hasOperation(UUID author, UUID key) {
+        return operationRepository.existsByCreatorUserIdAndIdempotencyKey(author, key);
+    }
 
-    public ResponseEntity<?> publish(UUID author, UUID key, tools.jackson.databind.JsonNode body, String token) {
-        CreateChallengeRequest request;
-        try {
-            request = reader.read(body);
-        } catch (io.github.returnaction.fitness.challenge.publication.exception.InvalidProgramException ex) {
-            if (operationRepository.findByCreatorAndKey(author, key).isPresent()) {
-                throw new IdempotencyKeyConflictException();
-            }
-            throw ex;
-        }
+    public ResponseEntity<?> publish(UUID author, UUID key, CreateChallengeRequest request, String token) {
         return replayOrCreate(author, key, request, () -> {
             var prepared = preparation.prepare(author, key, request, token);
             var operation = prepared.operation();

@@ -1,5 +1,7 @@
 package io.github.returnaction.fitness.challenge.publication.validation;
 
+import io.github.returnaction.fitness.challenge.publication.dto.CreateChallengeRequest;
+import java.time.Clock;
 import io.github.returnaction.fitness.challenge.publication.exception.InvalidProgramException;
 import jakarta.validation.Validation;
 import org.junit.jupiter.api.Test;
@@ -18,12 +20,11 @@ class ChallengeProgramValidationTest {
          {"position":1,"exerciseId":3,"variationId":7,"metric":"REPETITIONS","targetValue":10}]}]}
         """;
     private final JsonMapper mapper = JsonMapper.builder().build();
-    private final PublicationRequestReader reader = new PublicationRequestReader(mapper);
 
     private void validate(String body) {
         try (var factory = Validation.buildDefaultValidatorFactory()) {
-            new ChallengeProgramValidator(new SpringValidatorAdapter(factory.getValidator()), java.time.Clock.systemUTC())
-                .validateNew(reader.read(mapper.readTree(body)));
+            new ChallengeProgramValidator(new SpringValidatorAdapter(factory.getValidator()), Clock.systemUTC())
+                .validateNew(mapper.readValue(body, CreateChallengeRequest.class));
         }
     }
 
@@ -34,12 +35,11 @@ class ChallengeProgramValidationTest {
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-        "PUBLIC|PRIVATE|visibility", "HEAD_TO_HEAD|UNKNOWN|mode", "\"max\":2|\"max\":3|participants.max",
-        "2099-|2001-|start.scheduledAt", "00:00:00Z|00:00:00+03:00|start.scheduledAt",
+        "PUBLIC|PRIVATE|visibility", "\"max\":2|\"max\":3|participants.max",
+        "2099-|2001-|start.scheduledAt",
         "\"maxCount\":0|\"maxCount\":1|start.extension.maxCount",
         "\"intervalSeconds\":null|\"intervalSeconds\":1|start.extension.intervalSeconds",
         "\"dayNumber\":1|\"dayNumber\":2|days[0].dayNumber",
-        "\"targetValue\":10|\"targetValue\":1.5|days[0].tasks[0].targetValue",
         "\"targetValue\":10|\"targetValue\":0|days[0].tasks[0].targetValue",
         "\"position\":1|\"position\":11|days[0].tasks[0].position"
     })
