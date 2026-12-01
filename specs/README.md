@@ -62,7 +62,7 @@ specs/
 
 ## Текущий статус
 
-Активная спецификация не выбрана. Реализация [007 — Exercise Catalog](007-exercise-catalog-readonly-mvp/spec.md)
+Активна [023 — оркестрация backend-задач через TAKT и Codex](023-takt-orchestration/spec.md), черновик для обсуждения. Реализация [007 — Exercise Catalog](007-exercise-catalog-readonly-mvp/spec.md)
 принята 2026-11-18 (`implemented`). Подготовка VPS и локальные проверки завершены.
 Первый выпуск и проверки работающего сервиса отслеживаются в [задачах 007](007-exercise-catalog-readonly-mvp/tasks.md).
 

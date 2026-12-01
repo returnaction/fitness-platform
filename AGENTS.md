@@ -6,33 +6,25 @@ instructions in nested directories supplement the root instructions.
 
 ## SDD Scope and Workflow
 
-No specification is currently active. Completed specifications remain in `specs/`
-as historical requirements and verification records; they do not authorize new work.
-When the user selects the next specification, fill in the scope template below.
-Do not choose a feature or a system-design roadmap item on the user's behalf.
+### Creating a specification
 
-### Scope template for the next specification
+When the user asks for a new specification (including “напиши спеку”),
+follow the [specification workflow](specs/README.md). Start each document
+by copying its current repository template into the specification directory:
+[spec.md](specs/templates/spec.md), [plan.md](specs/templates/plan.md),
+and [tasks.md](specs/templates/tasks.md). If the user requests only one
+document, use the matching template for that document.
 
-- **Specification:** not selected; directory format: `specs/<number>-<name>/`.
-- **Branch:** not selected; follow the Git Branches rules below.
-- **Status:** not started; use the specification's actual status once selected.
-- **Goal and acceptance criteria:** record in `spec.md`.
-- **Included scope:** record the agreed services, APIs, clients and deliverables.
-- **Excluded scope:** record explicit exclusions and agreed limitations.
-- **Plan and tasks:** link to `plan.md` and `tasks.md` in the selected directory.
-- **Verification:** record required checks and evidence in `verification.md`.
-- **Authorized work:** record whether the user authorized preparation, specific
-  tasks or continued implementation. Approval of requirements alone does not
-  authorize implementation.
-- **Execution mode:** after each task, report evidence and stop for review unless
-  the user explicitly authorizes continued work.
-- **Questions and decisions:** record in `questions.md`, with affected tasks,
-  evidence, options, recommendation and any blocked scope.
+Fill in the metadata and replace prompts and examples with project-specific
+content. Preserve the template sections and their order. When a section
+does not apply, explain why under its heading. Before reporting completion,
+compare each document with its template and check for unfilled placeholders.
 
-Replace these placeholders only with information established by the user or
-verified in the repository. Do not create a specification or branch merely to
-fill in the template. Once the selected specification is complete, clear its
-active scope here and keep its history in its own directory.
+### Active specification
+
+[023 — TAKT orchestration pilot](specs/023-takt-orchestration/spec.md) is a draft on `55-takt-pilot`. Authorized work covers specification preparation only. Report after each authorized task and stop for review.
+[Plan](specs/023-takt-orchestration/plan.md), [tasks](specs/023-takt-orchestration/tasks.md), [verification](specs/023-takt-orchestration/verification.md), [questions](specs/023-takt-orchestration/questions.md).
+Clear the active scope after completion and retain its history in the specification directory.
 
 ### Before each authorized development step
 
