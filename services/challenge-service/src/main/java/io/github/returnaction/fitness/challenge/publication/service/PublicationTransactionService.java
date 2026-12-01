@@ -38,6 +38,7 @@ public class PublicationTransactionService {
         var payload = mapper.readValue(operation.getPublicationPayload(), PublicationPayload.class);
         var program = payload.program();
         if (program.start().scheduledAt() != null && !program.start().scheduledAt().isAfter(now)) {
+            operation.beginRelease(now);
             return;
         }
         var challenge = operation.getChallengeId();
@@ -58,6 +59,14 @@ public class PublicationTransactionService {
         }
         entities.persist(new ChallengeParticipantEntity(UUID.randomUUID(), challenge, author, now));
         operation.succeeded(now);
+    }
+
+    @Transactional
+    public void confirmRelease(UUID id) {
+        var op = operations.lockOperation(id).orElseThrow();
+        if (op.getState() == ChallengeCreationOperationState.RELEASING && op.getReviewReason() == null) {
+            op.failed(op.getFailureCode(), Instant.now());
+        }
     }
 
     @Transactional

@@ -3,6 +3,8 @@ package io.github.returnaction.fitness.challenge.publication.service;
 import io.github.returnaction.fitness.challenge.publication.entity.ChallengeCreationOperationEntity;
 import io.github.returnaction.fitness.challenge.publication.grpc.CoinReservationClient;
 import io.grpc.StatusRuntimeException;
+import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseOutcome;
+import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseReason;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.ObjectMapper;
@@ -25,7 +27,22 @@ public class PublicationProcessor {
         switch (operation.getState()) {
             case PENDING_RESERVE -> reserve(operation);
             case RESERVED -> transactions.finalizeReserved(id);
+            case RELEASING -> release(operation);
             default -> { }
+        }
+    }
+
+    private void release(ChallengeCreationOperationEntity operation) {
+        try {
+            var result = coins.release(operation.getReleaseOperationId(), operation.getHoldId(),
+                operation.getChallengeId(), ReleaseReason.JOIN_NOT_CONFIRMED);
+            if (result.getOutcome() == ReleaseOutcome.RELEASED
+                && operation.getHoldId().toString().equals(result.getHoldId())
+                && operation.getReleaseOperationId().toString().equals(result.getReleaseOperationId())) {
+                transactions.confirmRelease(operation.getId());
+            }
+        } catch (StatusRuntimeException ignored) {
+            // Повтор использует сохранённый ID возврата.
         }
     }
 

@@ -1,5 +1,9 @@
 # Проверка спецификации 021
 
+## T4-08
+
+`ChallengeServiceApplicationTest#retriesExpiredPublicationReleaseWithDurableId` прошёл на PostgreSQL. До RPC сохранены RELEASING, причина отказа и UUID возврата. После тайм-аута состояние осталось RELEASING. Повтор с тем же UUID получил RELEASED; операция завершилась FAILED, челлендж отсутствует.
+
 ## T4-07
 
 На PostgreSQL прошёл `ChallengeServiceApplicationTest#finalizesReservedProgramOnce`: две финализации одной операции дали один OPEN, одного автора JOINED с номером 1, одно задание с исходным текстом и единицей цели и состояние SUCCEEDED.

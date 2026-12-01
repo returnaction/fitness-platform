@@ -165,6 +165,32 @@ class ChallengeServiceApplicationTest {
             .containsEntry("instructions", "Instructions").containsEntry("unit", "REP");
     }
 
+    @Test
+    void retriesExpiredPublicationReleaseWithDurableId(@Autowired org.springframework.jdbc.core.simple.JdbcClient jdbc) {
+        var op = prepare(Instant.EPOCH);
+        var hold = UUID.randomUUID();
+        transactions.recordReserve(op.getId(), hold, false);
+        transactions.finalizeReserved(op.getId());
+        var releasing = operations.findById(op.getId()).orElseThrow();
+        assertThat(releasing.getState()).isEqualTo(ChallengeCreationOperationState.RELEASING);
+        var command = releasing.getReleaseOperationId();
+        var reason = io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseReason.JOIN_NOT_CONFIRMED;
+        var response = io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseReservedCoinsResponse.newBuilder()
+            .setReleaseOperationId(command.toString()).setHoldId(hold.toString())
+            .setOutcome(io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseOutcome.RELEASED).build();
+        when(coinReservationClient.release(command, hold, op.getChallengeId(), reason))
+            .thenThrow(io.grpc.Status.DEADLINE_EXCEEDED.asRuntimeException()).thenReturn(response);
+        processor.advance(op.getId());
+        assertThat(operations.findById(op.getId()).orElseThrow().getState()).isEqualTo(ChallengeCreationOperationState.RELEASING);
+        jdbc.sql("UPDATE challenge_creation_operations SET next_attempt_at=now() WHERE id=?").param(op.getId()).update();
+        processor.advance(op.getId());
+        var failed = operations.findById(op.getId()).orElseThrow();
+        assertThat(failed.getState()).isEqualTo(ChallengeCreationOperationState.FAILED);
+        assertThat(failed.getFailureCode()).isEqualTo("scheduled_start_passed");
+        assertThat(jdbc.sql("SELECT count(*) FROM challenges WHERE id=?").param(op.getChallengeId()).query(Long.class).single()).isZero();
+        verify(coinReservationClient, times(2)).release(command, hold, op.getChallengeId(), reason);
+    }
+
     @Container
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
 

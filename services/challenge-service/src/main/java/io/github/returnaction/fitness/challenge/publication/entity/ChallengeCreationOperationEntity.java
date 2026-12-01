@@ -122,6 +122,12 @@ public class ChallengeCreationOperationEntity {
         transition(ChallengeCreationOperationState.RESERVED, now, now);
     }
 
+    public void beginRelease(Instant now) {
+        releaseOperationId = UUID.randomUUID();
+        failureCode = "scheduled_start_passed";
+        transition(ChallengeCreationOperationState.RELEASING, now, now);
+    }
+
     public void succeeded(Instant now) {
         transition(ChallengeCreationOperationState.SUCCEEDED, null, now);
     }
