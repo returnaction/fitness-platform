@@ -21,7 +21,7 @@ public class PublicationRecoveryWorker {
     public void recover() {
         for (UUID id : operations.dueOperations()) {
             try {
-                publication.advance(id);
+                publication.resumePublication(id);
             } catch (RuntimeException ex) {
                 log.warn("Publication recovery failed: operation={}, type={}", id, ex.getClass().getSimpleName());
             }

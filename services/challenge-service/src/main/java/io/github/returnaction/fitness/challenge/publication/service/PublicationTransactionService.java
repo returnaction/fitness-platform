@@ -88,11 +88,14 @@ public class PublicationTransactionService {
     }
 
     @Transactional
-    public Optional<ChallengeCreationOperationEntity> claim(UUID id) {
+    public Optional<ChallengeCreationOperationEntity> tryStartAttempt(UUID id, ChallengeCreationOperationState expectedState) {
         ChallengeCreationOperationEntity operation = operations.lockOperation(id).orElseThrow();
         var now = clock.instant();
-        if (!operation.availableAt(now)) {
+        if (operation.getState() != expectedState || !operation.availableAt(now)) {
             return Optional.empty();
+        }
+        if (!operation.getCreatedAt().plusSeconds(300).isAfter(now)) {
+            log.warn("Publication pending for five minutes: operation={}", id);
         }
         operation.beginAttempt(now);
         return Optional.of(operation);

@@ -6,7 +6,6 @@ import io.github.returnaction.fitness.challenge.publication.dto.OperationRespons
 import io.github.returnaction.fitness.challenge.publication.dto.PendingChallengeResponse;
 import io.github.returnaction.fitness.challenge.publication.dto.PublicationResult;
 import io.github.returnaction.fitness.challenge.publication.entity.ChallengeCreationOperationEntity;
-import io.github.returnaction.fitness.challenge.publication.entity.ChallengeCreationOperationState;
 import io.github.returnaction.fitness.challenge.publication.exception.InsufficientCoinsException;
 import io.github.returnaction.fitness.challenge.publication.exception.OperationNotFoundException;
 import io.github.returnaction.fitness.challenge.publication.exception.ScheduledStartPassedException;
@@ -15,23 +14,23 @@ import io.github.returnaction.fitness.challenge.publication.grpc.InvalidCoinsRes
 import io.github.returnaction.fitness.challenge.publication.repository.ChallengeCreationOperationRepository;
 import io.github.returnaction.fitness.challenge.shared.web.error.ApiErrorResponse;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseReason;
+import static io.github.returnaction.fitness.challenge.publication.entity.ChallengeCreationOperationState.PENDING_RESERVE;
+import static io.github.returnaction.fitness.challenge.publication.entity.ChallengeCreationOperationState.RESERVED;
+import static io.github.returnaction.fitness.challenge.publication.entity.ChallengeCreationOperationState.RELEASING;
+
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.TransactionException;
 import tools.jackson.databind.ObjectMapper;
 
-import java.time.Clock;
-import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 
-@Slf4j
 @Service
 @RequiredArgsConstructor
 public class ChallengePublicationService {
@@ -41,7 +40,6 @@ public class ChallengePublicationService {
     private final PublicationPreparationService preparation;
     private final CoinReservationClient coins;
     private final ObjectMapper mapper;
-    private final Clock clock;
     private final PublicationTransactionService transactions;
 
     public boolean hasOperation(UUID author, UUID key) {
@@ -66,24 +64,104 @@ public class ChallengePublicationService {
             return publicationResult(registration.operation());
         }
 
-        return completePublication(registration.operation());
+        return publishNewChallenge(registration.operation().getId());
     }
 
-    private PublicationResult completePublication(ChallengeCreationOperationEntity operation) {
+    private PublicationResult publishNewChallenge(UUID id) {
         try {
-            // Reserve, finalize and, if the start has passed, release the stake.
-            for (int step = 0; step < 3; step++) {
-                ChallengeCreationOperationState previousState = operation.getState();
-                advance(operation.getId());
-                operation = operationRepository.findById(operation.getId()).orElseThrow();
-                if (previousState == operation.getState() || operation.getNextAttemptAt() == null) {
-                    break;
-                }
+            reserveAuthorStake(id);
+            var operation = loadOperation(id);
+
+            if (operation.getState() == RESERVED) {
+                finalizeReservedPublication(id);
+                operation = loadOperation(id);
             }
+            if (operation.getState() == RELEASING) {
+                releaseAuthorStake(id);
+                operation = loadOperation(id);
+            }
+            return publicationResult(operation);
         } catch (DataAccessException | TransactionException ex) {
-            return PendingChallengeResponse.from(operation.getId());
+            // После потери подтверждения COMMIT только чтение из БД покажет результат.
+            return PendingChallengeResponse.from(id);
         }
-        return publicationResult(operation);
+    }
+
+    /** Планировщик продолжает с последнего зафиксированного шага. */
+    public void resumePublication(UUID id) {
+        switch (loadOperation(id).getState()) {
+            case PENDING_RESERVE -> reserveAuthorStake(id);
+            case RESERVED -> finalizeReservedPublication(id);
+            case RELEASING -> releaseAuthorStake(id);
+            case SUCCEEDED, FAILED -> { }
+        }
+    }
+
+    private ChallengeCreationOperationEntity loadOperation(UUID id) {
+        return operationRepository.findById(id).orElseThrow();
+    }
+
+    private void reserveAuthorStake(UUID id) {
+        var attempt = transactions.tryStartAttempt(id, PENDING_RESERVE);
+        if (attempt.isEmpty()) {
+            return;
+        }
+        var operation = attempt.get();
+        var payload = mapper.readValue(operation.getPublicationPayload(), PublicationPayload.class);
+        try {
+            var result = coins.reserve(id, operation.getCreatorUserId(), operation.getChallengeId(),
+                payload.program().stakeAmount());
+            switch (result.getOutcome()) {
+                case RESERVED -> transactions.recordReserve(id, UUID.fromString(result.getHoldId()), false);
+                case INSUFFICIENT_FUNDS -> transactions.recordReserve(id, null, true);
+                case ACTIVE_HOLD_EXISTS -> transactions.requireReview(id, PENDING_RESERVE, "active_hold_exists");
+                default -> transactions.requireReview(id, PENDING_RESERVE, "invalid_coins_response");
+            }
+        } catch (InvalidCoinsResponseException | StatusRuntimeException failure) {
+            handleCoinsFailure(operation, failure);
+        }
+    }
+
+    private void finalizeReservedPublication(UUID id) {
+        if (transactions.tryStartAttempt(id, RESERVED).isPresent()) {
+            transactions.finalizeReserved(id);
+        }
+    }
+
+    private void releaseAuthorStake(UUID id) {
+        var attempt = transactions.tryStartAttempt(id, RELEASING);
+        if (attempt.isEmpty()) {
+            return;
+        }
+        var operation = attempt.get();
+        try {
+            coins.release(operation.getReleaseOperationId(), operation.getHoldId(),
+                operation.getChallengeId(), ReleaseReason.JOIN_NOT_CONFIRMED);
+            transactions.confirmRelease(id);
+        } catch (InvalidCoinsResponseException | StatusRuntimeException failure) {
+            handleCoinsFailure(operation, failure);
+        }
+    }
+
+    private void handleCoinsFailure(ChallengeCreationOperationEntity operation, RuntimeException failure) {
+        String reason = failure instanceof StatusRuntimeException rpc
+            ? reviewReason(rpc.getStatus()) : "invalid_coins_response";
+        if (reason != null) {
+            transactions.requireReview(operation.getId(), operation.getState(), reason);
+        }
+    }
+
+    private String reviewReason(Status status) {
+        return switch (status.getCode()) {
+            case UNAVAILABLE, DEADLINE_EXCEEDED, INTERNAL, UNKNOWN, CANCELLED, ABORTED, RESOURCE_EXHAUSTED -> null;
+            case FAILED_PRECONDITION -> switch (status.getDescription()) {
+                case "hold_challenge_mismatch", "hold_not_releasable", "stake_set_sealed" -> status.getDescription();
+                case null, default -> "failed_precondition";
+            };
+            case ALREADY_EXISTS -> "operation_id_conflict";
+            case NOT_FOUND -> "hold_not_found";
+            default -> status.getCode().name().toLowerCase(Locale.ROOT);
+        };
     }
 
     public OperationResponse status(UUID author, UUID id, String requestId) {
@@ -118,60 +196,5 @@ public class ChallengePublicationService {
                 };
             }
         };
-    }
-
-    public void advance(UUID id) {
-        var claimed = transactions.claim(id);
-        if (claimed.isEmpty()) {
-            return;
-        }
-        var operation = claimed.get();
-        if (!operation.getCreatedAt().plus(5, ChronoUnit.MINUTES).isAfter(clock.instant())) {
-            log.warn("Publication pending for five minutes: operation={}", id);
-        }
-        try {
-            switch (operation.getState()) {
-                case PENDING_RESERVE -> reserve(operation);
-                case RESERVED -> transactions.finalizeReserved(id);
-                case RELEASING -> release(operation);
-                default -> {
-                }
-            }
-        } catch (InvalidCoinsResponseException ex) {
-            transactions.requireReview(id, operation.getState(), "invalid_coins_response");
-        } catch (StatusRuntimeException ex) {
-            Status status = ex.getStatus();
-            String reason = switch (status.getCode()) {
-                case UNAVAILABLE, DEADLINE_EXCEEDED, INTERNAL, UNKNOWN, CANCELLED, ABORTED, RESOURCE_EXHAUSTED -> null;
-                case FAILED_PRECONDITION -> switch (status.getDescription()) {
-                    case "hold_challenge_mismatch", "hold_not_releasable", "stake_set_sealed" -> status.getDescription();
-                    case null, default -> "failed_precondition";
-                };
-                case ALREADY_EXISTS -> "operation_id_conflict";
-                case NOT_FOUND -> "hold_not_found";
-                default -> status.getCode().name().toLowerCase(Locale.ROOT);
-            };
-            if (reason != null) {
-                transactions.requireReview(id, operation.getState(), reason);
-            }
-        }
-    }
-
-    private void release(ChallengeCreationOperationEntity operation) {
-        coins.release(operation.getReleaseOperationId(), operation.getHoldId(),
-            operation.getChallengeId(), ReleaseReason.JOIN_NOT_CONFIRMED);
-        transactions.confirmRelease(operation.getId());
-    }
-
-    private void reserve(ChallengeCreationOperationEntity operation) {
-        var id = operation.getId();
-        var payload = mapper.readValue(operation.getPublicationPayload(), PublicationPayload.class);
-        var result = coins.reserve(id, operation.getCreatorUserId(), operation.getChallengeId(), payload.program().stakeAmount());
-        switch (result.getOutcome()) {
-            case RESERVED -> transactions.recordReserve(id, UUID.fromString(result.getHoldId()), false);
-            case INSUFFICIENT_FUNDS -> transactions.recordReserve(id, null, true);
-            case ACTIVE_HOLD_EXISTS -> transactions.requireReview(id, operation.getState(), "active_hold_exists");
-            default -> transactions.requireReview(id, operation.getState(), "invalid_coins_response");
-        }
     }
 }

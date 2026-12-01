@@ -21,7 +21,7 @@ class ChallengePublicationReplayTest {
     private final ChallengeCreationOperationRepository repository = mock();
     private final PublicationRequestFingerprint fingerprint = new PublicationRequestFingerprint(JsonMapper.builder().build());
     private final PublicationPreparationService preparation = mock();
-    private final ChallengePublicationService service = new ChallengePublicationService(repository, fingerprint, preparation, mock(), mock(), mock(), mock());
+    private final ChallengePublicationService service = new ChallengePublicationService(repository, fingerprint, preparation, mock(), mock(), mock());
     private final UUID author = UUID.randomUUID();
     private final UUID key = UUID.randomUUID();
     private final UUID operationId = UUID.randomUUID();

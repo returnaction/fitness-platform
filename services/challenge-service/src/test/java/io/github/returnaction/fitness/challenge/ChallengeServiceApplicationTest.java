@@ -38,6 +38,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -205,7 +206,7 @@ class ChallengeServiceApplicationTest {
             }
             stub.thenReturn(response.build());
         }
-        publication.advance(op.getId());
+        publication.resumePublication(op.getId());
         var saved = operations.findById(op.getId()).orElseThrow();
         switch (outcome) {
             case "UNAVAILABLE" -> {
@@ -255,10 +256,10 @@ class ChallengeServiceApplicationTest {
             .setOutcome(ReleaseOutcome.RELEASED).build();
         when(coinReservationClient.release(command, hold, op.getChallengeId(), reason))
             .thenThrow(Status.DEADLINE_EXCEEDED.asRuntimeException()).thenReturn(response);
-        publication.advance(op.getId());
+        publication.resumePublication(op.getId());
         assertThat(operations.findById(op.getId()).orElseThrow().getState()).isEqualTo(ChallengeCreationOperationState.RELEASING);
         jdbc.sql("UPDATE challenge_creation_operations SET next_attempt_at=now() WHERE id=?").param(op.getId()).update();
-        publication.advance(op.getId());
+        publication.resumePublication(op.getId());
         var failed = operations.findById(op.getId()).orElseThrow();
         assertThat(failed.getState()).isEqualTo(ChallengeCreationOperationState.FAILED);
         assertThat(failed.getFailureCode()).isEqualTo("scheduled_start_passed");
@@ -273,8 +274,8 @@ class ChallengeServiceApplicationTest {
         transactions.finalizeReserved(op.getId());
         when(coinReservationClient.release(any(), any(), any(), any()))
             .thenThrow(Status.FAILED_PRECONDITION.withDescription("hold_challenge_mismatch").asRuntimeException());
-        publication.advance(op.getId());
-        publication.advance(op.getId());
+        publication.resumePublication(op.getId());
+        publication.resumePublication(op.getId());
         var saved = operations.findById(op.getId()).orElseThrow();
         assertThat(saved.getState()).isEqualTo(ChallengeCreationOperationState.RELEASING);
         assertThat(saved.getReviewReason()).isEqualTo("hold_challenge_mismatch");
@@ -335,10 +336,7 @@ class ChallengeServiceApplicationTest {
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void publicationPostReturnsCommittedOrPending(boolean available) throws Exception {
-        var variation = new ExerciseCatalogResponse.Variation((short) 7, "V", "Variant", "Description", "Instructions", 1, 20, 1);
-        var exercise = new ExerciseCatalogResponse.Exercise((short) 3, "E", "Exercise", "Base", "REPETITIONS", (short) 7, List.of(variation));
-        when(catalog.getCatalog(anyString())).thenReturn(new ExerciseCatalogResponse(List.of(
-            new ExerciseCatalogResponse.Category((short) 1, "C", "Category", List.of(exercise)))));
+        stubExerciseCatalog();
         var author = UUID.randomUUID();
         when(coinReservationClient.reserve(any(), eq(author), any(), eq(10L))).thenAnswer(call -> {
             if (!available) {
@@ -366,6 +364,57 @@ class ChallengeServiceApplicationTest {
         mvc.perform(request.content(program.replace("\"targetValue\":10", "\"targetValue\":0"))).andExpect(status().isConflict());
         verify(catalog).getCatalog(anyString());
         verify(coinReservationClient).reserve(any(), eq(author), any(), eq(10L));
+    }
+
+    private void stubExerciseCatalog() {
+        var variation = new ExerciseCatalogResponse.Variation((short) 7, "V", "Variant", "Description", "Instructions", 1, 20, 1);
+        var exercise = new ExerciseCatalogResponse.Exercise((short) 3, "E", "Exercise", "Base", "REPETITIONS", (short) 7, List.of(variation));
+        when(catalog.getCatalog(anyString())).thenReturn(new ExerciseCatalogResponse(List.of(
+            new ExerciseCatalogResponse.Category((short) 1, "C", "Category", List.of(exercise)))));
+    }
+
+    @Test
+    void postReturnsPublicationCompletedByRecoveryWhileCoinsReplyWasDelayed(
+            @Autowired PublicationRecoveryWorker worker, @Autowired JdbcClient jdbc) throws Exception {
+        stubExerciseCatalog();
+        var author = UUID.randomUUID();
+        var key = UUID.randomUUID();
+        var hold = UUID.randomUUID();
+        var firstReserve = new CountDownLatch(1);
+        var deliverReply = new CountDownLatch(1);
+        when(coinReservationClient.reserve(any(), eq(author), any(), eq(10L))).thenAnswer(call -> {
+            firstReserve.countDown();
+            assertThat(deliverReply.await(15, TimeUnit.SECONDS)).isTrue();
+            throw Status.DEADLINE_EXCEEDED.asRuntimeException();
+        }).thenAnswer(call -> ReserveCoinsForParticipationResponse.newBuilder()
+            .setJoinOperationId(call.getArgument(0).toString()).setHoldId(hold.toString())
+            .setOutcome(ReserveOutcome.RESERVED).build());
+
+        var post = post("/api/v1/challenges").header("Authorization", bearer(author))
+            .header("Idempotency-Key", key).contentType("application/json")
+            .content(mapper.writeValueAsString(samplePayload(Instant.now().plusSeconds(120)).program()));
+        var mvc = mvc();
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            var response = pool.submit(() -> mvc.perform(post).andReturn().getResponse());
+            try {
+                assertThat(firstReserve.await(10, TimeUnit.SECONDS)).isTrue();
+                var stored = operations.findByCreatorAndKey(author, key).orElseThrow();
+                jdbc.sql("UPDATE challenge_creation_operations SET next_attempt_at=now() WHERE id=?")
+                    .param(stored.getId()).update();
+                worker.recover();
+                worker.recover();
+                var completed = operations.findById(stored.getId()).orElseThrow();
+                assertThat(completed.getState()).isEqualTo(ChallengeCreationOperationState.SUCCEEDED);
+                assertThat(completed.getHoldId()).isEqualTo(hold);
+                verify(coinReservationClient, times(2)).reserve(stored.getId(), author, stored.getChallengeId(), 10);
+            } finally {
+                deliverReply.countDown();
+            }
+            var replayed = response.get(10, TimeUnit.SECONDS);
+            assertThat(replayed.getStatus()).isEqualTo(201);
+            assertThat(mapper.readTree(replayed.getContentAsString()).get("challengeId").asString())
+                .isEqualTo(operations.findByCreatorAndKey(author, key).orElseThrow().getChallengeId().toString());
+        }
     }
 
     @Test
@@ -415,7 +464,7 @@ class ChallengeServiceApplicationTest {
             Assertions.assertThatThrownBy(() -> transactions.finalizeReserved(op.getId()))
                 .isInstanceOf(RuntimeException.class);
             assertThat(CommitFaultDriver.fault.get()).isEqualTo(CommitFaultDriver.Fault.OFFLINE);
-            Assertions.assertThatThrownBy(() -> publication.advance(op.getId()))
+            Assertions.assertThatThrownBy(() -> publication.resumePublication(op.getId()))
                 .isInstanceOf(RuntimeException.class);
             verifyNoInteractions(coinReservationClient);
         } finally {
@@ -431,7 +480,7 @@ class ChallengeServiceApplicationTest {
             Awaitility.await().atMost(Duration.ofSeconds(8))
                 .until(() -> Instant.now().isAfter(mapper.readValue(op.getPublicationPayload(), PublicationPayload.class).program().start().scheduledAt()));
         }
-        publication.advance(op.getId());
+        publication.resumePublication(op.getId());
         var recovered = operations.findById(op.getId()).orElseThrow();
         if (expire) {
             assertThat(recovered.getState()).isEqualTo(ChallengeCreationOperationState.RELEASING);
@@ -439,7 +488,7 @@ class ChallengeServiceApplicationTest {
                 .thenReturn(ReleaseReservedCoinsResponse.newBuilder()
                     .setReleaseOperationId(recovered.getReleaseOperationId().toString()).setHoldId(hold.toString())
                     .setOutcome(ReleaseOutcome.RELEASED).build());
-            publication.advance(op.getId());
+            publication.resumePublication(op.getId());
             assertThat(operations.findById(op.getId()).orElseThrow().getFailureCode()).isEqualTo("scheduled_start_passed");
         } else {
             assertThat(recovered.getState()).isEqualTo(ChallengeCreationOperationState.SUCCEEDED);
@@ -499,8 +548,8 @@ class ChallengeServiceApplicationTest {
             case "invalid_coins_response" -> reserve.thenThrow(new InvalidCoinsResponseException());
             default -> reserve.thenThrow(Status.PERMISSION_DENIED.asRuntimeException());
         }
-        publication.advance(op.getId());
-        publication.advance(op.getId());
+        publication.resumePublication(op.getId());
+        publication.resumePublication(op.getId());
         var saved = operations.findById(op.getId()).orElseThrow();
         assertThat(saved.getReviewReason()).isEqualTo(reason);
         assertThat(saved.getNextAttemptAt()).isNull();
