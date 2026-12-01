@@ -67,6 +67,14 @@ class TaskSnapshotFactoryTest {
     }
 
     @Test
+    void reportsMissingCatalogMetricAtTaskField() {
+        var missing = catalog(exercise((short) 1, "Squat", null, squat));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+            factory.create(missing, (short) 1, squat.id(), "REPETITIONS", 10))
+            .isInstanceOfSatisfying(InvalidTaskField.class, ex -> assertThat(ex.getField()).isEqualTo("metric"));
+    }
+
+    @Test
     void rejectsUnsupportedCatalogMetric() {
         ExerciseCatalogResponse unsupported = catalog(exercise((short) 1, "Squat", "WEIGHT", squat));
 

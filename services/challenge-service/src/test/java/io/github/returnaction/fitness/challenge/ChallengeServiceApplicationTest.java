@@ -1,47 +1,87 @@
 package io.github.returnaction.fitness.challenge;
 
-import io.github.returnaction.fitness.challenge.publication.grpc.CoinReservationClient;
-import io.github.returnaction.fitness.challenge.publication.entity.ChallengeCreationOperationEntity;
-import io.github.returnaction.fitness.challenge.publication.entity.ChallengeCreationOperationState;
-import io.github.returnaction.fitness.challenge.publication.repository.ChallengeCreationOperationRepository;
-import jakarta.persistence.EntityManager;
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.crypto.MACSigner;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.SignedJWT;
+import io.github.returnaction.fitness.challenge.publication.catalog.CatalogForbiddenException;
+import io.github.returnaction.fitness.challenge.publication.catalog.CatalogUnauthenticatedException;
+import io.github.returnaction.fitness.challenge.publication.catalog.CatalogUnavailableException;
 import io.github.returnaction.fitness.challenge.publication.catalog.ExerciseCatalogClient;
 import io.github.returnaction.fitness.challenge.publication.catalog.ExerciseCatalogResponse;
+import io.github.returnaction.fitness.challenge.publication.catalog.TaskSnapshot;
 import io.github.returnaction.fitness.challenge.publication.dto.CreateChallengeRequest;
 import io.github.returnaction.fitness.challenge.publication.entity.*;
+import io.github.returnaction.fitness.challenge.publication.entity.ChallengeCreationOperationEntity;
+import io.github.returnaction.fitness.challenge.publication.entity.ChallengeCreationOperationState;
+import io.github.returnaction.fitness.challenge.publication.grpc.CoinReservationClient;
+import io.github.returnaction.fitness.challenge.publication.grpc.InvalidCoinsResponseException;
+import io.github.returnaction.fitness.challenge.publication.repository.ChallengeCreationOperationRepository;
 import io.github.returnaction.fitness.challenge.publication.service.*;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.springframework.boot.test.system.OutputCaptureExtension;
-import org.springframework.boot.test.system.CapturedOutput;
-import java.util.List;
-import java.util.concurrent.CyclicBarrier;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.*;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.transaction.annotation.Transactional;
-import java.time.Instant;
-import java.util.UUID;
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
+import io.github.returnaction.fitness.challenge.publication.worker.PublicationRecoveryWorker;
+import io.github.returnaction.fitness.challenge.shared.web.RequestIdFilter;
+import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseOutcome;
+import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseReason;
+import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseReservedCoinsResponse;
+import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReserveCoinsForParticipationResponse;
+import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReserveOutcome;
+import io.grpc.Status;
+import jakarta.persistence.EntityManager;
+import jakarta.servlet.Filter;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import org.assertj.core.api.Assertions;
+import org.awaitility.Awaitility;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.context.WebApplicationContext;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
 @Testcontainers
 @ActiveProfiles("test")
@@ -93,9 +133,9 @@ class ChallengeServiceApplicationTest {
     }
 
     private static PublicationPayload samplePayload(Instant start) {
-        var variation = new io.github.returnaction.fitness.challenge.publication.catalog.TaskSnapshot(1,
+        var variation = new TaskSnapshot(1,
             (short) 3, (short) 7, "Burpee", "Standard", "Description", "Instructions",
-            new io.github.returnaction.fitness.challenge.publication.catalog.TaskSnapshot.Target("REPETITIONS", 10, "REP"));
+            new TaskSnapshot.Target("REPETITIONS", 10, "REP"));
         var task = new CreateChallengeRequest.Task(1, (short) 3, (short) 7, "REPETITIONS", 10L);
         var request = new CreateChallengeRequest("Group", null, ChallengeMode.GROUP, ChallengeVisibility.PUBLIC, 10L,
             new CreateChallengeRequest.Participants(2, 3), new CreateChallengeRequest.Start(ChallengeStartMode.AT_SCHEDULE,
@@ -105,7 +145,7 @@ class ChallengeServiceApplicationTest {
 
     @Autowired private PublicationTransactionService transactions;
     @Autowired private PublicationProcessor processor;
-    @Autowired private tools.jackson.databind.ObjectMapper mapper;
+    @Autowired private ObjectMapper mapper;
     @Autowired private ChallengeCreationOperationRepository operations;
 
     private ChallengeCreationOperationEntity prepare(Instant start) {
@@ -113,18 +153,18 @@ class ChallengeServiceApplicationTest {
             mapper.writeValueAsString(samplePayload(start))).operation();
     }
 
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {"RESERVED", "INSUFFICIENT_FUNDS", "UNAVAILABLE"})
+    @ParameterizedTest
+    @ValueSource(strings = {"RESERVED", "INSUFFICIENT_FUNDS", "UNAVAILABLE"})
     void appliesReserveOutcome(String outcome) {
         var op = prepare(Instant.now().plusSeconds(120));
         var hold = UUID.randomUUID();
         var stub = when(coinReservationClient.reserve(op.getId(), op.getCreatorUserId(), op.getChallengeId(), 10));
         if (outcome.equals("UNAVAILABLE")) {
-            stub.thenThrow(io.grpc.Status.UNAVAILABLE.asRuntimeException());
+            stub.thenThrow(Status.UNAVAILABLE.asRuntimeException());
         } else {
-            var response = io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReserveCoinsForParticipationResponse.newBuilder()
+            var response = ReserveCoinsForParticipationResponse.newBuilder()
                 .setJoinOperationId(op.getId().toString()).setOutcome(
-                    io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReserveOutcome.valueOf(outcome));
+                    ReserveOutcome.valueOf(outcome));
             if (outcome.equals("RESERVED")) {
                 response.setHoldId(hold.toString());
             }
@@ -147,7 +187,7 @@ class ChallengeServiceApplicationTest {
     }
 
     @Test
-    void finalizesReservedProgramOnce(@Autowired org.springframework.jdbc.core.simple.JdbcClient jdbc) {
+    void finalizesReservedProgramOnce(@Autowired JdbcClient jdbc) {
         var op = prepare(Instant.now().plusSeconds(120));
         transactions.recordReserve(op.getId(), UUID.randomUUID(), false);
         transactions.finalizeReserved(op.getId());
@@ -166,7 +206,7 @@ class ChallengeServiceApplicationTest {
     }
 
     @Test
-    void retriesExpiredPublicationReleaseWithDurableId(@Autowired org.springframework.jdbc.core.simple.JdbcClient jdbc) {
+    void retriesExpiredPublicationReleaseWithDurableId(@Autowired JdbcClient jdbc) {
         var op = prepare(Instant.EPOCH);
         var hold = UUID.randomUUID();
         transactions.recordReserve(op.getId(), hold, false);
@@ -174,12 +214,12 @@ class ChallengeServiceApplicationTest {
         var releasing = operations.findById(op.getId()).orElseThrow();
         assertThat(releasing.getState()).isEqualTo(ChallengeCreationOperationState.RELEASING);
         var command = releasing.getReleaseOperationId();
-        var reason = io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseReason.JOIN_NOT_CONFIRMED;
-        var response = io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseReservedCoinsResponse.newBuilder()
+        var reason = ReleaseReason.JOIN_NOT_CONFIRMED;
+        var response = ReleaseReservedCoinsResponse.newBuilder()
             .setReleaseOperationId(command.toString()).setHoldId(hold.toString())
-            .setOutcome(io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseOutcome.RELEASED).build();
+            .setOutcome(ReleaseOutcome.RELEASED).build();
         when(coinReservationClient.release(command, hold, op.getChallengeId(), reason))
-            .thenThrow(io.grpc.Status.DEADLINE_EXCEEDED.asRuntimeException()).thenReturn(response);
+            .thenThrow(Status.DEADLINE_EXCEEDED.asRuntimeException()).thenReturn(response);
         processor.advance(op.getId());
         assertThat(operations.findById(op.getId()).orElseThrow().getState()).isEqualTo(ChallengeCreationOperationState.RELEASING);
         jdbc.sql("UPDATE challenge_creation_operations SET next_attempt_at=now() WHERE id=?").param(op.getId()).update();
@@ -197,7 +237,7 @@ class ChallengeServiceApplicationTest {
         transactions.recordReserve(op.getId(), UUID.randomUUID(), false);
         transactions.finalizeReserved(op.getId());
         when(coinReservationClient.release(any(), any(), any(), any()))
-            .thenThrow(io.grpc.Status.FAILED_PRECONDITION.withDescription("hold_challenge_mismatch").asRuntimeException());
+            .thenThrow(Status.FAILED_PRECONDITION.withDescription("hold_challenge_mismatch").asRuntimeException());
         processor.advance(op.getId());
         processor.advance(op.getId());
         var saved = operations.findById(op.getId()).orElseThrow();
@@ -211,13 +251,13 @@ class ChallengeServiceApplicationTest {
     @Test
     @ExtendWith(OutputCaptureExtension.class)
     void recoveryUsesPersistedRetrySchedule(
-            @Autowired io.github.returnaction.fitness.challenge.publication.worker.PublicationRecoveryWorker worker,
-            @Autowired org.springframework.jdbc.core.simple.JdbcClient jdbc, CapturedOutput output) {
+            @Autowired PublicationRecoveryWorker worker,
+            @Autowired JdbcClient jdbc, CapturedOutput output) {
         var op = prepare(Instant.now().plusSeconds(120));
         jdbc.sql("UPDATE challenge_creation_operations SET created_at=now()-interval '6 minutes' WHERE id=?")
             .param(op.getId()).update();
         when(coinReservationClient.reserve(op.getId(), op.getCreatorUserId(), op.getChallengeId(), 10))
-            .thenThrow(io.grpc.Status.UNAVAILABLE.asRuntimeException());
+            .thenThrow(Status.UNAVAILABLE.asRuntimeException());
         for (int delay : new int[]{5,15,30,60,60}) {
             worker.recover();
             var stored = operations.findById(op.getId()).orElseThrow();
@@ -233,36 +273,36 @@ class ChallengeServiceApplicationTest {
     void replacementWorkerResumesCommittedReservation() {
         var op = prepare(Instant.now().plusSeconds(120));
         transactions.recordReserve(op.getId(), UUID.randomUUID(), false);
-        try (var replacement = new org.springframework.context.annotation.AnnotationConfigApplicationContext()) {
+        try (var replacement = new AnnotationConfigApplicationContext()) {
             replacement.registerBean(ChallengeCreationOperationRepository.class, () -> operations);
             replacement.registerBean(PublicationTransactionService.class, () -> transactions);
             replacement.registerBean(CoinReservationClient.class, () -> coinReservationClient);
-            replacement.registerBean(tools.jackson.databind.ObjectMapper.class, () -> mapper);
+            replacement.registerBean(ObjectMapper.class, () -> mapper);
             replacement.register(PublicationProcessor.class,
-                io.github.returnaction.fitness.challenge.publication.worker.PublicationRecoveryWorker.class);
+                PublicationRecoveryWorker.class);
             replacement.refresh();
-            replacement.getBean(io.github.returnaction.fitness.challenge.publication.worker.PublicationRecoveryWorker.class).recover();
+            replacement.getBean(PublicationRecoveryWorker.class).recover();
         }
         assertThat(operations.findById(op.getId()).orElseThrow().getState()).isEqualTo(ChallengeCreationOperationState.SUCCEEDED);
     }
 
-    @Autowired private org.springframework.web.context.WebApplicationContext web;
-    @Autowired @org.springframework.beans.factory.annotation.Qualifier("springSecurityFilterChain") private jakarta.servlet.Filter security;
+    @Autowired private WebApplicationContext web;
+    @Autowired @Qualifier("springSecurityFilterChain") private Filter security;
 
-    private org.springframework.test.web.servlet.MockMvc mvc() {
-        return org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup(web)
-            .addFilters(new io.github.returnaction.fitness.challenge.shared.web.RequestIdFilter(), security).build();
+    private MockMvc mvc() {
+        return MockMvcBuilders.webAppContextSetup(web)
+            .addFilters(new RequestIdFilter(), security).build();
     }
 
     private String bearer(UUID author) throws Exception {
-        var jwt = new com.nimbusds.jwt.SignedJWT(new com.nimbusds.jose.JWSHeader(com.nimbusds.jose.JWSAlgorithm.HS256),
-            new com.nimbusds.jwt.JWTClaimsSet.Builder().subject(author.toString()).build());
-        jwt.sign(new com.nimbusds.jose.crypto.MACSigner(new byte[32]));
+        var jwt = new SignedJWT(new JWSHeader(JWSAlgorithm.HS256),
+            new JWTClaimsSet.Builder().subject(author.toString()).build());
+        jwt.sign(new MACSigner(new byte[32]));
         return "Bearer " + jwt.serialize();
     }
 
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
     void publicationPostReturnsCommittedOrPending(boolean available) throws Exception {
         var variation = new ExerciseCatalogResponse.Variation((short) 7, "V", "Variant", "Description", "Instructions", 1, 20, 1);
         var exercise = new ExerciseCatalogResponse.Exercise((short) 3, "E", "Exercise", "Base", "REPETITIONS", (short) 7, List.of(variation));
@@ -271,13 +311,13 @@ class ChallengeServiceApplicationTest {
         var author = UUID.randomUUID();
         when(coinReservationClient.reserve(any(), eq(author), any(), eq(10L))).thenAnswer(call -> {
             if (!available) {
-                throw io.grpc.Status.UNAVAILABLE.asRuntimeException();
+                throw Status.UNAVAILABLE.asRuntimeException();
             }
-            return io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReserveCoinsForParticipationResponse.newBuilder()
+            return ReserveCoinsForParticipationResponse.newBuilder()
                 .setJoinOperationId(call.getArgument(0).toString()).setHoldId(UUID.randomUUID().toString())
-                .setOutcome(io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReserveOutcome.RESERVED).build();
+                .setOutcome(ReserveOutcome.RESERVED).build();
         });
-        var request = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/challenges")
+        var request = MockMvcRequestBuilders.post("/api/v1/challenges")
             .header("Authorization", bearer(author)).header("Idempotency-Key", UUID.randomUUID().toString())
             .contentType("application/json");
         var program = mapper.writeValueAsString(samplePayload(Instant.now().plusSeconds(120)).program());
@@ -296,23 +336,23 @@ class ChallengeServiceApplicationTest {
     void servesOwnerStatusAndHidesOtherOperations() throws Exception {
         var op = prepare(Instant.now().plusSeconds(120));
         var path = "/api/v1/challenge-operations/";
-        var request = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(path + op.getId())
+        var request = MockMvcRequestBuilders.get(path + op.getId())
             .header("Authorization", bearer(op.getCreatorUserId()));
         var mvc = mvc();
-        mvc.perform(request).andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.status").value("PENDING"));
+        mvc.perform(request).andExpect(MockMvcResultMatchers.jsonPath("$.status").value("PENDING"));
         transactions.recordReserve(op.getId(), UUID.randomUUID(), false);
         transactions.finalizeReserved(op.getId());
-        mvc.perform(request).andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.result.challengeId").value(op.getChallengeId().toString()));
+        mvc.perform(request).andExpect(MockMvcResultMatchers.jsonPath("$.result.challengeId").value(op.getChallengeId().toString()));
         var failed = prepare(Instant.now().plusSeconds(120));
         transactions.recordReserve(failed.getId(), null, true);
-        var failure = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(path + failed.getId())
+        var failure = MockMvcRequestBuilders.get(path + failed.getId())
             .header("Authorization", bearer(failed.getCreatorUserId()));
-        mvc.perform(failure).andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
-            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.error.code").value("insufficient_coins"));
+        mvc.perform(failure).andExpect(MockMvcResultMatchers.status().isOk())
+            .andExpect(MockMvcResultMatchers.jsonPath("$.error.code").value("insufficient_coins"));
         String previous = null;
         UUID requestId = UUID.randomUUID();
         for (UUID id : List.of(op.getId(), UUID.randomUUID())) {
-            var foreign = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(path + id)
+            var foreign = MockMvcRequestBuilders.get(path + id)
                 .header("Authorization", bearer(UUID.randomUUID())).header("X-Request-Id", requestId.toString());
             var result = mvc.perform(foreign).andReturn().getResponse();
             assertThat(result.getStatus()).isEqualTo(404);
@@ -321,19 +361,19 @@ class ChallengeServiceApplicationTest {
         }
     }
 
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.CsvSource({"AFTER_COMMIT,false", "BEFORE_COMMIT,false", "BEFORE_COMMIT,true"})
+    @ParameterizedTest
+    @CsvSource({"AFTER_COMMIT,false", "BEFORE_COMMIT,false", "BEFORE_COMMIT,true"})
     void recoversUnknownCommit(CommitFaultDriver.Fault failure, boolean expire,
-                               @Autowired org.springframework.jdbc.core.simple.JdbcClient jdbc) {
+                               @Autowired JdbcClient jdbc) {
         var op = prepare(Instant.now().plusSeconds(expire ? 4 : 120));
         var hold = UUID.randomUUID();
         transactions.recordReserve(op.getId(), hold, false);
         try {
             CommitFaultDriver.fault.set(failure);
-            org.assertj.core.api.Assertions.assertThatThrownBy(() -> transactions.finalizeReserved(op.getId()))
+            Assertions.assertThatThrownBy(() -> transactions.finalizeReserved(op.getId()))
                 .isInstanceOf(RuntimeException.class);
             assertThat(CommitFaultDriver.fault.get()).isEqualTo(CommitFaultDriver.Fault.OFFLINE);
-            org.assertj.core.api.Assertions.assertThatThrownBy(() -> processor.advance(op.getId()))
+            Assertions.assertThatThrownBy(() -> processor.advance(op.getId()))
                 .isInstanceOf(RuntimeException.class);
             verifyNoInteractions(coinReservationClient);
         } finally {
@@ -346,7 +386,7 @@ class ChallengeServiceApplicationTest {
         assertThat(jdbc.sql(query).param(op.getChallengeId()).query(Long.class).single())
             .isEqualTo(state == ChallengeCreationOperationState.SUCCEEDED ? 1L : 0L);
         if (expire) {
-            org.awaitility.Awaitility.await().atMost(java.time.Duration.ofSeconds(8))
+            Awaitility.await().atMost(Duration.ofSeconds(8))
                 .until(() -> Instant.now().isAfter(mapper.readValue(op.getPublicationPayload(), PublicationPayload.class).program().start().scheduledAt()));
         }
         processor.advance(op.getId());
@@ -354,9 +394,9 @@ class ChallengeServiceApplicationTest {
         if (expire) {
             assertThat(recovered.getState()).isEqualTo(ChallengeCreationOperationState.RELEASING);
             when(coinReservationClient.release(eq(recovered.getReleaseOperationId()), eq(hold), eq(op.getChallengeId()), any()))
-                .thenReturn(io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseReservedCoinsResponse.newBuilder()
+                .thenReturn(ReleaseReservedCoinsResponse.newBuilder()
                     .setReleaseOperationId(recovered.getReleaseOperationId().toString()).setHoldId(hold.toString())
-                    .setOutcome(io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseOutcome.RELEASED).build());
+                    .setOutcome(ReleaseOutcome.RELEASED).build());
             processor.advance(op.getId());
             assertThat(operations.findById(op.getId()).orElseThrow().getFailureCode()).isEqualTo("scheduled_start_passed");
         } else {
@@ -364,6 +404,115 @@ class ChallengeServiceApplicationTest {
             verifyNoInteractions(coinReservationClient);
         }
         assertThat(jdbc.sql(query).param(op.getChallengeId()).query(Long.class).single()).isEqualTo(expire ? 0L : 1L);
+    }
+
+    @MockitoBean private Clock clock;
+    @BeforeEach
+    void useCurrentTime() {
+        when(clock.instant()).thenAnswer(call -> Instant.now());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {401, 403, 503})
+    void catalogFailureLeavesNoOperationOrReservation(int status) throws Exception {
+        RuntimeException failure = switch (status) {
+            case 401 -> new CatalogUnauthenticatedException();
+            case 403 -> new CatalogForbiddenException();
+            default -> new CatalogUnavailableException();
+        };
+        var author = UUID.randomUUID();
+        var key = UUID.randomUUID();
+        String bearer = bearer(author);
+        when(catalog.getCatalog(bearer.substring(7))).thenThrow(failure);
+        var req = post("/api/v1/challenges").header("Authorization", bearer).header("Idempotency-Key", key)
+            .contentType("application/json").content(mapper.writeValueAsString(samplePayload(Instant.now().plusSeconds(120)).program()));
+        mvc().perform(req).andExpect(status().is(status));
+        assertThat(operations.findByCreatorAndKey(author, key)).isEmpty();
+        verifyNoInteractions(coinReservationClient);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {-1, 0, 1})
+    void checksStartAtFinalization(int offset) {
+        Instant start = Instant.parse("2030-01-02T03:04:05Z");
+        var op = prepare(start);
+        transactions.recordReserve(op.getId(), UUID.randomUUID(), false);
+        when(clock.instant()).thenReturn(start.plusSeconds(offset));
+        transactions.finalizeReserved(op.getId());
+        var saved = operations.findById(op.getId()).orElseThrow();
+        assertThat(saved.getState()).isEqualTo(offset < 0 ? ChallengeCreationOperationState.SUCCEEDED : ChallengeCreationOperationState.RELEASING);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"active_hold_exists", "invalid_coins_response", "permission_denied"})
+    void excludesPermanentReserveFailuresFromRetries(String reason) {
+        var op = prepare(Instant.now().plusSeconds(120));
+        var reserve = when(coinReservationClient.reserve(op.getId(), op.getCreatorUserId(), op.getChallengeId(), 10));
+        switch (reason) {
+            case "active_hold_exists" -> reserve.thenReturn(ReserveCoinsForParticipationResponse.newBuilder()
+                .setJoinOperationId(op.getId().toString()).setOutcome(ReserveOutcome.ACTIVE_HOLD_EXISTS).build());
+            case "invalid_coins_response" -> reserve.thenThrow(new InvalidCoinsResponseException());
+            default -> reserve.thenThrow(Status.PERMISSION_DENIED.asRuntimeException());
+        }
+        processor.advance(op.getId());
+        processor.advance(op.getId());
+        var saved = operations.findById(op.getId()).orElseThrow();
+        assertThat(saved.getReviewReason()).isEqualTo(reason);
+        assertThat(saved.getNextAttemptAt()).isNull();
+        assertThat(saved.getState()).isEqualTo(ChallengeCreationOperationState.PENDING_RESERVE);
+        verify(coinReservationClient).reserve(any(), any(), any(), eq(10L));
+        verifyNoMoreInteractions(coinReservationClient);
+    }
+
+    @Test
+    void reportsInvalidProgramAndMalformedJsonAtHttpBoundary() throws Exception {
+        UUID author = UUID.randomUUID();
+        var key = UUID.randomUUID();
+        var req = post("/api/v1/challenges").header("Authorization", bearer(author)).header("Idempotency-Key", key)
+            .contentType("application/json");
+        var mvc = mvc();
+        String program = mapper.writeValueAsString(samplePayload(Instant.now().plusSeconds(120)).program());
+        mvc.perform(req.content(program.replace("\"targetValue\":10", "\"targetValue\":0")))
+            .andExpect(status().is(422)).andExpect(jsonPath("$.error.details[0].field").value("days[0].tasks[0].targetValue"));
+        mvc.perform(req.content("{")).andExpect(status().isBadRequest());
+        verifyNoInteractions(catalog, coinReservationClient);
+        assertThat(operations.findByCreatorAndKey(author, key)).isEmpty();
+    }
+
+    @Test
+    void replaysReorderedProgramButConflictsOnReassignedPositions(
+            @Autowired PublicationRequestFingerprint fingerprint) throws Exception {
+        var original = mapper.valueToTree(samplePayload(Instant.now().plusSeconds(120)).program()).deepCopy();
+        var days = (ArrayNode) original.get("days");
+        var firstDay = (ObjectNode) days.get(0);
+        var tasks = (ArrayNode) firstDay.get("tasks");
+        var extra = ((ObjectNode) tasks.get(0)).deepCopy();
+        extra.put("position", 2).put("exerciseId", 2).put("variationId", 2);
+        tasks.add(extra);
+        days.add(firstDay.deepCopy().put("dayNumber", 2));
+        var author = UUID.randomUUID();
+        var key = UUID.randomUUID();
+        transactions.prepare(author, key, fingerprint.calculate(mapper.treeToValue(original, CreateChallengeRequest.class)), "{}");
+        var req = post("/api/v1/challenges").header("Authorization", bearer(author)).header("Idempotency-Key", key)
+            .contentType("application/json");
+        days.add(days.remove(0));
+        tasks.add(tasks.remove(0));
+        mvc().perform(req.content(mapper.writeValueAsString(original))).andExpect(status().isAccepted());
+        ((ObjectNode) tasks.get(0)).put("position", 1);
+        ((ObjectNode) tasks.get(1)).put("position", 2);
+        mvc().perform(req.content(mapper.writeValueAsString(original))).andExpect(status().isConflict());
+        verifyNoInteractions(catalog, coinReservationClient);
+    }
+
+    @Test
+    void schemaKeepsOnlyPrimaryAndUniqueIndexes(@Autowired JdbcClient jdbc) {
+        var indexes = jdbc.sql("""
+            SELECT count(*) AS total, count(c.oid) AS owned FROM pg_index i
+            JOIN pg_class t ON t.oid=i.indrelid
+            LEFT JOIN pg_constraint c ON c.conindid=i.indexrelid AND c.contype IN ('p','u')
+            WHERE t.relname IN ('challenges','challenge_tasks','challenge_days','challenge_participants','challenge_creation_operations')
+            """).query().singleRow();
+        assertThat(indexes).containsEntry("total", 13L).containsEntry("owned", 13L);
     }
 
     @Container

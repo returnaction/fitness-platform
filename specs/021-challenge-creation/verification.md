@@ -1,5 +1,9 @@
 # Проверка спецификации 021
 
+## T5-04
+
+Добавлено [сопоставление сценариев с тестами](#покрытие-сценариев-021). Прошли дополнительные MVC/PostgreSQL сценарии, включая точную границу scheduledAt, перестановку дней и заданий и число индексов. Прошли mTLS-проверки прав и отказа без сертификата в Coins, `python scripts/verify-challenge-grpc-bootstrap.py` и расширенный `python scripts/verify-challenge-publication-e2e.py`, включая повтор после пополнения, обе единицы цели, попытки UPDATE/DELETE и сохранность текста при изменении Catalog.
+
 ## T5-03
 
 Сквозной `verify-challenge-publication-e2e.py` прошёл с реальными PostgreSQL и Coins. Два POST и потеря ответа после резерва, перезапуск процесса Challenge при выключенном Catalog, повтор RELEASE с сохранённым ответом Coins и сохранение ручной сверки после рестарта проверены на временных данных. `ChallengeServiceApplicationTest#recoversUnknownCommit` проверил три случая с JDBC-разрывом до/после COMMIT на реальной PostgreSQL: пока БД недоступна команд RELEASE нет; после восстановления подтверждены успех, повторная финализация либо возврат при истёкшем старте. В JDBC-тесте клиент Coins заменён тестовым.
@@ -179,6 +183,21 @@ Liquibase применил миграцию 003 с функцией и пост�
 - **Резервы Coins (T3).** На изолированной PostgreSQL применить миграции Coins. Создать резервы 10 и 20 монет из одного кошелька для двух челленджей; освободить первый и проверить статусы RELEASED и ACTIVE и остаток 20 в резерве. Повторные команды должны вернуть прежние результаты без новых движений ledger. Две параллельные команды с разными ID для одного игрока и одного турнира дают ровно один ACTIVE и один успешный перевод в резерв. Недостаток средств оставляет баланс и ledger без изменений.
 - **Идемпотентность команд Coins (T3).** Параллельно отправить одну команду RESERVE дважды: проверить одну строку операции, один hold, одну запись ledger и одинаковые ответы. Аналогично повторить RELEASE с одним release_operation_id. Повторить отказ INSUFFICIENT_FUNDS с тем же ID после пополнения: ожидается прежний отказ без нового резерва. При изменении суммы под тем же ID проверить ALREADY_EXISTS и сохранность исходного результата.
 - **Набор ставок Coins (T3).** При первом успешном резерве проверить одну строку OPEN и один hold. Параллельные повторы сохраняют ту же строку; отказ первой команды из-за нехватки средств не оставляет пустой набор. На фикстуре SEALED проверить отказ новой команды без изменений кошелька, hold и ledger, а для ранее успешной команды — повтор исходного ответа.
+
+## Покрытие сценариев 021
+
+| Сценарий из плана приёмки | Автоматическая проверка |
+| --- | --- |
+| Авторизация, 400/401/403/404/409/422/500, пути полей, requestId, доступ сессии Gateway | `ChallengeHttpSecurityTest`, `ApiExceptionHandlerTest`, `PublicationErrorResponseTest`, `JwtValidationTest`, `RouteValidationTest`, методы `servesOwnerStatusAndHidesOtherOperations` и `reportsInvalidProgramAndMalformedJsonAtHttpBoundary` |
+| Состав дуэли и группы, PUBLIC, расписание, отсутствие переносов, номер дня, позиции, целые цели | `ChallengeProgramValidationTest`, `TaskSnapshotFactoryTest`, `verify-challenge-publication-e2e.py` |
+| Перестановка элементов, изменение позиций, ставки и упражнения, повтор до/после успеха и даты старта | `PublicationRequestFingerprintTest`, `ChallengePublicationReplayTest`, `replaysReorderedProgramButConflictsOnReassignedPositions`, сквозные функции `verify_contract_edges` и `verify_recovery` |
+| Один Catalog GET на новую программу, 401/403/503 до резерва, отсутствие Bearer в данных и логах, исходные тексты варианта, REP и SECOND | `ExerciseCatalogClientTest`, `TaskSnapshotFactoryTest`, `catalogFailureLeavesNoOperationOrReservation`, `commitsOneSnapshotBeforeReservation`, `verify_contract_edges` |
+| Liquibase Challenge и Coins, транзакции, уникальность, append-only, отсутствие дополнительных индексов Challenge | `ChallengeServiceApplicationTest`, `StakeReservationIntegrationTest`, `WalletCreationIntegrationTest`, `verify_contract_edges` (UPDATE/DELETE) |
+| Проверка доступного баланса, изменение после просмотра, повтор после пополнения, состояние набора ставок и конкуренция RESERVE/RELEASE | `StakeReservationIntegrationTest`, `verify_refusals`, `verify_contract_edges`, `verify_recovery` |
+| Успех, конкуренция, потеря подтверждения, обе развязки COMMIT, перезапуск процесса, неизменность официального снимка | `finalizesReservedProgramOnce`, `recoversUnknownCommit`, `replacementWorkerResumesCommittedReservation`, `verify_recovery` |
+| Попытки каждые 5/15/30/60 секунд, предупреждение через 5 минут, ручная сверка, одинаковые ID | `recoveryUsesPersistedRetrySchedule`, `excludesPermanentReserveFailuresFromRetries`, `stopsReleaseOnHoldMismatch`, `verify_recovery` |
+| Финализация перед стартом, ровно при старте и после него, возврат после подтверждённого резерва | `checksStartAtFinalization` с управляемыми часами, `retriesExpiredPublicationReleaseWithDurableId`, `verify_refusals` |
+| Авторизация методов Coins по URI SAN, обе команды по mTLS, отказ без сертификата, выпуск и ротация CA | `WalletCreationIntegrationTest`, `ChallengeCoinReservationGrpcServiceTest`, `CoinReservationClientTest`, `verify-challenge-publication-e2e.py`, `verify-challenge-grpc-bootstrap.py` |
 
 ## Публикация и восстановление
 

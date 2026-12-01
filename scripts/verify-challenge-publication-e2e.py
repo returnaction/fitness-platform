@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 import copy
 import runpy
 import sys
+import subprocess
 import time
 from datetime import datetime, timedelta, timezone
 import uuid
@@ -132,6 +133,45 @@ def verify_refusals(gateway, container, stack):
     print("OK insufficient funds, unavailable Catalog and elapsed start; verified both databases", flush=True)
 
 
+def verify_contract_edges(gateway, container):
+    player = fixture["register"](gateway, uuid.uuid4().hex + "@example.com")
+    token = player["session"]["accessToken"]
+    path = gateway + "/api/v1/challenges"
+    key = str(uuid.uuid4())
+    body = program("GROUP", 2)
+    for day in body["days"]:
+        day["tasks"].append({"position": 2, "exerciseId": 6, "variationId": 12, "metric": "DURATION", "targetValue": 30})
+    assert request(path, "POST", body, token, key)[2]["error"]["code"] == "insufficient_coins"
+    assert request(gateway + "/api/v1/coins/daily-reward/claims", "POST", token=token,
+                   idempotency_key=str(uuid.uuid4()))[0] == 200
+    assert request(path, "POST", body, token, key)[2]["error"]["code"] == "insufficient_coins"
+    key = str(uuid.uuid4())
+    status, _, result = request(path, "POST", body, token, key)
+    assert status == 201, (status, result)
+    challenge = str(uuid.UUID(result["challengeId"]))
+    sql(container, "test_catalog", "UPDATE catalog_variations SET instructions='Updated instructions' WHERE id=12")
+    assert sql(container, "test_challenge", f"""
+        SELECT count(*) FROM challenge_tasks t JOIN challenge_days d ON d.id=t.challenge_day_id
+         WHERE d.challenge_id='{challenge}' AND target_value=30 AND target_snapshot->>'metric'='DURATION'
+           AND target_snapshot->>'unit'='SECOND' AND target_snapshot->>'value'='30'
+           AND exercise_snapshot->>'instructions'<>'Updated instructions'""") == "2"
+    for change in ("stake", "exercise"):
+        changed = copy.deepcopy(body)
+        if change == "stake": changed["stakeAmount"] = 20
+        else: changed["days"][0]["tasks"][0]["exerciseId"] = 2
+        assert request(path, "POST", changed, token, key)[2]["error"]["code"] == "idempotency_key_conflict"
+    # Both mutations must be rejected by the PostgreSQL append-only trigger.
+    task = sql(container, "test_challenge", f"SELECT t.id FROM challenge_tasks t JOIN challenge_days d ON t.challenge_day_id=d.id WHERE d.challenge_id='{challenge}' LIMIT 1")
+    for statement in (f"UPDATE challenge_tasks SET target_value=42 WHERE id='{task}'", f"DELETE FROM challenge_tasks WHERE id='{task}'"):
+        try:
+            sql(container, "test_challenge", statement)
+        except subprocess.CalledProcessError as error:
+            assert "append-only" in error.stderr
+        else:
+            raise AssertionError("Immutable task was modified")
+    print("OK repeat after top-up, both metrics, immutable snapshots and changed-payload conflicts", flush=True)
+
+
 def verify_recovery(gateway, container, stack):
     user, token = funded_player(gateway)
     key = str(uuid.uuid4())
@@ -241,6 +281,7 @@ def verify(gateway, container, stack):
 
 
     try:
+        verify_contract_edges(gateway, container)
         verify_refusals(gateway, container, stack)
         verify_recovery(gateway, container, stack)
     finally:

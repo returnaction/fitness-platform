@@ -7,6 +7,11 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 @SpringBootApplication
 public class ChallengeServiceApplication {
 
+    @org.springframework.context.annotation.Bean
+    java.time.Clock publicationClock() {
+        return java.time.Clock.systemUTC();
+    }
+
     public static void main(String[] args) {
         SpringApplication.run(ChallengeServiceApplication.class, args);
     }

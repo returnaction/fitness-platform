@@ -1,46 +1,51 @@
 package io.github.returnaction.fitness.coins.wallet;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-
-import io.github.returnaction.fitness.coins.wallet.grpc.WalletCreationGrpcService;
 import io.github.returnaction.fitness.coins.shared.grpc.SecureGrpcServer;
-import io.github.returnaction.fitness.coins.wallet.grpc.TestMtlsCertificates;
+import io.github.returnaction.fitness.coins.stake.grpc.ChallengeCoinReservationGrpcService;
+import io.github.returnaction.fitness.coins.stake.service.StakeReleaseService;
+import io.github.returnaction.fitness.coins.stake.service.StakeReservationService;
 import io.github.returnaction.fitness.coins.wallet.entity.WalletEntity;
+import io.github.returnaction.fitness.coins.wallet.grpc.TestMtlsCertificates;
+import io.github.returnaction.fitness.coins.wallet.grpc.WalletCreationGrpcService;
 import io.github.returnaction.fitness.coins.wallet.repository.WalletRepository;
-import io.grpc.netty.shaded.io.grpc.netty.GrpcSslContexts;
-import java.net.ServerSocket;
-import java.nio.file.Path;
-import org.junit.jupiter.api.io.TempDir;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import jakarta.persistence.PersistenceException;
-import io.github.returnaction.fitness.contracts.coins.wallet.creation.v1.WalletCreationServiceGrpc;
+import io.github.returnaction.fitness.coins.wallet.service.WalletCreationService;
+import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ChallengeCoinReservationServiceGrpc;
+import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReserveCoinsForParticipationRequest;
 import io.github.returnaction.fitness.contracts.coins.wallet.creation.v1.CreateWalletIfAbsentRequest;
 import io.github.returnaction.fitness.contracts.coins.wallet.creation.v1.CreateWalletIfAbsentResponse;
 import io.github.returnaction.fitness.contracts.coins.wallet.creation.v1.CreationStatus;
-import io.github.returnaction.fitness.coins.wallet.service.WalletCreationService;
+import io.github.returnaction.fitness.contracts.coins.wallet.creation.v1.WalletCreationServiceGrpc;
 import io.grpc.Server;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
+import io.grpc.netty.shaded.io.grpc.netty.GrpcSslContexts;
 import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder;
 import io.grpc.netty.shaded.io.grpc.netty.NettyServerBuilder;
 import io.grpc.stub.StreamObserver;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceException;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.nio.file.Path;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import jakarta.persistence.EntityManager;
-import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest
@@ -186,7 +191,7 @@ class WalletCreationIntegrationTest {
         try (var socket = new ServerSocket(0)) {
             port = socket.getLocalPort();
         }
-        var server = new SecureGrpcServer(grpcService, new io.github.returnaction.fitness.coins.stake.grpc.ChallengeCoinReservationGrpcService(org.mockito.Mockito.mock(io.github.returnaction.fitness.coins.stake.service.StakeReleaseService.class), org.mockito.Mockito.mock(io.github.returnaction.fitness.coins.stake.service.StakeReservationService.class)), "127.0.0.1", port, certificates.serverCertificate().toString(),
+        var server = new SecureGrpcServer(grpcService, new ChallengeCoinReservationGrpcService(Mockito.mock(StakeReleaseService.class), Mockito.mock(StakeReservationService.class)), "127.0.0.1", port, certificates.serverCertificate().toString(),
                 certificates.serverPrivateKey().toString(), certificates.caCertificate().toString());
         var identity = NettyChannelBuilder.forAddress("localhost", port)
                 .sslContext(GrpcSslContexts.forClient()
@@ -203,6 +208,11 @@ class WalletCreationIntegrationTest {
                         .keyManager(certificates.serverCertificate().toFile(), certificates.serverPrivateKey().toFile())
                         .build())
                 .build();
+        var challenge = NettyChannelBuilder.forAddress("localhost", port)
+            .sslContext(GrpcSslContexts.forClient().trustManager(certificates.caCertificate().toFile())
+                .keyManager(directory.resolve("challenge.pem").toFile(), directory.resolve("challenge.key").toFile()).build()).build();
+        var anonymous = NettyChannelBuilder.forAddress("localhost", port)
+            .sslContext(GrpcSslContexts.forClient().trustManager(certificates.caCertificate().toFile()).build()).build();
         try {
             server.start();
             UUID userId = UUID.randomUUID();
@@ -226,9 +236,20 @@ class WalletCreationIntegrationTest {
                     .satisfies(error -> assertThat(Status.fromThrowable(error).getCode())
                             .isEqualTo(Status.Code.PERMISSION_DENIED));
             assertThat(wallets.existsById(rejectedUser)).isFalse();
+            assertThatThrownBy(() -> WalletCreationServiceGrpc.newBlockingStub(challenge).withDeadlineAfter(5, TimeUnit.SECONDS)
+                .createWalletIfAbsent(rejectedRequest)).satisfies(ex -> assertThat(Status.fromThrowable(ex).getCode()).isEqualTo(Status.Code.PERMISSION_DENIED));
+            var reservation = ReserveCoinsForParticipationRequest.getDefaultInstance();
+            var identityStake = ChallengeCoinReservationServiceGrpc.newBlockingStub(identity);
+            assertThatThrownBy(() -> identityStake.withDeadlineAfter(5, TimeUnit.SECONDS).reserveCoinsForParticipation(reservation))
+                .satisfies(ex -> assertThat(Status.fromThrowable(ex).getCode()).isEqualTo(Status.Code.PERMISSION_DENIED));
+            var anonymousStake = ChallengeCoinReservationServiceGrpc.newBlockingStub(anonymous);
+            assertThatThrownBy(() -> anonymousStake.withDeadlineAfter(5, TimeUnit.SECONDS).reserveCoinsForParticipation(reservation))
+                .satisfies(ex -> assertThat(Status.fromThrowable(ex).getCode()).isEqualTo(Status.Code.UNAVAILABLE));
         } finally {
             identity.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
             other.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
+            anonymous.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
+            challenge.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
             server.stop();
         }
     }

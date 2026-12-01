@@ -56,6 +56,12 @@ public final class TestMtlsCertificates {
         X509Certificate identityCertificate = certificate(caName, new X500Name("CN=identity"), identityKeyPair,
                 caKeyPair, new GeneralName(GeneralName.uniformResourceIdentifier, IDENTITY_URI), false);
 
+        var challengeKey = keyPair();
+        var challengeCert = certificate(caName, new X500Name("CN=challenge"), challengeKey, caKeyPair,
+            new GeneralName(GeneralName.uniformResourceIdentifier, "spiffe://fitness.local/challenge-service"), false);
+        pem(directory.resolve("challenge.pem"), challengeCert);
+        pem(directory.resolve("challenge.key"), challengeKey.getPrivate());
+
         return new TestMtlsCertificates(pem(directory.resolve("ca.pem"), caCertificate),
                 pem(directory.resolve("server.pem"), serverCertificate),
                 pem(directory.resolve("server.key"), serverKeyPair.getPrivate()),

@@ -85,7 +85,7 @@ public class TaskSnapshotFactory {
      * Проверяет метрику задания и определяет единицу измерения.
      */
     public String resolveUnit(ExerciseCatalogResponse.Exercise exercise, String requestedMetric) {
-        if (!exercise.metric().equals(requestedMetric)) {
+        if (exercise.metric() == null || !exercise.metric().equals(requestedMetric)) {
             throw new InvalidTaskField("metric", "invalid_value");
         }
 

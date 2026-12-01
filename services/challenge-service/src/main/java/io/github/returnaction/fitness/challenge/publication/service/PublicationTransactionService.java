@@ -23,6 +23,7 @@ import io.github.returnaction.fitness.challenge.publication.entity.ChallengeCrea
 public class PublicationTransactionService {
     private final jakarta.persistence.EntityManager entities;
     private final tools.jackson.databind.ObjectMapper mapper;
+    private final java.time.Clock clock;
     private final JdbcClient jdbc;
     private final ChallengeCreationOperationRepository operations;
 
@@ -34,7 +35,7 @@ public class PublicationTransactionService {
         if (operation.getState() != ChallengeCreationOperationState.RESERVED || operation.getReviewReason() != null) {
             return;
         }
-        var now = Instant.now();
+        var now = clock.instant();
         var payload = mapper.readValue(operation.getPublicationPayload(), PublicationPayload.class);
         var program = payload.program();
         if (program.start().scheduledAt() != null && !program.start().scheduledAt().isAfter(now)) {
@@ -65,7 +66,7 @@ public class PublicationTransactionService {
     public void requireReview(UUID id, ChallengeCreationOperationState expected, String reason) {
         var op = operations.lockOperation(id).orElseThrow();
         if (op.getState() == expected && op.getReviewReason() == null) {
-            op.requireReview(reason, Instant.now());
+            op.requireReview(reason, clock.instant());
             org.slf4j.LoggerFactory.getLogger(PublicationTransactionService.class)
                 .warn("Publication requires review: operation={}, challenge={}, hold={}, reason={}",
                     id, op.getChallengeId(), op.getHoldId(), reason);
@@ -76,14 +77,14 @@ public class PublicationTransactionService {
     public void confirmRelease(UUID id) {
         var op = operations.lockOperation(id).orElseThrow();
         if (op.getState() == ChallengeCreationOperationState.RELEASING && op.getReviewReason() == null) {
-            op.failed(op.getFailureCode(), Instant.now());
+            op.failed(op.getFailureCode(), clock.instant());
         }
     }
 
     @Transactional
     public Optional<ChallengeCreationOperationEntity> claim(UUID id) {
         var operation = operations.lockOperation(id).orElseThrow();
-        var now = Instant.now();
+        var now = clock.instant();
         if (!operation.availableAt(now)) {
             return Optional.empty();
         }
@@ -98,9 +99,9 @@ public class PublicationTransactionService {
             return;
         }
         if (insufficientFunds) {
-            operation.failed("insufficient_coins", Instant.now());
+            operation.failed("insufficient_coins", clock.instant());
         } else {
-            operation.reserved(hold, Instant.now());
+            operation.reserved(hold, clock.instant());
         }
     }
 
