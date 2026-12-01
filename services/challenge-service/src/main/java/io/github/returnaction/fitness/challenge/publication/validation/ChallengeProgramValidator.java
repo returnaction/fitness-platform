@@ -6,11 +6,9 @@ import io.github.returnaction.fitness.challenge.publication.entity.ChallengeStar
 import io.github.returnaction.fitness.challenge.publication.entity.ChallengeVisibility;
 import io.github.returnaction.fitness.challenge.publication.exception.InvalidProgramException;
 import lombok.RequiredArgsConstructor;
-import org.jspecify.annotations.NonNull;
 import org.springframework.stereotype.Component;
 import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.validation.Errors;
-import org.springframework.validation.Validator;
 import org.springframework.validation.beanvalidation.SpringValidatorAdapter;
 
 import java.time.Clock;
@@ -22,7 +20,7 @@ import java.util.List;
  */
 @Component
 @RequiredArgsConstructor
-public class ChallengeProgramValidator implements Validator {
+public class ChallengeProgramValidator {
 
     private final SpringValidatorAdapter beanValidator;
 
@@ -31,26 +29,15 @@ public class ChallengeProgramValidator implements Validator {
     public void validateNew(CreateChallengeRequest request) {
         var errors = new BeanPropertyBindingResult(request, "program");
         beanValidator.validate(request, errors);
-        validate(request, errors);
-        if (errors.hasErrors()) {
-            throw new InvalidProgramException(errors.getFieldErrors());
-        }
-    }
-
-    @Override
-    public boolean supports(@NonNull Class<?> type) {
-        return CreateChallengeRequest.class.equals(type);
-    }
-
-    @Override
-    public void validate(@NonNull Object target, @NonNull Errors errors) {
-        var request = (CreateChallengeRequest) target;
         if (request.visibility() != null && request.visibility() != ChallengeVisibility.PUBLIC) {
             errors.rejectValue("visibility", "invalid_value");
         }
         validateParticipants(request, errors);
         validateStart(request, errors);
         validateDays(request.days(), errors);
+        if (errors.hasErrors()) {
+            throw new InvalidProgramException(errors.getFieldErrors());
+        }
     }
 
     private void validateParticipants(CreateChallengeRequest request, Errors errors) {

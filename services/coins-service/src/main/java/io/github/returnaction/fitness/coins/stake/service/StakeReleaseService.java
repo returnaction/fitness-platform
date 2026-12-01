@@ -63,12 +63,10 @@ public class StakeReleaseService {
                                                 UUID holdId,
                                                 UUID challengeId,
                                                 ReleaseReason reason) {
-        /// Шаг 1. Проверяем, что указана причина возврата.
         if (reason == null || reason == ReleaseReason.RELEASE_REASON_UNSPECIFIED
             || reason == ReleaseReason.UNRECOGNIZED) {
             throw new IllegalArgumentException("A valid release reason is required");
         }
-        /// Шаг 2. Ищем прежний ответ по ID команды и сверяем параметры по хешу.
         byte[] requestHash = releaseRequestHash(holdId, challengeId, reason);
         Optional<ReleaseReservedCoinsResponse> previous = findPreviousReleaseResult(releaseOperationId, requestHash);
 
@@ -76,45 +74,51 @@ public class StakeReleaseService {
             return previous.get();
         }
 
-        /// Шаг 3. По ID резерва узнаём, кому принадлежит кошелёк.
-        UUID userId = holdRepository.findUserIdById(holdId).orElseThrow(StakeHoldNotFoundException::new);
-
-        /// Шаг 4. Блокируем кошелёк до окончания транзакции.
-        WalletEntity wallet = walletRepository.findByIdForUpdate(userId)
-            .orElseThrow(WalletInvariantViolationException::new);
-
-        /// Шаг 5. Ещё раз ищем ответ: пока мы ждали кошелёк, другая транзакция могла выполнить команду.
+        WalletEntity wallet = lockWalletForHold(holdId);
+        // Параллельный возврат мог завершиться, пока мы ждали блокировку кошелька.
         previous = findPreviousReleaseResult(releaseOperationId, requestHash);
         if (previous.isPresent()) {
             return previous.get();
         }
 
-        /// Шаг 6. Блокируем резерв и читаем его актуальное состояние.
-        CoinHoldEntity hold = holdRepository.findByIdForUpdate(holdId)
-            .orElseThrow(StakeHoldNotFoundException::new);
-
-        /// Шаг 7. Проверяем, что резерв относится к челленджу из команды.
-        if (!hold.getChallengeId().equals(challengeId)) {
-            throw new StakeHoldChallengeMismatchException();
-        }
-
-        /// Шаг 8. Помечаем активный резерв возвращённым и переводим его сумму в доступный баланс.
+        CoinHoldEntity hold = lockHoldForChallenge(holdId, challengeId);
         Instant now = clock.instant();
         if (!hold.markReleased(now)) {
             throw new StakeHoldNotReleasableException();
         }
         wallet.releaseReserved(hold.getAmount(), now);
 
-        /// Шаг 9. Сохраняем ответ, чтобы при повторе команды вернуть тот же результат.
         ReleaseReservedCoinsResponse response = releasedResponse(releaseOperationId, holdId);
+        saveReleaseResult(releaseOperationId, challengeId, requestHash, response);
+        recordStakeRelease(hold, releaseOperationId, now);
+        return response;
+    }
+
+    private WalletEntity lockWalletForHold(UUID holdId) {
+        UUID userId = holdRepository.findUserIdById(holdId).orElseThrow(StakeHoldNotFoundException::new);
+
+        return walletRepository.findByIdForUpdate(userId)
+            .orElseThrow(WalletInvariantViolationException::new);
+    }
+
+    private CoinHoldEntity lockHoldForChallenge(UUID holdId, UUID challengeId) {
+        CoinHoldEntity hold = holdRepository.findByIdForUpdate(holdId)
+            .orElseThrow(StakeHoldNotFoundException::new);
+
+        if (!hold.getChallengeId().equals(challengeId)) {
+            throw new StakeHoldChallengeMismatchException();
+        }
+
+        return hold;
+    }
+
+    private void saveReleaseResult(UUID releaseOperationId, UUID challengeId, byte[] requestHash,
+                                   ReleaseReservedCoinsResponse response) {
         if (operationRepository.insertResultIfAbsent(
             CoinStakeOperationKind.RELEASE.name(), releaseOperationId, challengeId,
             requestHash, releaseResultJson(response)) == 0) {
             throw new StakeOperationConflictException();
         }
-        /// Шаг 10. Записываем движение монет и возвращаем ответ.
-        recordStakeRelease(hold, releaseOperationId, now);
-        return response;
     }
 
     /**

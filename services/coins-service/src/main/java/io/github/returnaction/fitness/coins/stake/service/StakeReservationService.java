@@ -19,8 +19,6 @@ import io.github.returnaction.fitness.coins.wallet.repository.LedgerEntryReposit
 import io.github.returnaction.fitness.coins.wallet.repository.WalletRepository;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReserveCoinsForParticipationResponse;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReserveOutcome;
-import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseReason;
-import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseReservedCoinsResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -70,13 +68,6 @@ public class StakeReservationService {
     private final CoinStakeSetRepository stakeSetRepository;
     private final WalletRepository walletRepository;
     private final Clock clock;
-    private final StakeReleaseService releaseService;
-
-    /** Передаёт команду возврата в сервис возврата ставки. */
-    public ReleaseReservedCoinsResponse release(UUID releaseOperationId, UUID holdId,
-                                                UUID challengeId, ReleaseReason reason) {
-        return releaseService.release(releaseOperationId, holdId, challengeId, reason);
-    }
 
     /**
      * Резервирует монеты пользователя для участия в челлендже.
@@ -93,17 +84,16 @@ public class StakeReservationService {
                                                         UUID userId,
                                                         UUID challengeId,
                                                         long amount) {
-        /// Шаг 1. Проверяем сумму. Ставка должна быть больше нуля.
-        if (amount <= 0) throw new IllegalArgumentException("amount must be positive");
+        if (amount <= 0) {
+            throw new IllegalArgumentException("amount must be positive");
+        }
 
-        /// Шаг 2. Ищем ответ по ID команды. По отпечатку сверяем пользователя, челлендж и сумму ставки.
         byte[] requestHash = reserveRequestHash(userId, challengeId, amount);
         Optional<ReserveCoinsForParticipationResponse> previous = findPreviousReserveResult(joinOperationId, requestHash);
         if (previous.isPresent()) {
             return previous.get();
         }
 
-        /// Шаг 3. Блокируем набор ставок. Если набора ещё нет, пробуем создать его и запоминаем, создали ли его мы.
         Optional<CoinStakeSetEntity> stakeSet = stakeSetRepository.findByChallengeIdForUpdate(challengeId);
         boolean createdOpenSet = false;
         if (stakeSet.isEmpty()) {
@@ -111,17 +101,15 @@ public class StakeReservationService {
             stakeSet = stakeSetRepository.findByChallengeIdForUpdate(challengeId);
         }
 
-        /// Шаг 4. Если набор закрыт, возвращаем уже сохранённый ответ для повтора, а новую ставку отклоняем.
         if (stakeSet.orElseThrow().getState() != CoinStakeSetState.OPEN) {
             return findPreviousReserveResult(joinOperationId, requestHash)
                 .orElseThrow(StakeSetClosedException::new);
         }
 
-        /// Шаг 5. Блокируем кошелёк, чтобы два запроса не потратили одни и те же монеты.
-        WalletEntity walletEntity = walletRepository.findByIdForUpdate(userId)
+        WalletEntity wallet = walletRepository.findByIdForUpdate(userId)
             .orElseThrow(WalletInvariantViolationException::new);
 
-        /// Шаг 6. Пока мы ждали блокировку, другой запрос мог выполнить команду. В этом случае убираем созданный нами набор и возвращаем прежний ответ.
+        // Пока ждали блокировку, другая транзакция могла сохранить ответ на эту команду.
         previous = findPreviousReserveResult(joinOperationId, requestHash);
         if (previous.isPresent()) {
             if (createdOpenSet) {
@@ -130,31 +118,35 @@ public class StakeReservationService {
             return previous.get();
         }
 
-        /// Шаг 7. Проверяем, есть ли активная ставка. Если её нет, пробуем перевести монеты в резерв. При успехе назначаем ID резерва.
         Instant now = clock.instant();
-        ReserveCoinsForParticipationResponse response;
-        if (holdRepository.existsActiveHold(challengeId, userId)) {
-            response = rejectedResponse(joinOperationId, ReserveOutcome.ACTIVE_HOLD_EXISTS);
-        } else if (!walletEntity.tryReserve(amount, now)) {
-            response = rejectedResponse(joinOperationId, ReserveOutcome.INSUFFICIENT_FUNDS);
-        } else {
-            response = reservedResponse(joinOperationId, UUID.randomUUID());
-        }
-
-        /// Шаг 8. Сохраняем ответ для повтора. Если другой запрос уже занял этот ID команды, исключение откатит наши изменения.
-        if (operationRepository.insertResultIfAbsent(
-            CoinStakeOperationKind.RESERVE.name(), joinOperationId, challengeId,
-            requestHash, reserveResultJson(response)) == 0) {
-            throw new StakeOperationConflictException();
-        }
-        /// Шаг 9. При успехе записываем резерв и движение монет. При отказе убираем набор, если его создала эта транзакция.
+        ReserveCoinsForParticipationResponse response = reserveFromWallet(joinOperationId, wallet, challengeId, amount, now);
+        saveReserveResult(joinOperationId, challengeId, requestHash, response);
         if (response.hasHoldId()) {
             createActiveHold(UUID.fromString(response.getHoldId()), userId, challengeId, joinOperationId, amount, now);
         } else if (createdOpenSet) {
             stakeSetRepository.delete(stakeSet.orElseThrow());
         }
-        /// Шаг 10. Возвращаем результат. При успешном завершении транзакции все изменения сохранятся вместе.
         return response;
+    }
+
+    private ReserveCoinsForParticipationResponse reserveFromWallet(UUID joinOperationId, WalletEntity wallet,
+                                                                   UUID challengeId, long amount, Instant now) {
+        if (holdRepository.existsActiveHold(challengeId, wallet.getUserId())) {
+            return rejectedResponse(joinOperationId, ReserveOutcome.ACTIVE_HOLD_EXISTS);
+        }
+        if (!wallet.tryReserve(amount, now)) {
+            return rejectedResponse(joinOperationId, ReserveOutcome.INSUFFICIENT_FUNDS);
+        }
+        return reservedResponse(joinOperationId, UUID.randomUUID());
+    }
+
+    private void saveReserveResult(UUID joinOperationId, UUID challengeId, byte[] requestHash,
+                                   ReserveCoinsForParticipationResponse response) {
+        if (operationRepository.insertResultIfAbsent(
+            CoinStakeOperationKind.RESERVE.name(), joinOperationId, challengeId,
+            requestHash, reserveResultJson(response)) == 0) {
+            throw new StakeOperationConflictException();
+        }
     }
 
     private void recordStakeLock(CoinHoldEntity hold) {
