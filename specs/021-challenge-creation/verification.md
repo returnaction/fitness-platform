@@ -1,5 +1,9 @@
 # Проверка спецификации 021
 
+## T5-01
+
+`python scripts/verify-challenge-publication-e2e.py` прошёл на шести локальных процессах и временных PostgreSQL. Реальные регистрация, активная сессия на Gateway и gRPC/mTLS; дуэль (один день) и группа (семь дней) дали 201. Проверены статус по GET, снимки заданий, JOINED автора, один ACTIVE hold и одна проводка −10/+10 для каждого челленджа.
+
 ## T4-13
 
 `RouteValidationTest` и `JwtValidationTest` прошли на HTTP-порту Gateway. Оба защищённых маршрута передают Bearer, тело и Idempotency-Key в Challenge upstream; сквозной запуск с реальным Challenge выполняется в T5. В `services/gateway-service/.env` локальное значение `CHALLENGE_HTTP_BASE_URL=http://127.0.0.1:8083` задаёт адрес Challenge.

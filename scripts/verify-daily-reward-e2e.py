@@ -40,18 +40,21 @@ def openssl(*args):
     run("openssl", *map(str, args))
 
 
-def certificates(directory):
+def certificates(directory, extra_clients=()):
     ca_key, ca = directory / "ca.key", directory / "ca.crt"
     config = directory / "openssl.cnf"
     config.write_text("[req]\ndistinguished_name=dn\n[dn]\n", encoding="ascii")
     openssl("req", "-config", config, "-x509", "-newkey", "rsa:2048",
             "-nodes", "-keyout", ca_key, "-out", ca, "-days", "1",
-            "-subj", "/CN=temporary-test-ca")
+            "-subj", "/CN=temporary-test-ca", "-addext", "basicConstraints=critical,CA:TRUE,pathlen:0",
+            "-addext", "keyUsage=critical,keyCertSign,cRLSign")
     extensions = (
         ("server", "subjectAltName=DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth\n"),
         ("client", "subjectAltName=URI:spiffe://fitness.local/identity-service\nextendedKeyUsage=clientAuth\n"),
         ("gateway", "subjectAltName=URI:spiffe://fitness.local/gateway-service\nextendedKeyUsage=clientAuth\n"),
     )
+    extensions += tuple((name, f"subjectAltName=URI:spiffe://fitness.local/{name}-service\nextendedKeyUsage=clientAuth\n")
+                        for name in extra_clients)
     for name, value in extensions:
         key = directory / (name + ".key")
         csr = directory / (name + ".csr")
@@ -157,18 +160,18 @@ def register(gateway, email):
         )
         if status == 201:
             return body
-        if status != 503 or time.monotonic() >= deadline:
+        if status not in (503, 504) or time.monotonic() >= deadline:
             raise AssertionError("Registration failed: HTTP " + str(status) + " " + json.dumps(body))
         time.sleep(1)
 
 
-def main():
+def main(challenge_suite=None):
     container = None
     lock_holder = None
     with tempfile.TemporaryDirectory(prefix="fitness-daily-reward-e2e-") as temp:
         directory = Path(temp)
         try:
-            certificates(directory)
+            certificates(directory, ("challenge",) if challenge_suite else ())
             name = "fitness-daily-reward-" + uuid.uuid4().hex[:12]
             container = run(
                 "docker", "run", "--rm", "-d", "--name", name,
@@ -296,10 +299,15 @@ def main():
                 "GATEWAY_PRIVATE_KEY": str(directory / "gateway.key"),
                 "SESSION_SHUTDOWN_TIMEOUT": "5s",
             })
+            if challenge_suite:
+                stack = challenge_suite.start_services(container, directory, ports, base_environment, gateway_env)
             gateway_process = start("gateway-service", gateway_env, directory)
             await_health(ports["gateway_management"], gateway_process, directory / "gateway-service.log")
 
             gateway = f"http://127.0.0.1:{ports['gateway']}"
+            if challenge_suite:
+                challenge_suite.verify(gateway, container, stack)
+                return
             email = "reward-e2e-" + uuid.uuid4().hex + "@example.com"
             registered = register(gateway, email)
             token = registered["session"]["accessToken"]
