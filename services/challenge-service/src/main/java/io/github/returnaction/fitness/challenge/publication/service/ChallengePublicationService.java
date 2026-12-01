@@ -7,7 +7,6 @@ import io.github.returnaction.fitness.challenge.publication.dto.PendingChallenge
 import io.github.returnaction.fitness.challenge.publication.dto.PublicationResult;
 import io.github.returnaction.fitness.challenge.publication.entity.ChallengeCreationOperationEntity;
 import io.github.returnaction.fitness.challenge.publication.entity.ChallengeCreationOperationState;
-import io.github.returnaction.fitness.challenge.publication.exception.IdempotencyKeyConflictException;
 import io.github.returnaction.fitness.challenge.publication.exception.InsufficientCoinsException;
 import io.github.returnaction.fitness.challenge.publication.exception.OperationNotFoundException;
 import io.github.returnaction.fitness.challenge.publication.exception.ScheduledStartPassedException;
@@ -25,7 +24,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.TransactionException;
 import tools.jackson.databind.ObjectMapper;
 
-import java.security.MessageDigest;
 import java.time.Clock;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -51,37 +49,24 @@ public class ChallengePublicationService {
     }
 
     public PublicationResult publish(UUID author, UUID idempotencyKey, CreateChallengeRequest request, String token) {
-        // 1. Вычисляем отпечаток заявки, чтобы сравнить её с предыдущей. Для сравнения
-        //    берём дни по их номерам, а задания внутри дня — по их позициям.
         byte[] fingerprint = requestFingerprint.calculate(request);
-
-        // 2. Проверяем, отправлял ли этот автор заявку с таким ключом раньше.
         Optional<ChallengeCreationOperationEntity> previous =
             operationRepository.findByCreatorAndKey(author, idempotencyKey);
         if (previous.isPresent()) {
-            ChallengeCreationOperationEntity operation = previous.get();
-            // Если автор изменил условия, для них нужен новый ключ.
-            if (!MessageDigest.isEqual(operation.getRequestFingerprint(), fingerprint)) {
-                throw new IdempotencyKeyConflictException();
-            }
-            // Это та же заявка. Возвращаем её текущий результат, даже если дата старта уже прошла.
+            // Повтор можно вернуть даже после даты старта и при недоступном Catalog.
+            var operation = previous.get();
+            PublicationRequestFingerprint.requireMatch(operation.getRequestFingerprint(), fingerprint);
             return publicationResult(operation);
         }
 
-        // 3. Для новой заявки проверяем программу и берём из каталога данные выбранных упражнений.
-        PublicationPayload payload = preparation.prepare(request, token);
-
-        // 4. Сохраняем заявку и данные упражнений, чтобы после сбоя продолжить с этого места.
-        PublicationTransactionService.Prepared prepared = transactions.prepare(author, idempotencyKey, fingerprint, payload);
-        if (!prepared.created()) {
-            // Пока мы проверяли программу, другой запрос успел сохранить ту же заявку.
-            // Возвращаем её результат, чтобы не резервировать ставку повторно.
-            return publicationResult(prepared.operation());
+        PublicationPayload payload = preparation.validateProgramAndCollectSnapshots(request, token);
+        var registration = transactions.savePublicationRequest(author, idempotencyKey, fingerprint, payload);
+        if (!registration.createdByThisRequest()) {
+            // Параллельный POST первым сохранил заявку и начал публикацию.
+            return publicationResult(registration.operation());
         }
 
-        // 5. Просим Coins зарезервировать ставку автора. После подтверждения ещё раз проверяем
-        //    время старта и публикуем челлендж, если старт ещё не прошёл.
-        return completePublication(prepared.operation());
+        return completePublication(registration.operation());
     }
 
     private PublicationResult completePublication(ChallengeCreationOperationEntity operation) {

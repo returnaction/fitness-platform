@@ -151,8 +151,8 @@ class ChallengeServiceApplicationTest {
             var attempts = programs.stream().map(payload -> pool.submit(() -> {
                 barrier.await(10, TimeUnit.SECONDS);
                 try {
-                    var prepared = transactions.prepare(creator, key, fingerprints.calculate(payload.program()), payload);
-                    assertThat(prepared.created()).isTrue();
+                    var prepared = transactions.savePublicationRequest(creator, key, fingerprints.calculate(payload.program()), payload);
+                    assertThat(prepared.createdByThisRequest()).isTrue();
                     return true;
                 } catch (io.github.returnaction.fitness.challenge.publication.exception.IdempotencyKeyConflictException conflict) {
                     return false;
@@ -184,7 +184,7 @@ class ChallengeServiceApplicationTest {
     @Autowired private ChallengeCreationOperationRepository operations;
 
     private ChallengeCreationOperationEntity prepare(Instant start) {
-        return transactions.prepare(UUID.randomUUID(), UUID.randomUUID(), new byte[32],
+        return transactions.savePublicationRequest(UUID.randomUUID(), UUID.randomUUID(), new byte[32],
             samplePayload(start)).operation();
     }
 
@@ -550,7 +550,7 @@ class ChallengeServiceApplicationTest {
         days.add(firstDay.deepCopy().put("dayNumber", 2));
         var author = UUID.randomUUID();
         var key = UUID.randomUUID();
-        transactions.prepare(author, key, fingerprint.calculate(mapper.treeToValue(original, CreateChallengeRequest.class)), samplePayload(Instant.now()));
+        transactions.savePublicationRequest(author, key, fingerprint.calculate(mapper.treeToValue(original, CreateChallengeRequest.class)), samplePayload(Instant.now()));
         var req = post("/api/v1/challenges").header("Authorization", bearer(author)).header("Idempotency-Key", key)
             .contentType("application/json");
         days.add(days.remove(0));

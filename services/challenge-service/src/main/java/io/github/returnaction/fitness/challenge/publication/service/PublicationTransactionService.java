@@ -6,7 +6,6 @@ import io.github.returnaction.fitness.challenge.publication.entity.ChallengeDayE
 import io.github.returnaction.fitness.challenge.publication.entity.ChallengeEntity;
 import io.github.returnaction.fitness.challenge.publication.entity.ChallengeParticipantEntity;
 import io.github.returnaction.fitness.challenge.publication.entity.ChallengeTaskEntity;
-import io.github.returnaction.fitness.challenge.publication.exception.IdempotencyKeyConflictException;
 import io.github.returnaction.fitness.challenge.publication.repository.ChallengeCreationOperationRepository;
 import io.github.returnaction.fitness.challenge.publication.repository.ChallengeDayRepository;
 import io.github.returnaction.fitness.challenge.publication.repository.ChallengeParticipantRepository;
@@ -18,7 +17,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 
-import java.security.MessageDigest;
 import java.time.Clock;
 import java.util.Optional;
 import java.util.UUID;
@@ -35,7 +33,7 @@ public class PublicationTransactionService {
     private final Clock clock;
     private final ChallengeCreationOperationRepository operations;
 
-    public record Prepared(ChallengeCreationOperationEntity operation, boolean created) {
+    public record Registration(ChallengeCreationOperationEntity operation, boolean createdByThisRequest) {
     }
 
     @Transactional
@@ -114,14 +112,12 @@ public class PublicationTransactionService {
     }
 
     @Transactional
-    public Prepared prepare(UUID creator, UUID key, byte[] fingerprint, PublicationPayload payload) {
-
-        String payloadStr = mapper.writeValueAsString(payload);
-        int inserted = operations.insertPending(UUID.randomUUID(), creator, key, fingerprint, UUID.randomUUID(),payloadStr );
-        ChallengeCreationOperationEntity operation = operations.findByCreatorAndKey(creator, key).orElseThrow();
-        if (!MessageDigest.isEqual(operation.getRequestFingerprint(), fingerprint)) {
-            throw new IdempotencyKeyConflictException();
-        }
-        return new Prepared(operation, inserted == 1);
+    public Registration savePublicationRequest(UUID author, UUID idempotencyKey, byte[] fingerprint,
+                                               PublicationPayload payload) {
+        int inserted = operations.insertPending(UUID.randomUUID(), author, idempotencyKey, fingerprint,
+            UUID.randomUUID(), mapper.writeValueAsString(payload));
+        var operation = operations.findByCreatorAndKey(author, idempotencyKey).orElseThrow();
+        PublicationRequestFingerprint.requireMatch(operation.getRequestFingerprint(), fingerprint);
+        return new Registration(operation, inserted == 1);
     }
 }

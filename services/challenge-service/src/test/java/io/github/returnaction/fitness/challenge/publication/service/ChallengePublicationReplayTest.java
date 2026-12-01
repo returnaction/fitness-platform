@@ -82,7 +82,7 @@ class ChallengePublicationReplayTest {
         saved(ChallengeCreationOperationState.SUCCEEDED);
         var otherAuthor = UUID.randomUUID();
         var unavailable = new io.github.returnaction.fitness.challenge.publication.catalog.CatalogUnavailableException();
-        when(preparation.prepare(request, "token")).thenThrow(unavailable);
+        when(preparation.validateProgramAndCollectSnapshots(request, "token")).thenThrow(unavailable);
         assertThatThrownBy(() -> service.publish(otherAuthor, key, request, "token")).isSameAs(unavailable);
         verify(repository).findByCreatorAndKey(otherAuthor, key);
     }

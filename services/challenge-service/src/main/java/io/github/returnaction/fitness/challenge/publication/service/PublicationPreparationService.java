@@ -18,7 +18,7 @@ public class PublicationPreparationService {
     private final ExerciseCatalogClient catalogClient;
     private final TaskSnapshotFactory snapshotFactory;
 
-    public PublicationPayload prepare(CreateChallengeRequest request, String token) {
+    public PublicationPayload validateProgramAndCollectSnapshots(CreateChallengeRequest request, String token) {
 
         validator.validateNew(request);
 

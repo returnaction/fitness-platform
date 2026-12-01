@@ -1,6 +1,7 @@
 package io.github.returnaction.fitness.challenge.publication.service;
 
 import io.github.returnaction.fitness.challenge.publication.dto.CreateChallengeRequest;
+import io.github.returnaction.fitness.challenge.publication.exception.IdempotencyKeyConflictException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
@@ -16,6 +17,11 @@ public class PublicationRequestFingerprint {
 
     private final ObjectMapper objectMapper;
 
+    static void requireMatch(byte[] saved, byte[] submitted) {
+        if (!MessageDigest.isEqual(saved, submitted)) {
+            throw new IdempotencyKeyConflictException();
+        }
+    }
 
     /**
      * Вычисляет отпечаток всей программы с учётом номеров дней и позиций заданий.
