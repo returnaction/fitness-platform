@@ -1,0 +1,170 @@
+<div id="challenge-studio" class="viz-dotted-background" lang="ru">
+  <div class="phone" role="region" aria-label="Прототип мобильного приложения">
+    <div class="status"><b>9:41</b><span aria-hidden="true">▮▮▮ ▰</span></div>
+    <main></main>
+    <nav aria-label="Разделы приложения"></nav>
+    <div class="handle"></div>
+  </div>
+</div>
+<style>
+#challenge-studio{padding:10px 4px;font-family:"Inter",system-ui,sans-serif;--paper:light-dark(#fafaf5,#171b18);--ink:light-dark(#19261e,#f1f3eb);--quiet:light-dark(#546257,#b6c2b8);--line:light-dark(#d5dcd2,#424c42);--soft:light-dark(#ecf0e8,#273029);--lime:#d8f971;color:var(--ink)}
+#challenge-studio *{box-sizing:border-box}
+#challenge-studio .phone{width:min(100%,390px);margin:auto;background:var(--paper);border:5px solid #253028;border-radius:33px;overflow:hidden;box-shadow:0 12px 26px #14251924}
+#challenge-studio .status,#challenge-studio .row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#challenge-studio .status{padding:10px 24px 0;font-size:12px}
+#challenge-studio main{min-height:450px;display:flex;flex-direction:column;gap:15px;padding:20px;overflow-wrap:anywhere}
+#challenge-studio h2,#challenge-studio h3,#challenge-studio p{margin:0;color:inherit}
+#challenge-studio h2{font-size:29px;font-weight:720;letter-spacing:-.045em;line-height:1.13}
+#challenge-studio h3{font-size:17px;font-weight:650;line-height:1.25}
+#challenge-studio small,#challenge-studio .hint{color:var(--quiet);font-size:13px}
+#challenge-studio .hero{position:relative;isolation:isolate;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;min-height:190px;background:#1f4333;color:#f8fff4;padding:20px;border-radius:19px}
+#challenge-studio .track{position:absolute;z-index:-1;right:-58px;top:-40px;width:210px;height:185px;border-radius:75px;border:2px solid #9ebb83;transform:rotate(-32deg);box-shadow:0 0 0 10px #1f4333,0 0 0 12px #9ebb83,0 0 0 22px #1f4333,0 0 0 24px #9ebb83,0 0 0 34px #1f4333,0 0 0 36px #9ebb83}
+#challenge-studio .hero h3{font-size:25px;line-height:1.05;width:max-content;max-width:100%;background:#1f4333;margin-top:8px}
+#challenge-studio button,#challenge-studio input,#challenge-studio select{font:inherit;color:inherit}
+#challenge-studio button{background:var(--soft);border:0;border-radius:12px;padding:11px 14px;cursor:pointer;text-align:center;min-height:42px}
+#challenge-studio button.main{background:var(--lime);color:#182416;font-weight:700;width:100%;margin-top:auto}
+#challenge-studio button:focus-visible,#challenge-studio input:focus-visible,#challenge-studio select:focus-visible{outline:2px solid var(--quiet);outline-offset:2px}
+#challenge-studio .choice{display:grid;grid-template-columns:38px 1fr auto;align-items:center;text-align:left;gap:12px;border:1px solid var(--line);background:var(--paper);width:100%;padding:16px}
+#challenge-studio .choice span,#challenge-studio .stack{display:grid;gap:5px}
+#challenge-studio .glyph{background:var(--soft);border-radius:11px;padding:8px;display:grid;place-items:center}
+#challenge-studio .glyph svg{width:21px;height:21px}
+#challenge-studio label{display:grid;gap:5px;font-size:13px;color:var(--quiet)}
+#challenge-studio input,#challenge-studio select{width:100%;min-width:0;border:1px solid var(--line);background:var(--paper);border-radius:9px;padding:9px 10px;color:var(--ink);font-size:16px}
+#challenge-studio .pair{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+#challenge-studio .stake-stepper{display:grid;grid-template-columns:48px minmax(0,1fr) 48px;gap:8px;align-items:stretch}
+#challenge-studio .stake-stepper button{min-height:48px;font-size:23px}
+#challenge-studio .stake-stepper button:disabled{opacity:.42;cursor:default}
+#challenge-studio .stake-stepper input{text-align:center;font-weight:650;font-variant-numeric:tabular-nums}
+#challenge-studio .box{padding:14px;border:1px solid var(--line);border-radius:14px;display:grid;gap:8px}
+#challenge-studio .ghost{padding:3px 6px;background:transparent;color:var(--quiet)}
+#challenge-studio .dayrow{display:flex;flex-wrap:wrap;gap:5px}
+#challenge-studio .selected{background:var(--ink);color:var(--paper)}
+#challenge-studio .progressline{display:flex;gap:4px}
+#challenge-studio .progressline i{height:3px;flex:1;background:var(--line)}
+#challenge-studio .progressline i.on{background:var(--ink)}
+#challenge-studio nav{display:flex;justify-content:space-around;border-top:1px solid var(--line);padding:5px 0}
+#challenge-studio nav button{display:grid;justify-items:center;gap:3px;border-radius:0;background:transparent;font-size:12px;color:var(--quiet)}
+#challenge-studio nav button[aria-current=page]{color:var(--ink);font-weight:700}
+#challenge-studio nav button[aria-current=page] svg{background:var(--lime);color:#182416;box-sizing:content-box;padding:2px 14px;border-radius:12px}
+#challenge-studio .handle{height:4px;width:80px;margin:6px auto 8px;border-radius:4px;background:var(--ink)}
+#challenge-studio .error{color:light-dark(#a02e24,#ffa99e)}
+#challenge-studio .error:empty{display:none}
+</style>
+<script>
+(()=>{
+const root=document.getElementById('challenge-studio'), main=root.querySelector('main'),nav=root.querySelector('nav');
+const catalog=[['Отжимания','повт.',['Обычные','С колен'],10],['Приседания','повт.',['Классические','С паузой'],20],['Планка','сек.',['На предплечьях','На прямых руках'],30],['Бёрпи','повт.',['Обычные','Без прыжка'],10]];
+const initial=()=>({page:'home',mode:'',title:'',desc:'',stake:10,min:3,max:8,start:'full',date:'',days:[[]],day:0,exercise:0,variant:0,target:10,edit:-1,balance:100});
+let s=initial();
+const pages=['home','mode','terms','program','picker','review','done','feed','profile'];
+const esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const icon=n=>'<i data-lucide="'+n+'" aria-hidden="true"></i>';
+const btn=(a,t,cl='')=>'<button type="button" class="'+cl+'" data-a="'+a+'">'+t+'</button>';
+const field=(key,label,type='text',attrs='')=>'<label>'+label+'<input data-key="'+key+'" type="'+type+'" value="'+esc(s[key])+'" '+attrs+'></label>';
+const select=(key,label,options)=>'<label>'+label+'<select data-key="'+key+'">'+options.map(([v,t])=>'<option value="'+v+'" '+(String(s[key])===String(v)?'selected':'')+'>'+t+'</option>').join('')+'</select></label>';
+const opt=t=>[t,t];
+const mode=()=>s.mode==='duel'?'Дуэль 1 на 1':'Групповой челлендж';
+const seats=()=>s.mode==='duel'?'2 участника':s.max?'От '+s.min+' до '+s.max+' участников':'От '+s.min+' участников, без лимита';
+const step=(n,title,back)=>'<div class="row">'+btn(back,'← Назад','ghost')+'<small>Шаг '+n+' из 3</small></div><div class="progressline">'+[1,2,3].map(i=>'<i class="'+(i<=n?'on':'')+'"></i>').join('')+'</div><h2>'+title+'</h2>';
+const card=(a,i,title,hint)=>'<button class="choice" data-a="'+a+'"><b class="glyph">'+icon(i)+'</b><span><strong>'+esc(title)+'</strong><small>'+esc(hint)+'</small></span>›</button>';
+const taskText=t=>esc(catalog[t[0]][0])+' · '+esc(catalog[t[0]][2][t[1]])+' · '+esc(t[2])+' '+catalog[t[0]][1];
+function save(){
+  const state={modelContent:{format:s.mode,screen:s.page},privateContent:{version:1,draft:s}};
+  if(JSON.stringify(state).length<15000) window.openai?.setWidgetState?.(state)?.catch(()=>{});
+}
+function restore(data){
+  const d=data?.privateContent?.draft;
+  if(data?.privateContent?.version!==1||!d||!pages.includes(d.page)||!Array.isArray(d.days)||!d.days[d.day])return;
+  s={...initial(),...d};
+}
+function render(){
+ const page=s.page, isHome=page==='home', day=s.days[s.day], pendingDraft=!!s.mode;
+ let html='';
+ if(isHome){
+  html='<div class="row"><h2>Challenges</h2><small>◉ '+s.balance+'</small></div><div class="hero"><div class="track"></div>'+icon('trophy')+'<h3>Твой челлендж</h3></div>';
+  html+=pendingDraft?card('terms','pencil',s.title||'Без названия','Черновик · '+mode())+btn('terms','Продолжить создание','main'):'<h3>Мои челленджи</h3><p class="hint">Начните с дуэли с одним соперником или соберите группу для общей программы.</p>'+btn('mode','＋ Создать челлендж','main');
+ }else if(page==='mode'){
+  html=btn('home','← Challenges','ghost')+'<h2>Выберите формат</h2>'+card('duel','swords','Дуэль 1 на 1','Вы и один соперник. Два места.')+card('group','users','Группа','Открытый набор. Вы задаёте число мест.');
+ }else if(page==='terms'){
+  html=step(1,'Условия','mode')+'<div class="row"><strong>'+mode()+'</strong>'+btn('mode','Сменить','ghost')+'</div>'+field('title','Название','text','maxlength="100" placeholder="Например, Утренняя планка"')+field('desc','Описание · необязательно','text','maxlength="200"')+select('start','Когда начинаем',[['full','Когда все места заняты'],['scheduled','В выбранное время']]);
+  html+=s.mode==='duel'?'<small>2 места, включая вас</small>':'<div class="pair">'+field('min','Минимум мест','number','min="2"')+field('max','Максимум мест','number','min="2"')+'</div><small>Включая вас.'+(s.start==='scheduled'?' Для открытого набора оставьте максимум пустым.':'')+'</small>';
+  if(s.start==='scheduled')html+=field('date','Дата и время · '+Intl.DateTimeFormat().resolvedOptions().timeZone,'datetime-local');
+  html+='<div class="stack"><label for="challenge-stake">Ставка с участника, монет</label><div class="stake-stepper"><button type="button" data-a="minus" aria-label="Уменьшить ставку на одну монету">−</button><input id="challenge-stake" data-key="stake" inputmode="numeric" pattern="[0-9]*" value="'+esc(s.stake)+'"><button type="button" data-a="plus" aria-label="Увеличить ставку на одну монету">+</button></div></div><small>Доступно '+s.balance+' демомонет · Публичный челлендж</small>'+btn('next','К программе →','main');
+ }else if(page==='program'){
+  html=step(2,'Программа','terms')+'<div class="dayrow">'+s.days.map((_,i)=>btn('day-'+i,'День '+(i+1),i===s.day?'selected':'')).join('')+(s.days.length<30?btn('addday','＋ День'):'')+'</div>';
+  html+=day.length?day.map((t,i)=>card('edit-'+i,'dumbbell',catalog[t[0]][0],catalog[t[0]][2][t[1]]+' · '+t[2]+' '+catalog[t[0]][1])).join(''):'<p class="hint">Какая тренировка ждёт участников в этот день?</p>';
+  if(day.length<10)html+=btn('add','＋ Добавить упражнение');
+  if(s.days.length>1)html+=btn('delday','Удалить этот день','ghost');
+  html+=btn('check','Проверить челлендж →','main');
+ }else if(page==='picker'){
+  html=btn('program','← День '+(s.day+1),'ghost')+'<h2>Упражнение</h2>'+select('exercise','Из каталога',catalog.map((r,i)=>[i,r[0]]))+select('variant','Вариант',catalog[s.exercise][2].map((r,i)=>[i,r]))+field('target','Цель, '+catalog[s.exercise][1],'number','min="1"')+(s.edit>=0?btn('del','Удалить упражнение','ghost'):'')+btn('apply',s.edit>=0?'Сохранить изменения':'Добавить в день '+(s.day+1),'main');
+ }else if(page==='review'){
+  html=step(3,'Проверка','program')+'<div class="box"><small>Публичный · '+mode()+'</small><h3>'+esc(s.title)+'</h3>'+(s.desc?'<p>'+esc(s.desc)+'</p>':'')+'<p>'+seats()+'</p><p>Старт '+(s.start==='full'?'при заполнении':esc(new Date(s.date).toLocaleString('ru-RU')))+'</p>'+btn('terms','Изменить условия','ghost')+'</div>';
+  html+=s.days.map((d,i)=>'<div class="stack"><strong>День '+(i+1)+'</strong>'+d.map(t=>'<small>'+taskText(t)+'</small>').join('')+'</div>').join('');
+  html+='<p>В резерв пойдут '+esc(s.stake)+' из '+s.balance+' демомонет.</p>'+btn('publish','Опубликовать · '+esc(s.stake)+' монет','main');
+ }else if(page==='done'){
+  html='<div class="hero"><div class="track"></div>'+icon('circle-check')+'<h3>Опубликовано</h3></div><h2>'+esc(s.title)+'</h2><p>Вы участвуете. '+(s.mode==='duel'?'Открыто место для соперника.':'Набор в группу открыт.')+'</p><div class="box"><span>В резерве по челленджу · '+esc(s.stake)+'</span><span>Доступно · '+s.balance+' демомонет</span></div>'+btn('finish','Готово','main');
+ }else{
+  html='<h2>'+(page==='feed'?'Home':'Profile')+'</h2><p>Баланс · '+s.balance+' демомонет</p>'+btn('home','Перейти в Challenges','main');
+ }
+ main.innerHTML=html+'<p role="alert" class="error"></p>';
+ if(page==='terms')syncStepper();
+ nav.hidden=!['home','feed','profile'].includes(page);
+ nav.style.display=nav.hidden?'none':'flex';
+ nav.innerHTML=[['feed','house','Home'],['home','trophy','Challenges'],['profile','user','Profile']].map(([a,i,t])=>'<button data-a="'+a+'" '+(a===page?'aria-current="page"':'')+'>'+icon(i)+t+'</button>').join('');
+ window.lucide?.createIcons({attrs:{width:18,height:18}});
+}
+function error(msg){main.querySelector('.error').textContent=msg;}
+function validStake(){return /^\d+$/.test(String(s.stake))&&Number.isSafeInteger(+s.stake)&&+s.stake>=1;}
+function syncStepper(){
+ main.querySelector('[data-a="minus"]').disabled=!validStake()||+s.stake<=1;
+ main.querySelector('[data-a="plus"]').disabled=validStake()&&+s.stake===Number.MAX_SAFE_INTEGER;
+}
+function termsError(){
+ if(!s.title.trim())return 'Введите название челленджа.';
+ if(s.mode==='group'&&(!Number.isInteger(+s.min)||+s.min<2||(s.max!==''&&(!Number.isInteger(+s.max)||+s.max<+s.min))||(s.start==='full'&&s.max==='')))return 'Проверьте число мест. Для старта при заполнении нужен максимум.';
+ if(s.start==='scheduled'&&!(new Date(s.date).getTime()>Date.now()))return 'Выберите время в будущем.';
+ if(!validStake())return 'Введите целую положительную ставку.';
+}
+root.addEventListener('input',e=>{
+ const k=e.target.dataset.key;if(!k)return;
+ s[k]=['exercise','variant'].includes(k)?Number(e.target.value):e.target.value;
+ if(k==='exercise'){s.variant=0;s.target=catalog[s.exercise][3];render();}
+ else if(k==='start')render();
+ else if(k==='stake')syncStepper();
+ save();
+});
+root.addEventListener('click',e=>{
+ const a=e.target.closest('button')?.dataset.a;if(!a)return;
+ if(a==='minus'||a==='plus'){
+  s.stake=validStake()?Math.max(1,+s.stake+(a==='plus'?1:-1)):1;
+  main.querySelector('#challenge-stake').value=s.stake;syncStepper();save();return;
+ }
+ if(pages.includes(a))s.page=a;
+ else if(a==='group'||a==='duel'){s.mode=a;s.page='terms';}
+ else if(a==='next'){const msg=termsError();if(msg)return error(msg);s.page='program';}
+ else if(a==='addday'){s.days.push([]);s.day=s.days.length-1;}
+ else if(a==='delday'){s.days.splice(s.day,1);s.day=Math.min(s.day,s.days.length-1);}
+ else if(a.startsWith('day-'))s.day=Number(a.slice(4));
+ else if(a==='add'||a.startsWith('edit-')){
+  s.edit=a==='add'?-1:Number(a.slice(5));
+  [s.exercise,s.variant,s.target]=s.edit<0?[0,0,10]:s.days[s.day][s.edit];s.page='picker';
+ }else if(a==='apply'){
+  if(!Number.isSafeInteger(+s.target)||+s.target<1)return error('Введите целую положительную цель.');
+  s.days[s.day].splice(s.edit<0?s.days[s.day].length:s.edit,s.edit<0?0:1,[s.exercise,s.variant,+s.target]);s.page='program';
+ }else if(a==='del'){s.days[s.day].splice(s.edit,1);s.page='program';}
+ else if(a==='check'){
+  const i=s.days.findIndex(d=>!d.length);if(i>=0){s.day=i;render();return error('Добавьте упражнение в день '+(i+1)+'.');}s.page='review';
+ }else if(a==='publish'){
+  const msg=termsError();if(msg){s.page='terms';render();return error(msg);}
+  if(+s.stake>s.balance)return error('Не хватает '+(+s.stake-s.balance)+' монет. Измените ставку в условиях.');
+  s.balance-=+s.stake;s.page='done';
+ }else if(a==='finish'){s={...initial(),balance:s.balance};}
+ save();render();
+});
+restore(window.openai?.widgetState);
+if(!s.mode){s.mode='group';s.stake=7;}
+s.page='terms';render();
+window.addEventListener('openai:set_globals',e=>{const state=e.detail?.globals?.widgetState;if(state&&JSON.stringify(state.privateContent?.draft)!==JSON.stringify(s)){restore(state);render();}});
+})();
+</script>

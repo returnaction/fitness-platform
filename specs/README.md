@@ -62,7 +62,9 @@ specs/
 
 ## Текущий статус
 
-Активная спецификация не выбрана. Реализация [007 — Exercise Catalog](007-exercise-catalog-readonly-mvp/spec.md)
+Активная спецификация — [022 — создание челленджа в мобильном приложении](022-mobile-challenge-creation/spec.md), согласована 1 декабря 2026 года (`approved`) в ветке `53-challenge-drafts-spec`. Она продолжает [локально проверенную серверную часть 021](021-challenge-creation/verification.md).
+
+Реализация [007 — Exercise Catalog](007-exercise-catalog-readonly-mvp/spec.md)
 принята 2026-11-18 (`implemented`). Подготовка VPS и локальные проверки завершены.
 Первый выпуск и проверки работающего сервиса отслеживаются в [задачах 007](007-exercise-catalog-readonly-mvp/tasks.md).
 

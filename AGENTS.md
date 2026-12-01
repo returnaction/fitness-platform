@@ -8,7 +8,7 @@ instructions in nested directories supplement the root instructions.
 
 ### Active specification
 
-No active specification. [Completed specification 021 and local verification](specs/021-challenge-creation/verification.md).
+Active specification: [022 — Mobile challenge creation](specs/022-mobile-challenge-creation/spec.md), approved. Implementation awaits the user's instruction to start. Continue on `53-challenge-drafts-spec` for this scope. [Completed backend specification 021 and local verification](specs/021-challenge-creation/verification.md).
 
 Clear the active scope after completion and keep its history in the specification directory.
 
