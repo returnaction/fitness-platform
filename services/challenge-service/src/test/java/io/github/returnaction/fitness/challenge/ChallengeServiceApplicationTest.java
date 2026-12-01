@@ -246,6 +246,52 @@ class ChallengeServiceApplicationTest {
         assertThat(operations.findById(op.getId()).orElseThrow().getState()).isEqualTo(ChallengeCreationOperationState.SUCCEEDED);
     }
 
+    @Autowired private org.springframework.web.context.WebApplicationContext web;
+    @Autowired @org.springframework.beans.factory.annotation.Qualifier("springSecurityFilterChain") private jakarta.servlet.Filter security;
+
+    private org.springframework.test.web.servlet.MockMvc mvc() {
+        return org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup(web)
+            .addFilters(new io.github.returnaction.fitness.challenge.shared.web.RequestIdFilter(), security).build();
+    }
+
+    private String bearer(UUID author) throws Exception {
+        var jwt = new com.nimbusds.jwt.SignedJWT(new com.nimbusds.jose.JWSHeader(com.nimbusds.jose.JWSAlgorithm.HS256),
+            new com.nimbusds.jwt.JWTClaimsSet.Builder().subject(author.toString()).build());
+        jwt.sign(new com.nimbusds.jose.crypto.MACSigner(new byte[32]));
+        return "Bearer " + jwt.serialize();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void publicationPostReturnsCommittedOrPending(boolean available) throws Exception {
+        var variation = new ExerciseCatalogResponse.Variation((short) 7, "V", "Variant", "Description", "Instructions", 1, 20, 1);
+        var exercise = new ExerciseCatalogResponse.Exercise((short) 3, "E", "Exercise", "Base", "REPETITIONS", (short) 7, List.of(variation));
+        when(catalog.getCatalog(anyString())).thenReturn(new ExerciseCatalogResponse(List.of(
+            new ExerciseCatalogResponse.Category((short) 1, "C", "Category", List.of(exercise)))));
+        var author = UUID.randomUUID();
+        when(coinReservationClient.reserve(any(), eq(author), any(), eq(10L))).thenAnswer(call -> {
+            if (!available) {
+                throw io.grpc.Status.UNAVAILABLE.asRuntimeException();
+            }
+            return io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReserveCoinsForParticipationResponse.newBuilder()
+                .setJoinOperationId(call.getArgument(0).toString()).setHoldId(UUID.randomUUID().toString())
+                .setOutcome(io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReserveOutcome.RESERVED).build();
+        });
+        var request = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/challenges")
+            .header("Authorization", bearer(author)).header("Idempotency-Key", UUID.randomUUID().toString())
+            .contentType("application/json");
+        var program = mapper.writeValueAsString(samplePayload(Instant.now().plusSeconds(120)).program());
+        var mvc = mvc();
+        int expected = available ? 201 : 202;
+        var first = mvc.perform(request.content(program)).andReturn().getResponse();
+        assertThat(first.getStatus()).as(first.getContentAsString()).isEqualTo(expected);
+        var replay = mvc.perform(request.content(program)).andReturn().getResponse();
+        assertThat(replay.getContentAsString()).isEqualTo(first.getContentAsString());
+        assertThat(mvc.perform(request.content(program.replace("Group", "Changed"))).andReturn().getResponse().getStatus()).isEqualTo(409);
+        verify(catalog).getCatalog(anyString());
+        verify(coinReservationClient).reserve(any(), eq(author), any(), eq(10L));
+    }
+
     @Container
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
 

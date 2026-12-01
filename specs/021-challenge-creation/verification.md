@@ -1,5 +1,9 @@
 # Проверка спецификации 021
 
+## T4-11
+
+`publicationPostReturnsCommittedOrPending` выполнился для двух исходов Coins через MockMvc с рабочим контроллером, цепочкой Security и PostgreSQL. Проверены 201 и 202, тот же результат при повторе, 409 при изменении тела и ровно один запрос к каждому внешнему клиенту.
+
 ## T4-10
 
 `recoveryUsesPersistedRetrySchedule` и `replacementWorkerResumesCommittedReservation` прошли на PostgreSQL. Проверены интервалы 5/15/30/60/60 секунд, постоянный ID команды, предупреждение после 5 минут и продолжение RESERVED новым экземпляром обработчика в отдельном Spring-контексте. Перезапуск процесса относится к T5-03.
