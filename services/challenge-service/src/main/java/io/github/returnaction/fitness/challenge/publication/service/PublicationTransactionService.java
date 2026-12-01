@@ -4,7 +4,6 @@ import io.github.returnaction.fitness.challenge.publication.entity.ChallengeCrea
 import io.github.returnaction.fitness.challenge.publication.exception.IdempotencyKeyConflictException;
 import io.github.returnaction.fitness.challenge.publication.repository.ChallengeCreationOperationRepository;
 import lombok.RequiredArgsConstructor;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,7 +23,6 @@ public class PublicationTransactionService {
     private final jakarta.persistence.EntityManager entities;
     private final tools.jackson.databind.ObjectMapper mapper;
     private final java.time.Clock clock;
-    private final JdbcClient jdbc;
     private final ChallengeCreationOperationRepository operations;
 
     public record Prepared(ChallengeCreationOperationEntity operation, boolean created) {}
@@ -106,13 +104,9 @@ public class PublicationTransactionService {
     }
 
     @Transactional
-    public Prepared prepare(UUID creator, UUID key, byte[] fingerprint, String payload) {
-        int inserted = jdbc.sql("""
-            INSERT INTO challenge_creation_operations
-              (id, creator_user_id, idempotency_key, request_fingerprint, challenge_id, publication_payload, next_attempt_at)
-            VALUES (?, ?, ?, ?, ?, CAST(? AS jsonb), now())
-            ON CONFLICT (creator_user_id, idempotency_key) DO NOTHING
-            """).params(UUID.randomUUID(), creator, key, fingerprint, UUID.randomUUID(), payload).update();
+    public Prepared prepare(UUID creator, UUID key, byte[] fingerprint, PublicationPayload payload) {
+        int inserted = operations.insertPending(UUID.randomUUID(), creator, key, fingerprint,
+            UUID.randomUUID(), mapper.writeValueAsString(payload));
         var operation = operations.findByCreatorAndKey(creator, key).orElseThrow();
         if (!MessageDigest.isEqual(operation.getRequestFingerprint(), fingerprint)) {
             throw new IdempotencyKeyConflictException();

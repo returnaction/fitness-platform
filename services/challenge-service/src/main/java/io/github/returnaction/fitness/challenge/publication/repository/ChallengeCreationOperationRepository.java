@@ -10,6 +10,15 @@ import java.util.UUID;
 
 public interface ChallengeCreationOperationRepository extends JpaRepository<ChallengeCreationOperationEntity, UUID> {
 
+    @org.springframework.data.jpa.repository.Modifying
+    @Query(value = """
+        INSERT INTO challenge_creation_operations
+          (id, creator_user_id, idempotency_key, request_fingerprint, challenge_id, publication_payload, next_attempt_at)
+        VALUES (:id, :author, :key, :fingerprint, :challengeId, CAST(:payload AS jsonb), now())
+        ON CONFLICT (creator_user_id, idempotency_key) DO NOTHING
+        """, nativeQuery = true)
+    int insertPending(UUID id, UUID author, UUID key, byte[] fingerprint, UUID challengeId, String payload);
+
     boolean existsByCreatorUserIdAndIdempotencyKey(UUID creatorUserId, UUID idempotencyKey);
 
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)

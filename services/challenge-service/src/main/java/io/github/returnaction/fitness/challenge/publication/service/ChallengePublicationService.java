@@ -28,13 +28,16 @@ public class ChallengePublicationService {
     private final PublicationRequestFingerprint requestFingerprint;
     private final PublicationPreparationService preparation;
     private final PublicationProcessor processor;
+    private final PublicationTransactionService transactions;
+
     public boolean hasOperation(UUID author, UUID key) {
         return operationRepository.existsByCreatorUserIdAndIdempotencyKey(author, key);
     }
 
     public ResponseEntity<?> publish(UUID author, UUID key, CreateChallengeRequest request, String token) {
         return replayOrCreate(author, key, request, () -> {
-            var prepared = preparation.prepare(author, key, request, token);
+            var payload = preparation.prepare(request, token);
+            var prepared = transactions.prepare(author, key, requestFingerprint.calculate(request), payload);
             var operation = prepared.operation();
             if (prepared.created()) {
                 try {

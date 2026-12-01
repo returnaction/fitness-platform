@@ -96,7 +96,7 @@ class ChallengeServiceApplicationTest {
 
     @Test
     @ExtendWith(OutputCaptureExtension.class)
-    void commitsOneSnapshotBeforeReservation(@Autowired PublicationPreparationService preparation,
+    void commitsOneSnapshotBeforeReservation(@Autowired ChallengePublicationService publication,
                                             @Autowired ChallengeCreationOperationRepository operations,
                                             CapturedOutput output) throws Exception {
         var creator = UUID.randomUUID();
@@ -107,6 +107,7 @@ class ChallengeServiceApplicationTest {
         var response = new ExerciseCatalogResponse(List.of(new ExerciseCatalogResponse.Category((short) 1, "C", "Category", List.of(exercise))));
         var concurrent = new CyclicBarrier(2);
         when(catalog.getCatalog(token)).thenAnswer(call -> {
+            assertThat(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
             concurrent.await(10, TimeUnit.SECONDS);
             return response;
         });
@@ -115,19 +116,25 @@ class ChallengeServiceApplicationTest {
             10L, new CreateChallengeRequest.Participants(2, 3),
             new CreateChallengeRequest.Start(ChallengeStartMode.WHEN_FULL, null, new CreateChallengeRequest.Extension(0, null)),
             List.of(new CreateChallengeRequest.Day(1, List.of(task)), new CreateChallengeRequest.Day(2, List.of(task))));
+        when(coinReservationClient.reserve(any(), eq(creator), any(), eq(10L))).thenAnswer(call -> {
+            assertThat(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            var committed = operations.findByCreatorAndKey(creator, key).orElseThrow();
+            assertThat(committed.getId()).isEqualTo((UUID) call.getArgument(0));
+            assertThat(committed.getPublicationPayload()).contains("Instructions");
+            throw Status.UNAVAILABLE.asRuntimeException();
+        });
         try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
-            var first = pool.submit(() -> preparation.prepare(creator, key, request, token));
-            var second = pool.submit(() -> preparation.prepare(creator, key, request, token));
+            var first = pool.submit(() -> publication.publish(creator, key, request, token));
+            var second = pool.submit(() -> publication.publish(creator, key, request, token));
             var a = first.get(20, TimeUnit.SECONDS);
             var b = second.get(20, TimeUnit.SECONDS);
-            assertThat(a.created()).isNotEqualTo(b.created());
             var stored = operations.findByCreatorAndKey(creator, key).orElseThrow();
-            assertThat(stored.getId()).isEqualTo(a.operation().getId()).isEqualTo(b.operation().getId());
-            assertThat(stored.getChallengeId()).isEqualTo(b.operation().getChallengeId());
+            assertThat(a.getBody()).isEqualTo(b.getBody()).isEqualTo(
+                io.github.returnaction.fitness.challenge.publication.dto.PendingChallengeResponse.from(stored.getId()));
             assertThat(stored.getState()).isEqualTo(ChallengeCreationOperationState.PENDING_RESERVE);
             assertThat(stored.getPublicationPayload()).contains("Instructions", "REP", "Variant").doesNotContain(token);
             verify(catalog, times(2)).getCatalog(token);
-            verifyNoInteractions(coinReservationClient);
+            verify(coinReservationClient).reserve(stored.getId(), creator, stored.getChallengeId(), 10L);
             assertThat(output.getAll()).doesNotContain(token);
         }
     }
@@ -150,7 +157,7 @@ class ChallengeServiceApplicationTest {
 
     private ChallengeCreationOperationEntity prepare(Instant start) {
         return transactions.prepare(UUID.randomUUID(), UUID.randomUUID(), new byte[32],
-            mapper.writeValueAsString(samplePayload(start))).operation();
+            samplePayload(start)).operation();
     }
 
     @ParameterizedTest
@@ -510,7 +517,7 @@ class ChallengeServiceApplicationTest {
         days.add(firstDay.deepCopy().put("dayNumber", 2));
         var author = UUID.randomUUID();
         var key = UUID.randomUUID();
-        transactions.prepare(author, key, fingerprint.calculate(mapper.treeToValue(original, CreateChallengeRequest.class)), "{}");
+        transactions.prepare(author, key, fingerprint.calculate(mapper.treeToValue(original, CreateChallengeRequest.class)), samplePayload(Instant.now()));
         var req = post("/api/v1/challenges").header("Authorization", bearer(author)).header("Idempotency-Key", key)
             .contentType("application/json");
         days.add(days.remove(0));
