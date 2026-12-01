@@ -385,6 +385,12 @@ class ChallengeServiceApplicationTest {
             .header("Authorization", bearer(failed.getCreatorUserId()));
         mvc.perform(failure).andExpect(MockMvcResultMatchers.status().isOk())
             .andExpect(MockMvcResultMatchers.jsonPath("$.error.code").value("insufficient_coins"));
+        mvc.perform(MockMvcRequestBuilders.get(path + "invalid-uuid")
+                .header("Authorization", bearer(op.getCreatorUserId())))
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value("invalid_request"));
+        mvc.perform(MockMvcRequestBuilders.get(path + "1-1-1-1-1")
+                .header("Authorization", bearer(op.getCreatorUserId())))
+            .andExpect(status().isNotFound()).andExpect(jsonPath("$.error.code").value("operation_not_found"));
         String previous = null;
         UUID requestId = UUID.randomUUID();
         for (UUID id : List.of(op.getId(), UUID.randomUUID())) {

@@ -14,8 +14,8 @@ public class ChallengeOperationController {
     private final ChallengePublicationService publication;
 
     @GetMapping("/api/v1/challenge-operations/{operationId}")
-    public OperationResponse status(@AuthenticationPrincipal UUID owner, @PathVariable PublicationId operationId,
+    public OperationResponse status(@AuthenticationPrincipal UUID owner, @PathVariable UUID operationId,
                                     @RequestAttribute(RequestIdFilter.REQUEST_ID_ATTRIBUTE) String requestId) {
-        return publication.status(owner, operationId.value(), requestId);
+        return publication.status(owner, operationId, requestId);
     }
 }
