@@ -26,7 +26,7 @@ java -jar services/challenge-service/target/challenge-service-0.1.1.jar --spring
 | `POST /api/v1/challenges` с UUID в `Idempotency-Key` | `201` с `challengeId`, `OPEN` и `JOINED` после публикации. Пока результат выясняется, `202` с `operationId` и `statusUrl`. |
 | `GET /api/v1/challenge-operations/{operationId}` | Для автора `200` со статусом `PENDING`, `SUCCEEDED` с результатом или `FAILED` с причиной. Для неизвестной или чужой операции `404`. |
 
-При потере ответа повторите POST с исходным ключом и программой. Изменение условий под тем же ключом даёт `409 idempotency_key_conflict`. После окончательного отказа для новой попытки нужен новый ключ. Полный пример программы, ограничения полей и ответы приведены в [OpenAPI Challenge](../../contracts/openapi/challenge-v1.yaml).
+При потере ответа повторите POST с исходным ключом и программой. После наступления даты старта такой повтор также возвращает сохранённый результат. Для него Challenge не обращается в Catalog. Изменение условий под тем же ключом даёт `409 idempotency_key_conflict`. После окончательного отказа для новой попытки нужен новый ключ. Полный пример программы, ограничения полей и ответы приведены в [OpenAPI Challenge](../../contracts/openapi/challenge-v1.yaml).
 
 ## Снимки, резерв и восстановление
 
@@ -38,4 +38,12 @@ java -jar services/challenge-service/target/challenge-service-0.1.1.jar --spring
 
 ## Локальная приёмка
 
-Из корня проекта выполните `.\mvnw.cmd verify`, затем `python scripts/verify-challenge-publication-e2e.py`. Сквозной тест использует собранные JAR, Docker, Python и OpenSSL, запускает временные процессы и сверяет записи в отдельных тестовых БД. Выпуск и ротацию локального CA в изолированном каталоге проверяет `python scripts/verify-challenge-grpc-bootstrap.py`. [Результаты и покрытие](../../specs/021-challenge-creation/verification.md)
+Для полной проверки подготовьте локальные файлы окружения и комплект mTLS по [руководству запуска](../../LOCAL-SETUP.md). Из корня репозитория выполните команды в PowerShell.
+
+```powershell
+.\mvnw.cmd verify '-Dfitness.localGrpcClientSmoke=true' '-Dfitness.localStepCaSmoke=true'
+python scripts/verify-challenge-grpc-bootstrap.py
+python scripts/verify-challenge-publication-e2e.py
+```
+
+Параметры Maven включают проверки gRPC-клиентов с локальными сертификатами. Первый Python-сценарий проверяет выпуск и ротацию CA во временном каталоге. Второй запускает собранные JAR, проводит запросы через Gateway и сверяет записи в тестовых БД Challenge и Coins. Для проверки потери связи при финализации он подключает тестовый JDBC-драйвер из `services/challenge-service/target/test-classes`. Для сквозного прогона нужны Docker, Python и OpenSSL. [Результаты и покрытие](../../specs/021-challenge-creation/verification.md)
