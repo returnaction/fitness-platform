@@ -18,6 +18,12 @@ Work from approved behavior and scenarios. If an executable test exists, inspect
 
 Change the assigned module's code, configuration, or Liquibase changeset within scope. Follow the service's established structure and [Clean Code rules](../../../docs/engineering-standards.md). Reuse existing logic. Each service writes its own data. For repeatable monetary operations, check command identity, concurrent requests, and recovery after a lost response. End database transactions before external network calls.
 
+In each Liquibase changeset, document every new PostgreSQL table and column in Russian using `COMMENT ON TABLE` and `COMMENT ON COLUMN`. Follow the [table and column documentation](../../../docs/engineering-standards.md#описания-таблиц-и-колонок).
+
+Apply [KISS](../../../docs/engineering-standards.md#kiss) when choosing an implementation. Prefer a direct call through the existing layers when it meets the acceptance criteria. Before handoff, simplify pass-through classes introduced by the change wherever the direct call preserves the contract, ownership boundaries, access checks, transaction scope, and retry behavior.
+
+Before handoff, trace the main use case from its controller through its request and response DTOs, service, and JPA repository where those components apply. Follow the [class responsibilities and readability rules](../../../docs/engineering-standards.md#3-ответственность-классов) for domain names, short Russian Javadoc, and the purpose of each abstraction. If you introduce a design pattern, identify the specific requirement it serves in the handoff.
+
 The test engineer owns test files. If a test expectation conflicts with the specification, cite the criterion and raise the discrepancy. Work locally. Server deployment and user database migrations are outside the pilot.
 
 ## Handoff

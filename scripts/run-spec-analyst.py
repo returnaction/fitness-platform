@@ -71,6 +71,49 @@ def publish(root, changes, baseline):
     print("Согласованные контракты записаны. Проверка совместимости — отдельный шаг.")
 
 
+DRAFT_FILES = ("spec.md", "plan.md", "tasks.md")
+SPEC_DIR = re.compile(r"specs/[0-9]+-[a-z0-9]+(?:-[a-z0-9]+)*")
+
+
+def draft_snapshot(root, directory):
+    if not SPEC_DIR.fullmatch(directory):
+        raise ValueError(f"Недопустимый каталог спецификации: {directory}")
+    target = root / directory
+    if target.resolve() != target or target.parent.resolve() != target.parent:
+        raise ValueError(f"Каталог перенаправлен: {target}")
+    snapshot = {}
+    for name in DRAFT_FILES:
+        path = target / name
+        if path.is_symlink() or path.is_junction() or (path.exists() and not path.is_file()):
+            raise ValueError(f"Недопустимый файл: {path}")
+        snapshot[name] = path.read_bytes() if path.exists() else None
+    return snapshot
+
+
+def save_drafts(root, reports, directory, baseline):
+    current = draft_snapshot(root, directory)
+    target = root / directory
+    chunks = []
+    for name, old in current.items():
+        data = (reports / name).read_bytes()
+        if not data.decode("utf-8-sig").strip():
+            raise ValueError(f"Пустой черновик: {name}")
+        if old == data:
+            continue
+        if old != baseline.get(name):
+            raise ValueError(f"Файл изменился за время анализа: {target / name}. Черновики: {reports}")
+        path = f"{directory}/{name}".encode()
+        diff = difflib.diff_bytes(difflib.unified_diff, (old or b"").splitlines(True),
+                                  data.splitlines(True), b"a/" + path if old is not None else b"/dev/null",
+                                  b"b/" + path, n=max(len((old or b"").splitlines()), 3))
+        for line in diff:
+            chunks.append(line if line.endswith(b"\n") else line + b"\n\\ No newline at end of file\n")
+    if chunks:
+        subprocess.run(["git", "-c", "core.autocrlf=false", "apply", "--whitespace=nowarn", "-"], cwd=root,
+                       input=b"".join(chunks), check=True)
+    print(f"Черновики спецификации: {target}", flush=True)
+
+
 def main():
     task = input("Задание аналитику: ").strip()
     if not task:
@@ -79,6 +122,13 @@ def main():
     if not launcher:
         raise ValueError("takt.cmd отсутствует в PATH.")
     cli = Path(launcher).parent / "node_modules/takt/bin/takt"
+    candidates = set(re.findall(r"(?<![\w/.-])(specs/[0-9]+-[a-z0-9]+(?:-[a-z0-9]+)*)(?=[/\s`.,;:)]|$)", task))
+    directory = candidates.pop() if len(candidates) == 1 else None
+    directories = [directory] if directory else [
+        path.relative_to(ROOT).as_posix() for path in (ROOT / "specs").iterdir()
+        if path.is_dir() and SPEC_DIR.fullmatch(path.relative_to(ROOT).as_posix())
+    ]
+    snapshots = {name: draft_snapshot(ROOT, name) for name in directories}
     baseline = {}
     for file in (ROOT / "contracts").rglob("*"):
         name = file.relative_to(ROOT).as_posix()
@@ -96,6 +146,9 @@ def main():
         if info.get("currentStep") != "draft":
             print("Обсуждение завершено. Контракты не записывались.")
             return
+        if directory is None:
+            directory = input("Каталог черновиков (specs/номер-имя): ").strip()
+        save_drafts(ROOT, meta.parent / "reports", directory, snapshots.get(directory, {}))
         report = meta.parent / "reports/api-changes.md"
         raw = report.read_text(encoding="utf-8-sig").strip()
         if raw.startswith("```json\n") and raw.endswith("\n```"):

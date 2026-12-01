@@ -1,13 +1,37 @@
 openapi: 3.1.0
 info:
   title: Fitness Challenge API
-  version: 1.0.0
-  description: Публикация публичного челленджа по спецификации 021.
+  version: 1.1.0
+  description: Публикация (021), список доступных для вступления челленджей и вступление (024).
 servers:
   - url: http://127.0.0.1:8088
     description: Local Gateway
 paths:
   /api/v1/challenges:
+    get:
+      operationId: listJoinableChallenges
+      tags: [Challenge]
+      summary: Получить открытые для вступления публичные челленджи текущего игрока
+      description: Только PUBLIC и OPEN со свободным местом, без записи участия игрока. При AT_SCHEDULE требуется время сервера строго до scheduledAt. Баланс проверяется при вступлении. Сортировка по UUID по возрастанию. cursor — последний выданный UUID, граница исключительная. Каждая страница учитывает актуальное состояние.
+      security: [{BearerAccess: []}]
+      parameters:
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+        - {in: query, name: cursor, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Страница списка. Пустая страница допустима.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/JoinableChallenge'}}
+                  nextCursor: {type: [string, 'null'], format: uuid}
+              example: {items: [], nextCursor: null}
+        '400': {$ref: '#/components/responses/InvalidInput'}
+        '401': {$ref: '#/paths/~1api~1v1~1challenges/post/responses/401'}
+        '500': {$ref: '#/paths/~1api~1v1~1challenges/post/responses/500'}
     post:
       tags: [Challenge]
       operationId: createChallenge
@@ -192,79 +216,141 @@ paths:
                       code: catalog_unavailable
                       message: Каталог упражнений временно недоступен.
                       requestId: fe5cd5fd-401b-4d11-8261-e04b51e04237
+  /api/v1/challenges/{challengeId}/joins:
+    $ref: '#/components/pathItems/ChallengeJoins'
   /api/v1/challenge-operations/{operationId}:
-    get:
-      tags: [Challenge]
-      operationId: getChallengeCreationOperation
-      summary: Узнать результат своей публикации
-      description: |
-        Gateway проверяет Bearer-токен и активность сессии. Challenge проверяет владельца
-        операции по контексту пользователя. Пока Coins подтверждает резерв или возврат,
-        операция остаётся PENDING. Окончательный отказ своей операции возвращается в теле 200.
-      security:
-        - BearerAccess: []
-      parameters:
-        - name: operationId
-          in: path
-          required: true
-          schema: {type: string, format: uuid}
-      responses:
-        '200':
-          description: Текущее состояние операции владельца.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CreationOperation'
-              examples:
-                pending:
-                  value: {operationId: 08161c45-1c80-46dc-a371-3d41cd8f7977, status: PENDING}
-                succeeded:
-                  value:
-                    operationId: 08161c45-1c80-46dc-a371-3d41cd8f7977
-                    status: SUCCEEDED
-                    result: {challengeId: be265a65-a7ac-4494-9327-6ee1fb71dd27, status: OPEN, participationStatus: JOINED}
-                failed:
-                  value:
-                    operationId: 08161c45-1c80-46dc-a371-3d41cd8f7977
-                    status: FAILED
-                    error:
-                      code: insufficient_coins
-                      message: Недостаточно монет для ставки.
-                      requestId: fe5cd5fd-401b-4d11-8261-e04b51e04237
-        '400':
-          description: Некорректный UUID в пути (invalid_request).
-          content:
-            application/json:
-              schema:
-                $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
-        '401':
-          description: Требуется действительная авторизация (invalid_access_token или unauthenticated).
-          content:
-            application/json:
-              schema:
-                $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
-        '404':
-          description: Одинаковый ответ для чужой и неизвестной операции.
-          content:
-            application/json:
-              schema:
-                $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
-              example:
-                error:
-                  code: operation_not_found
-                  message: Операция не найдена.
-                  requestId: fe5cd5fd-401b-4d11-8261-e04b51e04237
-        '500':
-          description: Непредвиденная ошибка (internal_error).
-          content:
-            application/json:
-              schema:
-                $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+    $ref: '#/components/pathItems/ChallengeOperation'
 components:
+  pathItems:
+    ChallengeJoins:
+      post:
+        operationId: joinChallenge
+        tags: [Challenge]
+        summary: Вступить в публичный челлендж
+        description: Игрок определяется по сессии, ставка берётся из челленджа. Один ключ игрока в рамках вступлений обозначает одну попытку. Повтор возвращает её состояние до проверки текущих условий. После резерва Challenge повторно проверяет срок и место под блокировкой. После утраты места или наступления срока окончательный отказ возможен только после возврата созданного резерва.
+        security: [{BearerAccess: []}]
+        parameters:
+          - {in: path, name: challengeId, required: true, schema: {type: string, format: uuid}}
+          - {in: header, name: Idempotency-Key, required: true, schema: {type: string, format: uuid}}
+        requestBody:
+          required: true
+          content:
+            application/json: {schema: {type: object, additionalProperties: false}, example: {}}
+        responses:
+          '200':
+            description: Участие подтверждено и ставка зарезервирована.
+            content:
+              application/json:
+                schema: {$ref: '#/components/schemas/Joined'}
+                example: {challengeId: be265a65-a7ac-4494-9327-6ee1fb71dd27, participationStatus: JOINED}
+          '202': {$ref: '#/paths/~1api~1v1~1challenges/post/responses/202'}
+          '400': {$ref: '#/components/responses/InvalidInput'}
+          '401': {$ref: '#/paths/~1api~1v1~1challenges/post/responses/401'}
+          '404':
+            description: challenge_not_found для неизвестного или непубличного челленджа.
+            content:
+              application/json: {schema: {$ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'}}
+          '409':
+            description: insufficient_coins, already_joined, challenge_full, scheduled_start_passed, recruitment_closed, join_in_progress или idempotency_key_conflict. При join_in_progress повторить исходную операцию. Для другой попытки нужен новый ключ.
+            content:
+              application/json: {schema: {$ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'}}
+          '500': {$ref: '#/paths/~1api~1v1~1challenges/post/responses/500'}
+    ChallengeOperation:
+      get:
+        tags: [Challenge]
+        operationId: getChallengeCreationOperation
+        summary: Узнать результат своей публикации или вступления
+        description: |
+          Gateway проверяет Bearer-токен и активность сессии. Challenge проверяет владельца
+          операции по контексту пользователя. Пока Coins подтверждает резерв или возврат,
+          операция остаётся PENDING. Окончательный отказ своей операции возвращается в теле 200.
+        security:
+          - BearerAccess: []
+        parameters:
+          - name: operationId
+            in: path
+            required: true
+            schema: {type: string, format: uuid}
+        responses:
+          '200':
+            description: Текущее состояние операции владельца.
+            content:
+              application/json:
+                schema:
+                  $ref: '#/components/schemas/CreationOperation'
+                examples:
+                  pending:
+                    value: {operationId: 08161c45-1c80-46dc-a371-3d41cd8f7977, status: PENDING}
+                  succeeded:
+                    value:
+                      operationId: 08161c45-1c80-46dc-a371-3d41cd8f7977
+                      status: SUCCEEDED
+                      result: {challengeId: be265a65-a7ac-4494-9327-6ee1fb71dd27, status: OPEN, participationStatus: JOINED}
+                  failed:
+                    value:
+                      operationId: 08161c45-1c80-46dc-a371-3d41cd8f7977
+                      status: FAILED
+                      error:
+                        code: insufficient_coins
+                        message: Недостаточно монет для ставки.
+                        requestId: fe5cd5fd-401b-4d11-8261-e04b51e04237
+          '400':
+            description: Некорректный UUID в пути (invalid_request).
+            content:
+              application/json:
+                schema:
+                  $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+          '401':
+            description: Требуется действительная авторизация (invalid_access_token или unauthenticated).
+            content:
+              application/json:
+                schema:
+                  $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+          '404':
+            description: Одинаковый ответ для чужой и неизвестной операции.
+            content:
+              application/json:
+                schema:
+                  $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+                example:
+                  error:
+                    code: operation_not_found
+                    message: Операция не найдена.
+                    requestId: fe5cd5fd-401b-4d11-8261-e04b51e04237
+          '500':
+            description: Непредвиденная ошибка (internal_error).
+            content:
+              application/json:
+                schema:
+                  $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+  responses:
+    InvalidInput:
+      description: invalid_request — недопустимый параметр, ключ или тело.
+      content:
+        application/json: {schema: {$ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'}}
   securitySchemes:
     BearerAccess:
       $ref: './identity-auth-v1.yaml#/components/securitySchemes/BearerAccess'
   schemas:
+    Joined:
+      type: object
+      additionalProperties: false
+      required: [challengeId, participationStatus]
+      properties:
+        challengeId: {type: string, format: uuid}
+        participationStatus: {const: JOINED}
+    JoinableChallenge:
+      type: object
+      required: [challengeId, title, mode, stakeAmount, joined, maxParticipants, startMode, scheduledAt]
+      properties:
+        challengeId: {type: string, format: uuid}
+        title: {type: string}
+        mode: {enum: [HEAD_TO_HEAD, GROUP]}
+        stakeAmount: {$ref: '#/components/schemas/PositiveInt64'}
+        joined: {type: integer, minimum: 1}
+        maxParticipants: {type: [integer, 'null'], minimum: 2}
+        startMode: {enum: [WHEN_FULL, AT_SCHEDULE]}
+        scheduledAt: {type: [string, 'null'], format: date-time}
     PublishedChallenge:
       type: object
       required: [challengeId, status, participationStatus]
@@ -283,7 +369,10 @@ components:
         - required: [result]
           properties:
             status: {const: SUCCEEDED}
-            result: {$ref: '#/components/schemas/PublishedChallenge'}
+            result:
+              oneOf:
+                - {$ref: '#/components/schemas/PublishedChallenge'}
+                - {$ref: '#/components/schemas/Joined'}
         - required: [error]
           properties:
             status: {const: FAILED}

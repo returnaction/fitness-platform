@@ -13,9 +13,19 @@
 совместимости. Контракт не содержит секреты, настоящие адреса окружений или
 данные пользователей.
 
+### Клиентские операции через Gateway
+
+При добавлении, изменении или удалении клиентской HTTP-операции в одном изменении
+сверяем контракт сервиса-владельца и [OpenAPI Gateway](openapi/gateway-v1.yaml).
+Проверяем каждую пару «HTTP-метод + путь» и её `operationId` после раскрытия
+`$ref`, включая методы на общем пути и пути с параметрами. Для параметризованных
+путей используем именованный `components/pathItems` владельца, на который
+ссылаются оба описания. Внутренние межсервисные операции публикуются через
+Gateway только при наличии отдельного клиентского контракта.
+
 Текущие контракты:
 
-- [Challenge REST API v1](openapi/challenge-v1.yaml) — публикация PUBLIC и чтение результата операции её владельцем по спецификации 021.
+- [Challenge REST API v1](openapi/challenge-v1.yaml) — публикация PUBLIC (021), список доступных челленджей и вступление (024), чтение результата своей операции.
 
 - [Coins own-wallet and daily-reward REST API v1](openapi/coins-wallet-v1.yaml) — баланс Spec 017 и ежедневная награда; runtime реализован, сквозная проверка через Gateway в работе;
 
@@ -25,7 +35,7 @@
 - [Identity REST API v1](openapi/identity-auth-v1.yaml) — регистрация, вход и обновление сессии;
 - [Accounts Creation gRPC v1](proto/accounts-profile-creation-v1.proto);
 - [Coins Creation gRPC v1](proto/coins-wallet-creation-v1.proto).
-- [Coins Challenge Reservations gRPC v1](proto/coins-challenge-reservations-v1.proto) — Challenge вызывает Coins для резервирования и возврата ставки автора при публикации челленджа (спецификация 021).
+- [Coins Challenge Reservations gRPC v1](proto/coins-challenge-reservations-v1.proto) — Challenge вызывает Coins для резервирования и возврата ставки при публикации (021) и вступлении (024).
 
 Для `CreateProfileIfAbsent` и `CreateWalletIfAbsent` поля запроса одинаковые. Пример значений
 полей protobuf (JSON показан только для наглядности; вызов выполняется по gRPC):

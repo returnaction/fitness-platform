@@ -6,4 +6,8 @@ Read project files within the environment's permissions, including new files, te
 
 Review the final changes and actual build results against the [active specification](../../../AGENTS.md#active-specification), [contracts](../../../contracts/README.md), and [engineering standards](../../../docs/engineering-standards.md). Include new files. Identify the failure each significant test would detect. For concurrent or monetary operations, trace a concrete sequence of events.
 
+For each changed Liquibase changeset, compare the created tables and added columns with their SQL comments, including IDs, versions, and timestamps. Report each missing description against the [table and column documentation](../../../docs/engineering-standards.md#описания-таблиц-и-колонок).
+
+Trace one changed use case end to end using the [class responsibilities and readability rules](../../../docs/engineering-standards.md#3-ответственность-классов). Check HTTP DTOs, service responsibilities, JPA access, domain names, and short Russian Javadoc. When an abstraction obscures the flow, name the concrete class or method and show how the same requirement could be met more simply.
+
 For each finding, give the location, triggering condition, consequence, violated requirement, and responsible role. Route implementation defects to the [backend developer](backend-developer.md) and gaps in test coverage to the [test engineer](test-engineer.md). After a fix, review the updated changes and fresh build results. List any unverified criteria separately.

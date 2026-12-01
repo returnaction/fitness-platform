@@ -1,14 +1,14 @@
 openapi: 3.1.0
 info:
   title: Fitness Gateway API
-  version: 1.2.0
+  version: 1.3.0
   description: >-
     Identity owns the referenced auth operations. Gateway additionally enforces
     the limits and transport errors in ../gateway-v1.md. Accounts owns the own-profile
     operations added by Spec 014. Coins owns the wallet and daily-reward operations
     specified by Spec 017 and the daily-reward contract.
     Exercise Catalog owns the read-only catalog operation specified by Spec 007.
-    Challenge owns the publication operation specified by Spec 021.
+    Challenge owns publication (021), discovery and join (024).
 servers:
   - url: http://127.0.0.1:8088
     description: Local development only
@@ -22,7 +22,7 @@ tags:
   - name: Exercise Catalog
     description: Чтение каталога упражнений через Gateway.
   - name: Challenge
-    description: Публикация публичного челленджа через Gateway.
+    description: Публикация, поиск доступных челленджей и вступление через Gateway.
 paths:
   /api/v1/auth/register:
     $ref: './identity-auth-v1.yaml#/paths/~1api~1v1~1auth~1register'
@@ -46,8 +46,10 @@ paths:
     $ref: './exercise-catalog-v1.yaml#/paths/~1api~1v1~1exercise-catalog'
   /api/v1/challenges:
     $ref: './challenge-v1.yaml#/paths/~1api~1v1~1challenges'
+  /api/v1/challenges/{challengeId}/joins:
+    $ref: './challenge-v1.yaml#/components/pathItems/ChallengeJoins'
   /api/v1/challenge-operations/{operationId}:
-    $ref: './challenge-v1.yaml#/paths/~1api~1v1~1challenge-operations~1%7BoperationId%7D'
+    $ref: './challenge-v1.yaml#/components/pathItems/ChallengeOperation'
 components:
   securitySchemes:
     BearerAccess:
@@ -61,6 +63,7 @@ x-gateway-policy:
     - /api/v1/coins/daily-reward/claims
     - /api/v1/exercise-catalog
     - /api/v1/challenges
+    - /api/v1/challenges/{challengeId}/joins
     - /api/v1/challenge-operations/{operationId}
   upstream-errors:
     /api/v1/exercise-catalog:

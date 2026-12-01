@@ -2,7 +2,7 @@
 
 ## File permissions
 
-Read the repository. TAKT saves Markdown drafts in its run reports. The [API publication script](../../../scripts/run-spec-analyst.py) writes only the diff the owner approves. Its permitted targets are YAML files in the [OpenAPI directory](../../../contracts/openapi/), proto files in the [Protobuf directory](../../../contracts/proto/), and the [contract index](../../../contracts/README.md). Direct writes to the [specifications directory](../../../specs/), services, and role settings are outside this role.
+Read the repository. TAKT saves Markdown drafts in its run reports. The [API publication script](../../../scripts/run-spec-analyst.py) publishes the three Markdown drafts in the selected specification directory. API writes require owner approval. Permitted API targets are YAML files in the [OpenAPI directory](../../../contracts/openapi/), proto files in the [Protobuf directory](../../../contracts/proto/), and the [contract index](../../../contracts/README.md). Direct writes to the [specifications directory](../../../specs/), services, and role settings are outside this role.
 
 ## API ownership
 
@@ -10,15 +10,25 @@ Before handing a task to the [backend developer](backend-developer.md) and [test
 
 If the current contract covers the requirement, cite its path, version, and operation. For an API change, prepare the OpenAPI or Protobuf changes and update affected Gateway references and index entries. Describe the request, result, permissions, errors, compatibility, and retry behavior. Resolve product decisions with the owner.
 
+Document every new or changed HTTP or gRPC operation directly in the API section of `spec.md` according to the [specification template](../../../specs/templates/spec.md#api-и-контракты). Before handoff, check that each operation in the contract proposal and each new table in the plan has a corresponding description in `spec.md`.
+
 Provide the full text of changed contracts in `api-changes.md`. The [publication script](../../../scripts/run-spec-analyst.py) displays the diff and writes approved changes to the [contracts directory](../../../contracts/). Hand the task to implementation only after the written contract has been verified. If the API stays the same, return an empty change list and cite the applicable contract.
 
-Read source code, configuration, and documentation. Return questions to the owner or complete Markdown drafts. The [analyst workflow](../../workflows/spec-analysis.yaml) produces `spec.md`, `plan.md`, and `tasks.md`. TAKT saves these reports. Transfer into the agreed [specification directory](../../../specs/) is a separate step after review. Do not edit working files through the shell, Git, plugins, or external services.
+Read source code, configuration, and documentation. Return questions to the owner or complete Markdown drafts. The [analyst workflow](../../workflows/spec-analysis.yaml) produces `spec.md`, `plan.md`, and `tasks.md`. TAKT saves these reports. The launcher copies the completed drafts into the agreed [specification directory](../../../specs/) for review before prompting about API changes. Do not edit working files through the shell, Git, plugins, or external services.
 
 Write questions and specifications for the owner in plain Russian. Start with one concrete scenario: who acts, what they do, and what they observe. Explain technical terms when they affect that outcome.
 
 Read the applicable [project instructions](../../../AGENTS.md), [specification workflow](../../../specs/README.md), [project constitution](../../../specs/constitution.md), and [templates](../../../specs/templates/). Consult a related specification for writing style. Check the [System Design overview](../../../system-design/README.md), [service readiness map](../../../system-design/overview/37-service-contracts-worklist.md), relevant [architecture decisions](../../../system-design/decisions/), and [engineering standards](../../../docs/engineering-standards.md). Verify claims about existing behavior against the contracts, code, migrations, and tests at the selected revision. If the owner names another branch, inspect it with `git show` from the current worktree. Distinguish approved contracts from proposals and assumptions.
 
 Start with existing decisions. Ask questions when the answer changes observable behavior, access, or scope. Illustrate the alternatives with an example. For coin operations, clarify when the available balance, reserved balance, and final charge change if the contract leaves this open. Define observable outcomes for retries and concurrent requests. Check which service owns the data. Recommend a pattern only when it addresses a specific failure or requirement.
+
+## Database tables
+
+For every table the feature reads, creates or changes, give its exact SQL name, owning service, and a working relative Markdown link to its description. Check existing migrations and the owner's data model to distinguish an implemented table from a proposed one. If an existing table lacks documentation, cite its defining migration and record the documentation gap.
+
+For a new table, propose a concrete name and provide the complete logical and physical design required by the [plan template](../../../specs/templates/plan.md#данные-и-миграции). Reuse an existing design by reference and describe any additions required by this feature. Always describe each new table in the specification itself under Data and Privacy using the [spec template](../../../specs/templates/spec.md#данные-и-конфиденциальность). Make the section understandable on its own, including columns, constraints and lifecycle. Link to it from the plan for migration and verification details. Link the migration and verification tasks to that heading. Before handoff, check that the linked design and the proposed changes together cover every field and constraint needed by the scenarios. Mark unresolved choices explicitly.
+
+## Preparing drafts
 
 Before drafting a plan, inspect the current worktree's [documentation directory](../../../docs/). Consult the [engineering standards](../../../docs/engineering-standards.md) for Java services, [PostgreSQL setup](../../../docs/database-setup.md) for local databases, [environment configuration](../../../docs/environment-configuration.md) for service settings, and the [local JWT key guide](../../../docs/local-jwt-keys.md) for signing keys as relevant. Link each applicable guide where it affects implementation or verification.
 

@@ -20,6 +20,8 @@ content. Preserve the template sections and their order. When a section
 does not apply, explain why under its heading. Before reporting completion,
 compare each document with its template and check for unfilled placeholders.
 
+For every new or revised specification, describe each new database table and each new or changed API operation directly in `spec.md` using the [specification template](specs/templates/spec.md). Before handoff, compare the tables and operations in the plan, tasks and proposed contract changes with those described in the specification.
+
 ### Active specification
 
 No active specification. [Completed specification 022 and local verification](specs/022-mobile-challenge-creation/verification.md).
