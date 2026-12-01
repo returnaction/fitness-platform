@@ -16,6 +16,28 @@ public class PublicationRequestFingerprint {
 
     private final ObjectMapper objectMapper;
 
+
+    /**
+     * Вычисляет отпечаток всей программы с учётом номеров дней и позиций заданий.
+     */
+    public byte[] calculate(CreateChallengeRequest request) {
+        var orderedRequest = new CreateChallengeRequest(
+            request.title(),
+            request.description(),
+            request.mode(),
+            request.visibility(),
+            request.stakeAmount(),
+            request.participants(),
+            request.start(),
+            orderedDays(request)
+        );
+        byte[] bytes = objectMapper.writeValueAsBytes(orderedRequest);
+        try {
+            return MessageDigest.getInstance("SHA-256").digest(bytes);
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("SHA-256 is unavailable", exception);
+        }
+    }
     /**
      * Возвращает дни и задания в стабильном порядке для вычисления отпечатка.
      */
@@ -38,27 +60,5 @@ public class PublicationRequestFingerprint {
                 return new CreateChallengeRequest.Day(day.dayNumber(), orderedTasks);
             })
             .toList();
-    }
-
-    /**
-     * Вычисляет отпечаток всей программы с учётом номеров дней и позиций заданий.
-     */
-    public byte[] calculate(CreateChallengeRequest request) {
-        var orderedRequest = new CreateChallengeRequest(
-            request.title(),
-            request.description(),
-            request.mode(),
-            request.visibility(),
-            request.stakeAmount(),
-            request.participants(),
-            request.start(),
-            orderedDays(request)
-        );
-        byte[] bytes = objectMapper.writeValueAsBytes(orderedRequest);
-        try {
-            return MessageDigest.getInstance("SHA-256").digest(bytes);
-        } catch (NoSuchAlgorithmException exception) {
-            throw new IllegalStateException("SHA-256 is unavailable", exception);
-        }
     }
 }

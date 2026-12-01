@@ -13,20 +13,26 @@ import java.util.List;
 @Service
 @RequiredArgsConstructor
 public class PublicationPreparationService {
+
     private final ChallengeProgramValidator validator;
     private final ExerciseCatalogClient catalogClient;
     private final TaskSnapshotFactory snapshotFactory;
+
     public PublicationPayload prepare(CreateChallengeRequest request, String token) {
+
         validator.validateNew(request);
-        var catalog = catalogClient.getCatalog(token);
-        var snapshots = new ArrayList<List<TaskSnapshot>>();
-        for (var day : request.days()) {
-            var tasks = new ArrayList<TaskSnapshot>();
-            for (var task : day.tasks()) {
+
+        ExerciseCatalogResponse catalog = catalogClient.getCatalog(token);
+
+        ArrayList<List<TaskSnapshot>> snapshots = new ArrayList<>();
+        for (CreateChallengeRequest.Day day : request.days()) {
+            ArrayList<TaskSnapshot> tasks = new ArrayList<>();
+            for (CreateChallengeRequest.Task task : day.tasks()) {
                 try {
-                    tasks.add(snapshotFactory.create(catalog, task.exerciseId(), task.variationId(), task.metric(), task.targetValue()));
+                    TaskSnapshot taskSnapshot = snapshotFactory.create(catalog, task.exerciseId(), task.variationId(), task.metric(), task.targetValue());
+                    tasks.add(taskSnapshot);
                 } catch (InvalidTaskField exception) {
-                    var path = "days[%d].tasks[%d].%s".formatted(snapshots.size(), tasks.size(), exception.getField());
+                    String path = "days[%d].tasks[%d].%s".formatted(snapshots.size(), tasks.size(), exception.getField());
                     throw new InvalidProgramException(path, exception.getCode());
                 }
             }

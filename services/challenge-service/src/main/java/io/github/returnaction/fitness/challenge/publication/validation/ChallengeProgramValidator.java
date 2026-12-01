@@ -1,19 +1,19 @@
 package io.github.returnaction.fitness.challenge.publication.validation;
 
-import java.time.Clock;
 import io.github.returnaction.fitness.challenge.publication.dto.CreateChallengeRequest;
 import io.github.returnaction.fitness.challenge.publication.entity.ChallengeMode;
 import io.github.returnaction.fitness.challenge.publication.entity.ChallengeStartMode;
 import io.github.returnaction.fitness.challenge.publication.entity.ChallengeVisibility;
+import io.github.returnaction.fitness.challenge.publication.exception.InvalidProgramException;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NonNull;
 import org.springframework.stereotype.Component;
-import org.springframework.validation.Errors;
-import io.github.returnaction.fitness.challenge.publication.exception.InvalidProgramException;
 import org.springframework.validation.BeanPropertyBindingResult;
-import org.springframework.validation.beanvalidation.SpringValidatorAdapter;
-import lombok.RequiredArgsConstructor;
+import org.springframework.validation.Errors;
 import org.springframework.validation.Validator;
+import org.springframework.validation.beanvalidation.SpringValidatorAdapter;
 
+import java.time.Clock;
 import java.util.HashSet;
 import java.util.List;
 

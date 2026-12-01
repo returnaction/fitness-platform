@@ -1,29 +1,30 @@
 package io.github.returnaction.fitness.challenge.publication.service;
 
-import tools.jackson.databind.ObjectMapper;
-import java.time.Clock;
 import io.github.returnaction.fitness.challenge.publication.entity.ChallengeCreationOperationEntity;
+import io.github.returnaction.fitness.challenge.publication.entity.ChallengeCreationOperationState;
+import io.github.returnaction.fitness.challenge.publication.entity.ChallengeDayEntity;
+import io.github.returnaction.fitness.challenge.publication.entity.ChallengeEntity;
+import io.github.returnaction.fitness.challenge.publication.entity.ChallengeParticipantEntity;
+import io.github.returnaction.fitness.challenge.publication.entity.ChallengeTaskEntity;
 import io.github.returnaction.fitness.challenge.publication.exception.IdempotencyKeyConflictException;
 import io.github.returnaction.fitness.challenge.publication.repository.ChallengeCreationOperationRepository;
-import io.github.returnaction.fitness.challenge.publication.repository.ChallengeRepository;
 import io.github.returnaction.fitness.challenge.publication.repository.ChallengeDayRepository;
-import io.github.returnaction.fitness.challenge.publication.repository.ChallengeTaskRepository;
 import io.github.returnaction.fitness.challenge.publication.repository.ChallengeParticipantRepository;
+import io.github.returnaction.fitness.challenge.publication.repository.ChallengeRepository;
+import io.github.returnaction.fitness.challenge.publication.repository.ChallengeTaskRepository;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
 
-import io.github.returnaction.fitness.challenge.publication.entity.ChallengeEntity;
-import io.github.returnaction.fitness.challenge.publication.entity.ChallengeDayEntity;
-import io.github.returnaction.fitness.challenge.publication.entity.ChallengeTaskEntity;
-import io.github.returnaction.fitness.challenge.publication.entity.ChallengeParticipantEntity;
 import java.security.MessageDigest;
-import java.util.UUID;
-import java.time.Instant;
+import java.time.Clock;
 import java.util.Optional;
-import io.github.returnaction.fitness.challenge.publication.entity.ChallengeCreationOperationState;
+import java.util.UUID;
 
 @Service
+@Slf4j
 @RequiredArgsConstructor
 public class PublicationTransactionService {
     private final ChallengeRepository challenges;
@@ -34,7 +35,8 @@ public class PublicationTransactionService {
     private final Clock clock;
     private final ChallengeCreationOperationRepository operations;
 
-    public record Prepared(ChallengeCreationOperationEntity operation, boolean created) {}
+    public record Prepared(ChallengeCreationOperationEntity operation, boolean created) {
+    }
 
     @Transactional
     public void finalizeReserved(UUID id) {
@@ -74,9 +76,8 @@ public class PublicationTransactionService {
         var op = operations.lockOperation(id).orElseThrow();
         if (op.getState() == expected && op.getReviewReason() == null) {
             op.requireReview(reason, clock.instant());
-            org.slf4j.LoggerFactory.getLogger(PublicationTransactionService.class)
-                .warn("Publication requires review: operation={}, challenge={}, hold={}, reason={}",
-                    id, op.getChallengeId(), op.getHoldId(), reason);
+            log.warn("Publication requires review: operation={}, challenge={}, hold={}, reason={}",
+                id, op.getChallengeId(), op.getHoldId(), reason);
         }
     }
 
@@ -90,7 +91,7 @@ public class PublicationTransactionService {
 
     @Transactional
     public Optional<ChallengeCreationOperationEntity> claim(UUID id) {
-        var operation = operations.lockOperation(id).orElseThrow();
+        ChallengeCreationOperationEntity operation = operations.lockOperation(id).orElseThrow();
         var now = clock.instant();
         if (!operation.availableAt(now)) {
             return Optional.empty();
@@ -114,9 +115,10 @@ public class PublicationTransactionService {
 
     @Transactional
     public Prepared prepare(UUID creator, UUID key, byte[] fingerprint, PublicationPayload payload) {
-        int inserted = operations.insertPending(UUID.randomUUID(), creator, key, fingerprint,
-            UUID.randomUUID(), mapper.writeValueAsString(payload));
-        var operation = operations.findByCreatorAndKey(creator, key).orElseThrow();
+
+        String payloadStr = mapper.writeValueAsString(payload);
+        int inserted = operations.insertPending(UUID.randomUUID(), creator, key, fingerprint, UUID.randomUUID(),payloadStr );
+        ChallengeCreationOperationEntity operation = operations.findByCreatorAndKey(creator, key).orElseThrow();
         if (!MessageDigest.isEqual(operation.getRequestFingerprint(), fingerprint)) {
             throw new IdempotencyKeyConflictException();
         }

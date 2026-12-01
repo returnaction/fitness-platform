@@ -6,6 +6,7 @@ import io.github.returnaction.fitness.challenge.publication.dto.OperationRespons
 import io.github.returnaction.fitness.challenge.publication.dto.PendingChallengeResponse;
 import io.github.returnaction.fitness.challenge.publication.dto.PublicationResult;
 import io.github.returnaction.fitness.challenge.publication.entity.ChallengeCreationOperationEntity;
+import io.github.returnaction.fitness.challenge.publication.entity.ChallengeCreationOperationState;
 import io.github.returnaction.fitness.challenge.publication.exception.IdempotencyKeyConflictException;
 import io.github.returnaction.fitness.challenge.publication.exception.InsufficientCoinsException;
 import io.github.returnaction.fitness.challenge.publication.exception.OperationNotFoundException;
@@ -15,19 +16,22 @@ import io.github.returnaction.fitness.challenge.publication.grpc.InvalidCoinsRes
 import io.github.returnaction.fitness.challenge.publication.repository.ChallengeCreationOperationRepository;
 import io.github.returnaction.fitness.challenge.shared.web.error.ApiErrorResponse;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseReason;
+import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
-import java.security.MessageDigest;
-import java.time.Clock;
-import java.time.temporal.ChronoUnit;
-import java.util.List;
-import java.util.Locale;
-import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.TransactionException;
 import tools.jackson.databind.ObjectMapper;
+
+import java.security.MessageDigest;
+import java.time.Clock;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.UUID;
 
 @Slf4j
 @Service
@@ -46,22 +50,37 @@ public class ChallengePublicationService {
         return operationRepository.existsByCreatorUserIdAndIdempotencyKey(author, key);
     }
 
-    public PublicationResult publish(UUID author, UUID key, CreateChallengeRequest request, String token) {
+    public PublicationResult publish(UUID author, UUID idempotencyKey, CreateChallengeRequest request, String token) {
+        // 1. Вычисляем отпечаток заявки, чтобы сравнить её с предыдущей. Для сравнения
+        //    берём дни по их номерам, а задания внутри дня — по их позициям.
         byte[] fingerprint = requestFingerprint.calculate(request);
-        var previous = operationRepository.findByCreatorAndKey(author, key);
+
+        // 2. Проверяем, отправлял ли этот автор заявку с таким ключом раньше.
+        Optional<ChallengeCreationOperationEntity> previous =
+            operationRepository.findByCreatorAndKey(author, idempotencyKey);
         if (previous.isPresent()) {
-            var operation = previous.get();
+            ChallengeCreationOperationEntity operation = previous.get();
+            // Если автор изменил условия, для них нужен новый ключ.
             if (!MessageDigest.isEqual(operation.getRequestFingerprint(), fingerprint)) {
                 throw new IdempotencyKeyConflictException();
             }
+            // Это та же заявка. Возвращаем её текущий результат, даже если дата старта уже прошла.
             return publicationResult(operation);
         }
 
-        var payload = preparation.prepare(request, token);
-        var prepared = transactions.prepare(author, key, fingerprint, payload);
+        // 3. Для новой заявки проверяем программу и берём из каталога данные выбранных упражнений.
+        PublicationPayload payload = preparation.prepare(request, token);
+
+        // 4. Сохраняем заявку и данные упражнений, чтобы после сбоя продолжить с этого места.
+        PublicationTransactionService.Prepared prepared = transactions.prepare(author, idempotencyKey, fingerprint, payload);
         if (!prepared.created()) {
+            // Пока мы проверяли программу, другой запрос успел сохранить ту же заявку.
+            // Возвращаем её результат, чтобы не резервировать ставку повторно.
             return publicationResult(prepared.operation());
         }
+
+        // 5. Просим Coins зарезервировать ставку автора. После подтверждения ещё раз проверяем
+        //    время старта и публикуем челлендж, если старт ещё не прошёл.
         return completePublication(prepared.operation());
     }
 
@@ -69,7 +88,7 @@ public class ChallengePublicationService {
         try {
             // Reserve, finalize and, if the start has passed, release the stake.
             for (int step = 0; step < 3; step++) {
-                var previousState = operation.getState();
+                ChallengeCreationOperationState previousState = operation.getState();
                 advance(operation.getId());
                 operation = operationRepository.findById(operation.getId()).orElseThrow();
                 if (previousState == operation.getState() || operation.getNextAttemptAt() == null) {
@@ -87,11 +106,13 @@ public class ChallengePublicationService {
             .orElseThrow(OperationNotFoundException::new);
         return switch (operation.getState()) {
             case PENDING_RESERVE, RESERVED, RELEASING -> new OperationResponse(id, "PENDING", null, null);
-            case SUCCEEDED -> new OperationResponse(id, "SUCCEEDED", CreateChallengeResponse.from(operation.getChallengeId()), null);
+            case SUCCEEDED ->
+                new OperationResponse(id, "SUCCEEDED", CreateChallengeResponse.from(operation.getChallengeId()), null);
             case FAILED -> {
                 String message = switch (operation.getFailureCode()) {
                     case "insufficient_coins" -> "Недостаточно монет для ставки.";
-                    case "scheduled_start_passed" -> "Время старта уже наступило. Ставка возвращена. Выберите новое время старта.";
+                    case "scheduled_start_passed" ->
+                        "Время старта уже наступило. Ставка возвращена. Выберите новое время старта.";
                     default -> throw new IllegalStateException("Unknown publication failure code");
                 };
                 yield new OperationResponse(id, "FAILED", null, new ApiErrorResponse.Error(operation.getFailureCode(),
@@ -103,9 +124,7 @@ public class ChallengePublicationService {
     private PublicationResult publicationResult(ChallengeCreationOperationEntity operation) {
         return switch (operation.getState()) {
             case PENDING_RESERVE, RESERVED, RELEASING -> PendingChallengeResponse.from(operation.getId());
-
             case SUCCEEDED -> CreateChallengeResponse.from(operation.getChallengeId());
-
             case FAILED -> {
                 throw switch (operation.getFailureCode()) {
                     case "insufficient_coins" -> new InsufficientCoinsException();
@@ -130,12 +149,13 @@ public class ChallengePublicationService {
                 case PENDING_RESERVE -> reserve(operation);
                 case RESERVED -> transactions.finalizeReserved(id);
                 case RELEASING -> release(operation);
-                default -> { }
+                default -> {
+                }
             }
         } catch (InvalidCoinsResponseException ex) {
             transactions.requireReview(id, operation.getState(), "invalid_coins_response");
         } catch (StatusRuntimeException ex) {
-            var status = ex.getStatus();
+            Status status = ex.getStatus();
             String reason = switch (status.getCode()) {
                 case UNAVAILABLE, DEADLINE_EXCEEDED, INTERNAL, UNKNOWN, CANCELLED, ABORTED, RESOURCE_EXHAUSTED -> null;
                 case FAILED_PRECONDITION -> switch (status.getDescription()) {

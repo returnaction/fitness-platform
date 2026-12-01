@@ -5,17 +5,24 @@ import io.github.returnaction.fitness.challenge.publication.service.ChallengePub
 import io.github.returnaction.fitness.challenge.shared.web.RequestIdFilter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestAttribute;
+import org.springframework.web.bind.annotation.RestController;
+
 import java.util.UUID;
 
 @RestController
 @RequiredArgsConstructor
 public class ChallengeOperationController {
+
     private final ChallengePublicationService publication;
 
     @GetMapping("/api/v1/challenge-operations/{operationId}")
-    public OperationResponse status(@AuthenticationPrincipal UUID owner, @PathVariable UUID operationId,
+    public OperationResponse status(@AuthenticationPrincipal UUID owner,
+                                    @PathVariable UUID operationId,
                                     @RequestAttribute(RequestIdFilter.REQUEST_ID_ATTRIBUTE) String requestId) {
+
         return publication.status(owner, operationId, requestId);
     }
 }

@@ -7,16 +7,19 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.util.UUID;
+
 @Component
 @Slf4j
 @RequiredArgsConstructor
 public class PublicationRecoveryWorker {
+
     private final ChallengeCreationOperationRepository operations;
     private final ChallengePublicationService publication;
 
     @Scheduled(cron = "${challenge.recovery.cron}")
     public void recover() {
-        for (var id : operations.dueOperations()) {
+        for (UUID id : operations.dueOperations()) {
             try {
                 publication.advance(id);
             } catch (RuntimeException ex) {
