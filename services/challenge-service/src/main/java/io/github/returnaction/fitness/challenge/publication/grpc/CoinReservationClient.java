@@ -73,8 +73,20 @@ public class CoinReservationClient {
             .setAmount(amount)
             .build();
 
-        return stub.withDeadlineAfter(deadlineSeconds, TimeUnit.SECONDS)
-            .reserveCoinsForParticipation(request);
+        var result = stub.withDeadlineAfter(deadlineSeconds, TimeUnit.SECONDS).reserveCoinsForParticipation(request);
+        return validateReserve(joinOperationId, result);
+    }
+
+    static ReserveCoinsForParticipationResponse validateReserve(UUID joinOperationId, ReserveCoinsForParticipationResponse result) {
+        boolean validOutcome = switch (result.getOutcome()) {
+            case RESERVED -> result.hasHoldId() && isUuid(result.getHoldId());
+            case INSUFFICIENT_FUNDS, ACTIVE_HOLD_EXISTS -> !result.hasHoldId();
+            default -> false;
+        };
+        if (!validOutcome || !joinOperationId.toString().equalsIgnoreCase(result.getJoinOperationId())) {
+            throw new InvalidCoinsResponseException();
+        }
+        return result;
     }
 
     /**
@@ -91,7 +103,20 @@ public class CoinReservationClient {
             .setReason(reason)
             .build();
 
-        return stub.withDeadlineAfter(deadlineSeconds, TimeUnit.SECONDS)
-            .releaseReservedCoins(request);
+        var result = stub.withDeadlineAfter(deadlineSeconds, TimeUnit.SECONDS).releaseReservedCoins(request);
+        if (!releaseOperationId.toString().equalsIgnoreCase(result.getReleaseOperationId())
+            || !holdId.toString().equalsIgnoreCase(result.getHoldId())
+            || result.getOutcome() != io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseOutcome.RELEASED) {
+            throw new InvalidCoinsResponseException();
+        }
+        return result;
+    }
+
+    private static boolean isUuid(String value) {
+        try {
+            return UUID.fromString(value).toString().equalsIgnoreCase(value);
+        } catch (IllegalArgumentException ex) {
+            return false;
+        }
     }
 }

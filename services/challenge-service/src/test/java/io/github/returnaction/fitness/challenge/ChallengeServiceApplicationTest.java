@@ -191,6 +191,23 @@ class ChallengeServiceApplicationTest {
         verify(coinReservationClient, times(2)).release(command, hold, op.getChallengeId(), reason);
     }
 
+    @Test
+    void stopsReleaseOnHoldMismatch() {
+        var op = prepare(Instant.EPOCH);
+        transactions.recordReserve(op.getId(), UUID.randomUUID(), false);
+        transactions.finalizeReserved(op.getId());
+        when(coinReservationClient.release(any(), any(), any(), any()))
+            .thenThrow(io.grpc.Status.FAILED_PRECONDITION.withDescription("hold_challenge_mismatch").asRuntimeException());
+        processor.advance(op.getId());
+        processor.advance(op.getId());
+        var saved = operations.findById(op.getId()).orElseThrow();
+        assertThat(saved.getState()).isEqualTo(ChallengeCreationOperationState.RELEASING);
+        assertThat(saved.getReviewReason()).isEqualTo("hold_challenge_mismatch");
+        assertThat(saved.getNextAttemptAt()).isNull();
+        assertThat(saved.getFailureCode()).isEqualTo("scheduled_start_passed");
+        verify(coinReservationClient).release(any(), any(), any(), any());
+    }
+
     @Container
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
 

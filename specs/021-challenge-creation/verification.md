@@ -1,5 +1,9 @@
 # Проверка спецификации 021
 
+## T4-09
+
+Тест `CoinReservationClientTest#rejectsMalformedReserveReplies` проверил четыре нарушения контракта. На PostgreSQL `stopsReleaseOnHoldMismatch` подтвердил сохранение RELEASING, причины отказа и review_reason, очистку next_attempt_at и один вызов Coins после двух запусков обработчика. Проверки временных исходов резерва и возврата также прошли.
+
 ## T4-08
 
 `ChallengeServiceApplicationTest#retriesExpiredPublicationReleaseWithDurableId` прошёл на PostgreSQL. До RPC сохранены RELEASING, причина отказа и UUID возврата. После тайм-аута состояние осталось RELEASING. Повтор с тем же UUID получил RELEASED; операция завершилась FAILED, челлендж отсутствует.

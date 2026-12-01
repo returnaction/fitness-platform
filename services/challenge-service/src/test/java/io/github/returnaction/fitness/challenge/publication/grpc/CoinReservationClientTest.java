@@ -26,6 +26,19 @@ import org.springframework.test.util.ReflectionTestUtils;
 class CoinReservationClientTest {
 
     @Test
+    void rejectsMalformedReserveReplies() {
+        var id = UUID.randomUUID();
+        var result = ReserveCoinsForParticipationResponse.newBuilder().setJoinOperationId(id.toString())
+            .setOutcome(ReserveOutcome.RESERVED);
+        for (var reply : java.util.List.of(result.build(), result.setHoldId("abc").build(),
+                result.setHoldId(UUID.randomUUID().toString()).setOutcome(ReserveOutcome.INSUFFICIENT_FUNDS).build(),
+                result.setOutcome(ReserveOutcome.RESERVED).setJoinOperationId(UUID.randomUUID().toString()).build())) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> CoinReservationClient.validateReserve(id, reply))
+                .isInstanceOf(InvalidCoinsResponseException.class);
+        }
+    }
+
+    @Test
     void closesChannelWhenSpringContextStops() {
         ManagedChannel channel = mock(ManagedChannel.class);
         try (var context = new AnnotationConfigApplicationContext()) {

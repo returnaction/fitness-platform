@@ -24,51 +24,48 @@ public class PublicationProcessor {
             return;
         }
         var operation = claimed.get();
-        switch (operation.getState()) {
-            case PENDING_RESERVE -> reserve(operation);
-            case RESERVED -> transactions.finalizeReserved(id);
-            case RELEASING -> release(operation);
-            default -> { }
+        try {
+            switch (operation.getState()) {
+                case PENDING_RESERVE -> reserve(operation);
+                case RESERVED -> transactions.finalizeReserved(id);
+                case RELEASING -> release(operation);
+                default -> { }
+            }
+        } catch (io.github.returnaction.fitness.challenge.publication.grpc.InvalidCoinsResponseException ex) {
+            transactions.requireReview(id, operation.getState(), "invalid_coins_response");
+        } catch (StatusRuntimeException ex) {
+            var status = ex.getStatus();
+            String reason = switch (status.getCode()) {
+                case UNAVAILABLE, DEADLINE_EXCEEDED, INTERNAL, UNKNOWN, CANCELLED, ABORTED, RESOURCE_EXHAUSTED -> null;
+                case FAILED_PRECONDITION -> switch (status.getDescription()) {
+                    case "hold_challenge_mismatch", "hold_not_releasable", "stake_set_sealed" -> status.getDescription();
+                    case null, default -> "failed_precondition";
+                };
+                case ALREADY_EXISTS -> "operation_id_conflict";
+                case NOT_FOUND -> "hold_not_found";
+                default -> status.getCode().name().toLowerCase(java.util.Locale.ROOT);
+            };
+            if (reason != null) {
+                transactions.requireReview(id, operation.getState(), reason);
+            }
         }
     }
 
     private void release(ChallengeCreationOperationEntity operation) {
-        try {
-            var result = coins.release(operation.getReleaseOperationId(), operation.getHoldId(),
-                operation.getChallengeId(), ReleaseReason.JOIN_NOT_CONFIRMED);
-            if (result.getOutcome() == ReleaseOutcome.RELEASED
-                && operation.getHoldId().toString().equals(result.getHoldId())
-                && operation.getReleaseOperationId().toString().equals(result.getReleaseOperationId())) {
-                transactions.confirmRelease(operation.getId());
-            }
-        } catch (StatusRuntimeException ignored) {
-            // Повтор использует сохранённый ID возврата.
-        }
+        coins.release(operation.getReleaseOperationId(), operation.getHoldId(),
+            operation.getChallengeId(), ReleaseReason.JOIN_NOT_CONFIRMED);
+        transactions.confirmRelease(operation.getId());
     }
 
     private void reserve(ChallengeCreationOperationEntity operation) {
         var id = operation.getId();
         var payload = mapper.readValue(operation.getPublicationPayload(), PublicationPayload.class);
-        try {
-            var result = coins.reserve(id, operation.getCreatorUserId(), operation.getChallengeId(), payload.program().stakeAmount());
-            if (!id.toString().equals(result.getJoinOperationId())) {
-                return;
-            }
-            switch (result.getOutcome()) {
-                case RESERVED -> {
-                    if (result.hasHoldId()) {
-                        transactions.recordReserve(id, UUID.fromString(result.getHoldId()), false);
-                    }
-                }
-                case INSUFFICIENT_FUNDS -> {
-                    if (!result.hasHoldId()) {
-                        transactions.recordReserve(id, null, true);
-                    }
-                }
-                default -> { }
-            }
-        } catch (StatusRuntimeException ignored) {
-            // До подтверждения результата сохраняются исходная команда и срок повтора.
+        var result = coins.reserve(id, operation.getCreatorUserId(), operation.getChallengeId(), payload.program().stakeAmount());
+        switch (result.getOutcome()) {
+            case RESERVED -> transactions.recordReserve(id, UUID.fromString(result.getHoldId()), false);
+            case INSUFFICIENT_FUNDS -> transactions.recordReserve(id, null, true);
+            case ACTIVE_HOLD_EXISTS -> transactions.requireReview(id, operation.getState(), "active_hold_exists");
+            default -> transactions.requireReview(id, operation.getState(), "invalid_coins_response");
         }
     }
 }

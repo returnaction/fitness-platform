@@ -62,6 +62,17 @@ public class PublicationTransactionService {
     }
 
     @Transactional
+    public void requireReview(UUID id, ChallengeCreationOperationState expected, String reason) {
+        var op = operations.lockOperation(id).orElseThrow();
+        if (op.getState() == expected && op.getReviewReason() == null) {
+            op.requireReview(reason, Instant.now());
+            org.slf4j.LoggerFactory.getLogger(PublicationTransactionService.class)
+                .warn("Publication requires review: operation={}, challenge={}, hold={}, reason={}",
+                    id, op.getChallengeId(), op.getHoldId(), reason);
+        }
+    }
+
+    @Transactional
     public void confirmRelease(UUID id) {
         var op = operations.lockOperation(id).orElseThrow();
         if (op.getState() == ChallengeCreationOperationState.RELEASING && op.getReviewReason() == null) {
