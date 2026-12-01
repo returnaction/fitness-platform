@@ -94,6 +94,10 @@ public class ChallengeCreationOperationEntity {
         this.updatedAt = now;
     }
 
+    public boolean awaitsResult(ChallengeCreationOperationState expected) {
+        return state == expected && reviewReason == null;
+    }
+
     public boolean availableAt(Instant now) {
         return nextAttemptAt != null && !nextAttemptAt.isAfter(now) && reviewReason == null;
     }

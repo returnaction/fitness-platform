@@ -225,9 +225,9 @@ class ChallengeServiceApplicationTest {
     @Test
     void finalizesReservedProgramOnce(@Autowired JdbcClient jdbc) {
         var op = prepare(Instant.now().plusSeconds(120));
-        transactions.recordReserve(op.getId(), UUID.randomUUID(), false);
-        transactions.finalizeReserved(op.getId());
-        transactions.finalizeReserved(op.getId());
+        transactions.confirmReservation(op.getId(), UUID.randomUUID());
+        transactions.finalizeReservedPublication(op.getId());
+        transactions.finalizeReservedPublication(op.getId());
         assertThat(operations.findById(op.getId()).orElseThrow().getState()).isEqualTo(ChallengeCreationOperationState.SUCCEEDED);
         var joined = jdbc.sql("""
             SELECT c.status, p.status AS participation, p.join_sequence, p.user_id, d.day_number, t.position,
@@ -245,8 +245,8 @@ class ChallengeServiceApplicationTest {
     void retriesExpiredPublicationReleaseWithDurableId(@Autowired JdbcClient jdbc) {
         var op = prepare(Instant.EPOCH);
         var hold = UUID.randomUUID();
-        transactions.recordReserve(op.getId(), hold, false);
-        transactions.finalizeReserved(op.getId());
+        transactions.confirmReservation(op.getId(), hold);
+        transactions.finalizeReservedPublication(op.getId());
         var releasing = operations.findById(op.getId()).orElseThrow();
         assertThat(releasing.getState()).isEqualTo(ChallengeCreationOperationState.RELEASING);
         var command = releasing.getReleaseOperationId();
@@ -270,8 +270,8 @@ class ChallengeServiceApplicationTest {
     @Test
     void stopsReleaseOnHoldMismatch() {
         var op = prepare(Instant.EPOCH);
-        transactions.recordReserve(op.getId(), UUID.randomUUID(), false);
-        transactions.finalizeReserved(op.getId());
+        transactions.confirmReservation(op.getId(), UUID.randomUUID());
+        transactions.finalizeReservedPublication(op.getId());
         when(coinReservationClient.release(any(), any(), any(), any()))
             .thenThrow(Status.FAILED_PRECONDITION.withDescription("hold_challenge_mismatch").asRuntimeException());
         publication.resumePublication(op.getId());
@@ -308,7 +308,7 @@ class ChallengeServiceApplicationTest {
     @Test
     void replacementWorkerResumesCommittedReservation() {
         var op = prepare(Instant.now().plusSeconds(120));
-        transactions.recordReserve(op.getId(), UUID.randomUUID(), false);
+        transactions.confirmReservation(op.getId(), UUID.randomUUID());
         try (var replacement = new AnnotationConfigApplicationContext()) {
             replacement.setParent(web);
             replacement.register(ChallengePublicationService.class, PublicationRecoveryWorker.class);
@@ -425,11 +425,11 @@ class ChallengeServiceApplicationTest {
             .header("Authorization", bearer(op.getCreatorUserId()));
         var mvc = mvc();
         mvc.perform(request).andExpect(MockMvcResultMatchers.jsonPath("$.status").value("PENDING"));
-        transactions.recordReserve(op.getId(), UUID.randomUUID(), false);
-        transactions.finalizeReserved(op.getId());
+        transactions.confirmReservation(op.getId(), UUID.randomUUID());
+        transactions.finalizeReservedPublication(op.getId());
         mvc.perform(request).andExpect(MockMvcResultMatchers.jsonPath("$.result.challengeId").value(op.getChallengeId().toString()));
         var failed = prepare(Instant.now().plusSeconds(120));
-        transactions.recordReserve(failed.getId(), null, true);
+        transactions.rejectInsufficientFunds(failed.getId());
         var failure = MockMvcRequestBuilders.get(path + failed.getId())
             .header("Authorization", bearer(failed.getCreatorUserId()));
         mvc.perform(failure).andExpect(MockMvcResultMatchers.status().isOk())
@@ -458,10 +458,10 @@ class ChallengeServiceApplicationTest {
                                @Autowired JdbcClient jdbc) {
         var op = prepare(Instant.now().plusSeconds(expire ? 4 : 120));
         var hold = UUID.randomUUID();
-        transactions.recordReserve(op.getId(), hold, false);
+        transactions.confirmReservation(op.getId(), hold);
         try {
             CommitFaultDriver.fault.set(failure);
-            Assertions.assertThatThrownBy(() -> transactions.finalizeReserved(op.getId()))
+            Assertions.assertThatThrownBy(() -> transactions.finalizeReservedPublication(op.getId()))
                 .isInstanceOf(RuntimeException.class);
             assertThat(CommitFaultDriver.fault.get()).isEqualTo(CommitFaultDriver.Fault.OFFLINE);
             Assertions.assertThatThrownBy(() -> publication.resumePublication(op.getId()))
@@ -530,9 +530,9 @@ class ChallengeServiceApplicationTest {
     void checksStartAtFinalization(int offset) {
         Instant start = Instant.parse("2030-01-02T03:04:05Z");
         var op = prepare(start);
-        transactions.recordReserve(op.getId(), UUID.randomUUID(), false);
+        transactions.confirmReservation(op.getId(), UUID.randomUUID());
         when(clock.instant()).thenReturn(start.plusSeconds(offset));
-        transactions.finalizeReserved(op.getId());
+        transactions.finalizeReservedPublication(op.getId());
         var saved = operations.findById(op.getId()).orElseThrow();
         assertThat(saved.getState()).isEqualTo(offset < 0 ? ChallengeCreationOperationState.SUCCEEDED : ChallengeCreationOperationState.RELEASING);
     }

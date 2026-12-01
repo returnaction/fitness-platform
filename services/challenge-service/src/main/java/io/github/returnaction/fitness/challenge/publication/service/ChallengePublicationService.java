@@ -112,8 +112,8 @@ public class ChallengePublicationService {
             var result = coins.reserve(id, operation.getCreatorUserId(), operation.getChallengeId(),
                 payload.program().stakeAmount());
             switch (result.getOutcome()) {
-                case RESERVED -> transactions.recordReserve(id, UUID.fromString(result.getHoldId()), false);
-                case INSUFFICIENT_FUNDS -> transactions.recordReserve(id, null, true);
+                case RESERVED -> transactions.confirmReservation(id, UUID.fromString(result.getHoldId()));
+                case INSUFFICIENT_FUNDS -> transactions.rejectInsufficientFunds(id);
                 case ACTIVE_HOLD_EXISTS -> transactions.requireReview(id, PENDING_RESERVE, "active_hold_exists");
                 default -> transactions.requireReview(id, PENDING_RESERVE, "invalid_coins_response");
             }
@@ -124,7 +124,7 @@ public class ChallengePublicationService {
 
     private void finalizeReservedPublication(UUID id) {
         if (transactions.tryStartAttempt(id, RESERVED).isPresent()) {
-            transactions.finalizeReserved(id);
+            transactions.finalizeReservedPublication(id);
         }
     }
 
