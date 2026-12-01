@@ -1,7 +1,7 @@
 # План реализации: доступные публичные челленджи и вступление
 
 > **Спецификация:** [024 — Доступные публичные челленджи и вступление](spec.md)  
-> **Статус:** draft  
+> **Статус:** approved
 > **Связанные документы system-design:** [границы сервисов](../../system-design/decisions/0001-new-project-and-domain-boundaries.md), [межсервисные вызовы](../../system-design/decisions/0002-service-communication.md), [расписание](../../system-design/services/challenge/60-challenge-schedule-and-access.md)
 
 ## Краткое решение
@@ -34,13 +34,13 @@ Challenge проверяет условия вступления, сохраня
 
 | Маршрут | Операция и наблюдаемый результат | Состояние контракта |
 |---|---|---|
-| Клиент → Gateway → Challenge, `GET /api/v1/challenges` | `listJoinableChallenges`. Bearer, `limit` от 1 до 100, по умолчанию 20, необязательный UUID `cursor`. `200` содержит `items` и `nextCursor`. | Записан в Challenge OpenAPI 1.1.0, подключён ссылкой в Gateway OpenAPI 1.3.0. Совместимость открыта. |
+| Клиент → Gateway → Challenge, `GET /api/v1/challenges` | `listJoinableChallenges`. Bearer, `limit` от 1 до 100, по умолчанию 20, необязательный UUID `cursor`. `200` содержит `items` и `nextCursor`. | Записан в Challenge OpenAPI 1.1.0, подключён ссылкой в Gateway OpenAPI 1.3.0. Проверено в T001. |
 | Клиент → Gateway → Challenge, `POST /api/v1/challenges/{challengeId}/joins` | `joinChallenge`. Bearer, UUID в `Idempotency-Key`, тело `{}`. Успех — `200` с `challengeId` и `participationStatus: JOINED`. Для сохранённой незавершённой попытки — `202` с `operationId`, `status: PENDING` и `statusUrl`. | Маршрут записан в Challenge и Gateway. |
-| Клиент → Gateway → Challenge, `GET /api/v1/challenge-operations/{operationId}` | `getChallengeCreationOperation`. Владельцу — `200` с `PENDING`, `SUCCEEDED` и результатом либо `FAILED` и причиной. Для неизвестной и чужой операции — одинаковый `404 operation_not_found`. | Путь и `operationId` записаны. Предложено уточнить описание `PENDING`. Проверка совместимости с результатами `createChallenge` из 021 открыта. |
+| Клиент → Gateway → Challenge, `GET /api/v1/challenge-operations/{operationId}` | `getChallengeCreationOperation`. Владельцу — `200` с `PENDING`, `SUCCEEDED` и результатом либо `FAILED` и причиной. Для неизвестной и чужой операции — одинаковый `404 operation_not_found`. | Путь и `operationId` записаны. Описание PENDING и совместимость с результатами 021 проверены в T001. |
 | Gateway → Identity, gRPC по mTLS | `CheckSession(request_id, user_id, session_id)` возвращает состояние сессии и время проверки. Недействительная сессия даёт `401`, недоступность проверки — `503 identity_unavailable` от Gateway. | Действующий `contracts/proto/identity-session-v1.proto`, v1. |
 | Challenge → Coins, gRPC по mTLS | `ReserveCoinsForParticipation(join_operation_id, user_id, challenge_id, amount)` и `ReleaseReservedCoins(release_operation_id, hold_id, challenge_id, JOIN_NOT_CONFIRMED)`. При повторе каждой команды сохраняются её ID и параметры. | Действующий `contracts/proto/coins-challenge-reservations-v1.proto`, v1. |
 
-**Проверка совместимости уже записанных Challenge 1.1.0, Gateway 1.3.0 и индекса остаётся открытой.** После согласованного применения сверить фактический diff, разрешение внешних `$ref` Gateway, методы, пути, `operationId`, примеры и прежние ответы публикации 021. После успешной проверки зафиксировать SHA-256 согласованных файлов в UTF-8 без BOM с переводами строк LF. До этого задачи передачи остаются `pending`. [Индекс контрактов](../../contracts/README.md) · [Правила передачи по ID](../023-takt-orchestration/plan.md#передача-задачи-по-id)
+Совместимость контрактов Challenge и Gateway для 024 проверена в T001. [Результаты и SHA-256](verification.md).
 
 ## Надёжность и безопасность
 
@@ -51,7 +51,7 @@ Challenge проверяет условия вступления, сохраня
 
 ## Проверка
 
-На этапе анализа сверены контракты, маршруты Gateway, код проверки сессии, транзакции публикации, ограничения таблицы участников и существующие тестовые сценарии Coins и Identity. Ниже приведена **предстоящая локальная приёмка**. Сборка, машинная проверка совместимости, проверка границы срока и сквозные тесты 024 остаются открытыми. [Тесты Coins](../../services/coins-service/src/test/java/io/github/returnaction/fitness/coins/stake/StakeReservationIntegrationTest.java) · [Тесты Identity](../../services/identity-service/src/test/java/io/github/returnaction/fitness/identity/session/grpc/SessionVerificationGrpcServiceTest.java)
+На этапе анализа сверены контракты, маршруты Gateway, код проверки сессии, транзакции публикации, ограничения таблицы участников и существующие тестовые сценарии Coins и Identity. Ниже приведена **предстоящая локальная приёмка**. Сборка, проверка границы срока и сквозные тесты 024 остаются открытыми. [Тесты Coins](../../services/coins-service/src/test/java/io/github/returnaction/fitness/coins/stake/StakeReservationIntegrationTest.java) · [Тесты Identity](../../services/identity-service/src/test/java/io/github/returnaction/fitness/identity/session/grpc/SessionVerificationGrpcServiceTest.java)
 
 | Проверка | Действия и ожидаемый результат |
 |---|---|

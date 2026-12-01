@@ -64,7 +64,7 @@ specs/
 
 ## Текущий статус
 
-Активной спецификации нет. [022 — создание челленджа в мобильном приложении](022-mobile-challenge-creation/spec.md) реализована в ветке `53-challenge-drafts-spec`. [Результаты локальной приёмки 022](022-mobile-challenge-creation/verification.md). Серверная часть описана в [021](021-challenge-creation/verification.md).
+Активна [024 — доступные челленджи и вступление](024-challenge-discovery-and-join/spec.md), статус `approved`. [022 — создание челленджа в мобильном приложении](022-mobile-challenge-creation/spec.md) реализована в ветке `53-challenge-drafts-spec`. [Результаты локальной приёмки 022](022-mobile-challenge-creation/verification.md). Серверная часть описана в [021](021-challenge-creation/verification.md).
 
 [023 — оркестрация backend-задач через TAKT и Codex](023-takt-orchestration/spec.md) — черновик (`draft`).
 

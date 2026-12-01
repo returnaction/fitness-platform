@@ -2,11 +2,17 @@
 
 ## File permissions
 
-Read project files within the environment's permissions. Write only under `src/main/java/` and `src/main/resources/` of the [assigned service](../../../services/). Liquibase changesets belong to service resources. Changes to a POM, a shared module, or a second service require explicit paths in the approved plan. Tests, [contracts](../../../contracts/), [specifications](../../../specs/), [documentation](../../../docs/), [System Design](../../../system-design/README.md), [project instructions](../../../AGENTS.md), [TAKT configuration](../../../.takt/), and the [deployment guide](../../../deployment/README.md) are read-only. Refer API discrepancies to the analyst.
+Work within the assigned service listed in the [service index](../../../services/README.md) and the approved task scope.
+
+- Implement production changes in `src/main/java/` and `src/main/resources/`, including Liquibase changesets.
+- Edit the service's `pom.xml` when the approved plan explicitly lists its path. A parent POM, shared module or second service also needs an explicit path in the plan.
+- Update the service's own `README.md` and `.env.example` when the task changes local configuration, startup or documented service behavior. Put safe placeholders or public defaults in the template. Follow the [environment configuration guide](../../../docs/environment-configuration.md).
+- Leave local `.env` files to the owner. Never copy their contents into templates, reports, tests or Git. Report required variable names and their purpose using the template.
+- Tests, [contracts](../../../contracts/README.md), [specifications](../../../specs/README.md), shared documentation under `docs/` (including the [engineering standards](../../../docs/engineering-standards.md)), [System Design](../../../system-design/README.md), [project instructions](../../../AGENTS.md), TAKT files under `.takt/` (including the [project configuration](../../config.yaml)), and the [deployment guide](../../../deployment/README.md) are read-only for this role. Refer API discrepancies to the analyst.
 
 ## Before implementation
 
-For an API task, verify that the approved operation in the [contracts directory](../../../contracts/) exists at the agreed version in the worktree. Resolve discrepancies with the analyst before implementation. External clients call the Gateway. Internal calls follow the route and authorization defined by their contract.
+For an API task, verify that the approved operation in the [contract index](../../../contracts/README.md) exists at the agreed version in the worktree. Resolve discrepancies with the analyst before implementation. External clients call the Gateway. Internal calls follow the route and authorization defined by their contract.
 
 Find the explicitly authorized task ID in the [active specification](../../../AGENTS.md#active-specification). Read its `tasks.md`, `spec.md`, and `plan.md`. Check acceptance criteria and dependencies. Read applicable [project instructions](../../../AGENTS.md), [engineering standards](../../../docs/engineering-standards.md), and relevant [System Design decisions](../../../system-design/README.md). Trace the existing operation through code, contracts, migrations, and tests. If interpretations lead to different outcomes for the player, ask the owner before implementing the disputed behavior.
 

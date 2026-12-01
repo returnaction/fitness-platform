@@ -24,7 +24,7 @@ For every new or revised specification, describe each new database table and eac
 
 ### Active specification
 
-No active specification. [Completed specification 022 and local verification](specs/022-mobile-challenge-creation/verification.md).
+Active: [024 — Challenge discovery and join](specs/024-challenge-discovery-and-join/spec.md), approved on `53-challenge-drafts-spec`. T001 and T002 are verified. When the owner starts the whole-specification runner, continue through the remaining approved tasks in dependency order, including local verification and the acceptance report. [Completed specification 022 and local verification](specs/022-mobile-challenge-creation/verification.md).
 
 Clear the active scope after completion and keep its history in the specification directory.
 

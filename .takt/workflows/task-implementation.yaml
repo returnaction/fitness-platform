@@ -1,0 +1,64 @@
+name: task-implementation
+description: Implement one approved task, verify it and route findings back to their owner.
+initial_step: implement
+max_steps: 15
+steps:
+  - name: implement
+    persona: backend-developer
+    edit: true
+    pass_previous_response: true
+    instruction: |
+      Implement the one authorized task from {task} in the current working tree.
+      Read the referenced spec, plan, task, standards and existing code. On a return
+      visit resolve the concrete findings from the previous response. Follow the service file permissions in the developer persona. Preserve all pre-existing edits.
+      No commits, deployment, user databases or work on later tasks.
+      Report changed files, fixes and what the tester should verify.
+    rules:
+      - condition: Implementation is present and ready for testing
+        next: test
+      - condition: Cannot proceed within the approved scope
+        next: ABORT
+  - name: test
+    persona: test-engineer
+    edit: true
+    pass_previous_response: true
+    instruction: |
+      Verify {task} in the assigned checkout against the actual diff and the previous response.
+      On a return visit, address the reported finding and identify the test that catches it.
+      Add or repair tests only in the assigned test directories. Run the relevant
+      checks, including real PostgreSQL when required, on isolated disposable
+      test data only. Never run migrations against an existing user database.
+      Report exact commands, executed test counts, skips, and evidence per criterion.
+      On a product defect send file, observed result, expected result and reproduction.
+      Treat missing evidence or skipped required checks as incomplete.
+    rules:
+      - condition: All applicable checks executed and passed
+        next: review
+      - condition: Production code needs a correction
+        next: implement
+      - condition: Required verification is blocked
+        next: ABORT
+  - name: review
+    persona: code-reviewer
+    edit: false
+    pass_previous_response: true
+    instruction: |
+      Review the implementation and test diff for {task}, together with the latest
+      test evidence. Inspect actual files and distinguish existing unrelated changes.
+      Check the assigned checkout, spec and any open findings in the verification record.
+      Use the current diff and fresh results to decide whether each finding is resolved.
+      Report exactly one disposition. If there is a concrete production defect,
+      return FIX_CODE with file, expected behavior and reproduction. Otherwise if
+      there is a test gap, return FIX_TEST with the missing scenario. Include
+      tool failures separately. After fixes, review again with fresh test evidence.
+      Use BLOCKED only if there are no actionable findings and evidence is missing.
+      Use APPROVED only when all required evidence is available and correct.
+    rules:
+      - condition: FIX_CODE - concrete production defect
+        next: implement
+      - condition: FIX_TEST - concrete test gap or test defect
+        next: test
+      - condition: APPROVED - requirements verified and no findings
+        next: COMPLETE
+      - condition: BLOCKED - no actionable findings and required evidence missing
+        next: ABORT

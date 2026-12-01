@@ -1,0 +1,10 @@
+databaseChangeLog:
+  - changeSet:
+      id: 006-create-challenge-join-operations
+      author: returnaction
+      dbms: postgresql
+      changes:
+        - sqlFile:
+            path: 006-create-challenge-join-operations.sql
+            relativeToChangelogFile: true
+            stripComments: false

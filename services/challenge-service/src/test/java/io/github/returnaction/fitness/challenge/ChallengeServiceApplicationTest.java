@@ -518,7 +518,8 @@ class ChallengeServiceApplicationTest {
     @BeforeEach
     void resetPublicationFixtures(@Autowired JdbcClient jdbc) {
         jdbc.sql("""
-            TRUNCATE challenge_tasks, challenge_days, challenge_participants, challenges, challenge_creation_operations
+            TRUNCATE challenge_tasks, challenge_days, challenge_participants, challenge_join_operations,
+                     challenges, challenge_creation_operations
             """).update();
         when(clock.instant()).thenAnswer(call -> Instant.now());
     }
