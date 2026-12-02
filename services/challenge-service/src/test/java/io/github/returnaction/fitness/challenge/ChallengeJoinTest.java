@@ -217,6 +217,10 @@ class ChallengeJoinTest {
                 .andExpect(jsonPath("$.error.code").value("challenge_full"));
             join(loser, group, loser.equals(player) ? key : otherKey).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.error.code").value("challenge_full"));
+            join(winner, group, winner.equals(player) ? key : otherKey).andExpect(status().isOk())
+                .andExpect(jsonPath("$.challengeId").value(group.toString()))
+                .andExpect(jsonPath("$.participationStatus").value("JOINED"));
+            assertThat(participants()).isEqualTo(2);
             verify(coins, times(2)).release(release, holds.get(loser), group, ReleaseReason.JOIN_NOT_CONFIRMED);
             verify(coins).reserve(operation(winner), winner, group, 10);
             verify(coins).reserve(id, loser, group, 10);

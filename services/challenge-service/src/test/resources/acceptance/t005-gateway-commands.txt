@@ -1,0 +1,494 @@
+T005 — 53-challenge-drafts-spec, a699e79. 2026-12-02. Изолированные тестовые данные.
+Maven Wrapper
+.\mvnw.cmd verify
+Первый запуск остановился при создании C:\.m2\repository. Для повторного прогона использованы копия локального кэша зависимостей внутри рабочего каталога и временный каталог Java.
+$cache=(Resolve-Path target/t005-4839764f-m2).Path
+$jtemp=(Resolve-Path target/t005-4839764f-jtmp).Path
+$env:JAVA_TOOL_OPTIONS="-Djava.io.tmpdir=$jtemp"
+.\mvnw.cmd -o "-Dmaven.repo.local=$cache" verify
+.\mvnw.cmd -o "-Dmaven.repo.local=$cache" -pl services/gateway-service,services/challenge-service,services/identity-service,services/accounts-service,services/coins-service,services/exercise-catalog-service -am package -DskipTests
+Валидация контрактов (openapi-spec-validator 0.7.2, PyYAML 6.0.3, jsonschema 4.26.0)
+python -m openapi_spec_validator contracts/openapi/challenge-v1.yaml
+python -m openapi_spec_validator contracts/openapi/gateway-v1.yaml
+Обе команды вернули OK. 25 примеров и 82 ответа проверены по схемам Challenge.
+Стенд
+initdb -D $trialData -U t005 --auth=scram-sha-256 --encoding=UTF8 --pwfile=$pwPath
+postgres -D target/t005-4839764f-pg -h 127.0.0.1 -p 62967
+pg_ctl -D target/t005-4839764f-pg stop -m fast -w -t 10
+Сервисы запущены с временными сертификатами, JDBC-профилем e2e и раздельными временными базами. Исходные кошельки созданы при регистрации, остатки заданы SQL только в изолированной базе. Для проверки точного равенства подставлены часы в тестовой базе. Первичный тест регрессии использует созданную публикацию. Проверка обновления использует fixture publication-before-join.sql, загруженный после первых пяти changeset. В тесте чужого резерва отдельный активный резерв подготовлен и снят SQL для проверки поведения конкурирующей операции.
+Полный журнал содержит прерванные попытки самой проверки. Шаг 5 исправил затенение Python-функции в шаге 4. Шаг 8 выполнил миграцию через Java API после отсутствия picocli для CLI. В шагах 12–14 подтверждено совпадение 404 при исключении уникального requestId. Последний повтор устранил ошибку кодировки консоли.
+В источниках проекта изменений нет. Контроль упаковки сравнил содержимое классов, ресурсов и вложенных зависимостей всех шести JAR с повторной сборкой, исключив файлы манифеста и pom.properties.
+Выполненные команды запуска и приёмки ниже. Требуют нового одноразового кластера, отдельного временного пароля и случайного порта.
+import os,time,sys,types,tempfile,uuid,subprocess,runpy,textwrap,traceback
+from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
+P=Path.cwd()
+tmp=Path(tempfile.gettempdir())
+port=(P/'target/t005-4839764f-pg-port').read_text().strip()
+password=(tmp/'t005-4839764f-pw').read_text().strip()
+os.environ.update(PGHOST='127.0.0.1',PGPORT=port,PGUSER='t005',PGPASSWORD=password,PGDATABASE='postgres',SERVER_ADDRESS='127.0.0.1',JAVA_TOOL_OPTIONS='-Xmx250m -XX:ActiveProcessorCount=2')
+suite=runpy.run_path('scripts/verify-challenge-publication-e2e.py')
+f=suite['fixture']; run=f['run']
+def sql(db,q):
+    return run('psql','-X','-d',db,'-Atq','-v','ON_ERROR_STOP=1','-c',q)
+def create(db):
+    if sql('postgres',f"select count(*) from pg_database where datname='{db}'")=='0':
+        run('createdb',db)
+for db in ('test_identity','test_accounts','test_coins','test_catalog','test_challenge'): create(db)
+def existing(*args):
+    if args[:2]==('docker','exec') and args[3]=='createdb':
+        return
+    return run(*args)
+f['run']=existing
+suite['verify'].__globals__['sql']=lambda c,d,q:sql(d,q)
+def verify(gateway,container,stack):
+    glob=dict(suite=suite,f=f,gateway=gateway,stack=stack,sql=sql,uuid=uuid,time=time,ThreadPoolExecutor=ThreadPoolExecutor,request=f['request_json'],run=run,os=os,Path=Path,subprocess=subprocess)
+    print('GATEWAY READY',flush=True)
+    for i in range(1,30):
+        src=tmp/('t005-4839764f-action'+str(i)+'.py')
+        stop=tmp/'t005-4839764f-stop'
+        while not src.exists() and not stop.exists(): time.sleep(.2)
+        if stop.exists(): break
+        try: exec(src.read_text(encoding='utf-8-sig'),glob)
+        except Exception as e: traceback.print_exc()
+        print('ACTION DONE',i,flush=True)
+    stack['coins_gate'].close()
+directory=Path(tempfile.mkdtemp(prefix='t005-4839764f-'))
+challenge_suite=types.SimpleNamespace(start_services=suite['start_services'],verify=verify)
+ctx=dict(f['main'].__globals__,directory=directory,database_port=port,password=password,container=None,challenge_suite=challenge_suite)
+source=Path('scripts/verify-daily-reward-e2e.py').read_text(encoding='utf8')
+startcode=source[source.index('            ports = {}'):source.index('            if challenge_suite:\n                challenge_suite.verify')]
+startcode=textwrap.dedent(startcode).replace('"DATABASE_USERNAME": "postgres"','"DATABASE_USERNAME": "t005"').replace('"DATABASE_PASSWORD": "temporary-test-password"','"DATABASE_PASSWORD": password')
+try:
+    f['certificates'](directory,('challenge',))
+    exec(startcode,ctx)
+    verify(ctx['gateway'],None,ctx['stack'])
+finally:
+    for proc,log in reversed(f['PROCESSES']):
+        if proc.poll() is None: proc.terminate();proc.wait()
+        log.close()
+
+
+
+=== 1 ===
+import json
+from datetime import datetime,timezone
+def key(): return str(uuid.uuid4())
+def ch(q): return sql('test_challenge',q)
+def co(q): return sql('test_coins',q)
+def player(n=30):
+    obj=f['register'](gateway,key()+'@example.com'); u=obj['user']['id'];t=obj['session']['accessToken']
+    co(f"update coin_wallets set available_balance={int(n)} where user_id='{u}'")
+    return u,t
+def http(path,t,verb='GET',body=None,k=None):
+    s,h,b=request(gateway+'/api/v1/'+path,verb,body,t,k)
+    print(verb,path,s,json.dumps(b,ensure_ascii=True),flush=True)
+    return s,b
+def make(a):
+    s,b=http('challenges',a[1],'POST',suite['program']('HEAD_TO_HEAD',1),key());assert s==201
+    return b['challengeId']
+def join(group,p,k,body=None):
+    return http('challenges/'+group+'/joins',p[1],'POST',body,k)
+def userop(p,k):
+    return ch(f"select id from challenge_join_operations where user_id='{p[0]}' and idempotency_key='{k}'")
+def read(t,op):return http('challenge-operations/'+op,t)
+def dbrows(g):
+    for query,func in [(f"select user_id,join_sequence,joined_at from challenge_participants where challenge_id='{g}' order by join_sequence",ch),(f"select user_id,status,failure_code from challenge_join_operations where challenge_id='{g}'",ch),(f"select user_id,amount,status from coin_holds where challenge_id='{g}'",co),(f"select user_id,entry_type,available_delta,locked_delta from coin_ledger_entries where challenge_id='{g}' order by created_at",co),(f"select kind,count(*) from coin_stake_operations where challenge_id='{g}' group by kind",co)]:
+        print(query,func(query),flush=True)
+author=player(200);p=player();q=player()
+g=make(author)
+op=ch(f"select id from challenge_creation_operations where challenge_id='{g}'")
+assert read(author[1],op)[1]['result']['challengeId']==g
+assert http('challenges',author[1])[1]['items']==[]
+assert http('challenges',p[1])[1]['items'][0]['challengeId']==g
+gate=stack['coins_gate'];kp=key();kq=key()
+with ThreadPoolExecutor(2) as pool:
+    gate.block()
+    try:
+        aa=pool.submit(join,g,p,kp);bb=pool.submit(join,g,q,kq,{'ignored':1})
+        end=time.monotonic()+1.6
+        while int(co(f"select count(*) from coin_holds where challenge_id='{g}'"))<3 and time.monotonic()<end:time.sleep(.03)
+    finally:gate.release()
+    aa.result();bb.result()
+time.sleep(1)
+dbrows(g)
+for u,t in (p,q):
+    print('wallet',u,co(f"select available_balance,locked_balance from coin_wallets where user_id='{u}'"))
+op1=userop(p,kp)
+read(p[1],op1);read(q[1],op1);read(q[1],key())
+join(g,p,kp);join(g,q,kq)
+http('challenges',p[1])
+
+
+
+=== 2 ===
+from concurrent.futures import ThreadPoolExecutor
+def wait(check,timeout=12):
+    until=time.monotonic()+timeout
+    while time.monotonic()<until:
+        if check():return
+        time.sleep(.06)
+    raise TimeoutError('condition did not occur')
+def schedule(x,seconds):
+    return ch(f"update challenges set start_mode='AT_SCHEDULE',scheduled_start_at=clock_timestamp()+interval '{int(seconds)} seconds' where id='{x}' returning scheduled_start_at")
+ch("""create table t005_transitions (op uuid, phase text, observed timestamptz, next_at timestamptz);
+create function t005_track() returns trigger language plpgsql as $$begin insert into t005_transitions values(new.id,new.status,clock_timestamp(),new.next_attempt_at);return new;end$$;
+create trigger t005_track after insert or update on challenge_join_operations for each row execute function t005_track()""")
+def phases(k):
+    print(ch(f"select phase,observed,next_at from t005_transitions where op=(select id from challenge_join_operations where idempotency_key='{k}') order by observed"))
+r=player(); gr=make(author); kr=key()
+print('deadline',schedule(gr,4))
+with ThreadPoolExecutor(1) as pool:
+    gate.block()
+    try:
+        job=pool.submit(join,gr,r,kr)
+        wait(lambda: co(f"select count(*) from coin_holds where user_id='{r[0]}' and challenge_id='{gr}'")=='1',1.8)
+        lock=subprocess.Popen(['psql','-X','-d','test_challenge','-Atq','-c',f"begin;select id from challenges where id='{gr}' for update;select pg_sleep(5);commit"],env=dict(os.environ,PGAPPNAME='T005-seat-lock'),stdout=subprocess.DEVNULL)
+        wait(lambda: ch("select count(*) from pg_stat_activity where application_name='T005-seat-lock' and wait_event='PgSleep'")=='1',1.2)
+        gate.release()
+        wait(lambda: ch("select count(*) from pg_stat_activity where wait_event_type='Lock' and query ilike '%for%update%'")!='0',2)
+        gate.block()
+        print('observed blocked decision',ch('select clock_timestamp()'))
+        lock.wait(timeout=10)
+        job.result(timeout=10)
+        print('released in Coins',co(f"select status from coin_holds where user_id='{r[0]}' and challenge_id='{gr}'"))
+    finally:gate.release()
+ops=userop(r,kr)
+suite['restart_service'](stack,'challenge')
+suite['await_operation'](gateway,r[1],ops,'FAILED')
+read(r[1],ops); join(gr,r,kr);phases(kr); dbrows(gr)
+print('wallet after release',co(f"select available_balance,locked_balance from coin_wallets where user_id='{r[0]}'"))
+
+
+
+=== 3 ===
+late=make(author); kl=key()
+ch(f"""create function t005_delay_insert() returns trigger language plpgsql as $$begin if new.challenge_id='{late}' then perform pg_sleep(greatest(0,extract(epoch from ((select scheduled_start_at from challenges where id=new.challenge_id)-clock_timestamp())))+0.4); end if;return new;end$$;
+create trigger t005_delay before insert on challenge_participants for each row execute function t005_delay_insert()""")
+print('deadline',schedule(late,4))
+sl,bl=join(late,r,kl)
+print('HTTP received',ch('select clock_timestamp()'));assert sl==200
+dbrows(late);phases(kl)
+lost=make(author);u=player(); ku=key()
+gate.block()
+try:
+    with ThreadPoolExecutor(1) as pool:
+        future=pool.submit(join,lost,u,ku)
+        wait(lambda: co(f"select count(*) from coin_holds where user_id='{u[0]}' and challenge_id='{lost}'")=='1')
+        assert join(lost,u,ku)[0]==202
+        assert join(lost,u,key())[1]['error']['code']=='join_in_progress'
+        s,body=future.result(); assert s==202
+        read(u[1],userop(u,ku))
+        proc,env,directory=stack['challenge'];proc.terminate();proc.wait()
+finally:gate.release()
+suite['restart_service'](stack,'challenge')
+suite['await_operation'](gateway,u[1],userop(u,ku),'SUCCEEDED')
+read(u[1],userop(u,ku));join(lost,u,ku);dbrows(lost);phases(ku)
+
+
+
+=== 4 ===
+poor=player(0); g1=make(author);g2=make(author);g3=make(author)
+ch(f"update challenges set status='CANCELLED' where id='{g3}'")
+ch(f"update challenges set mode='GROUP',max_participants=null,start_mode='AT_SCHEDULE',scheduled_start_at=pg_catalog.clock_timestamp()+interval '1 hour' where id='{g2}'")
+ids=sorted([g1,g2]); page=http('challenges?limit=1',poor[1])[1]; assert [v['challengeId'] for v in page['items']]==ids[:1] and page['nextCursor']==ids[0]
+page=http('challenges?limit=1&cursor='+ids[0],poor[1])[1];assert [v['challengeId'] for v in page['items']]==ids[1:] and page['nextCursor'] is None
+http('challenges?limit=101',poor[1]); join(g3,poor,key());join(g1,author,key())
+ki=key();assert join(g1,poor,ki)[1]['error']['code']=='insufficient_coins'
+co(f"update coin_wallets set available_balance=30 where user_id='{poor[0]}'")
+assert join(g1,poor,ki)[1]['error']['code']=='insufficient_coins'
+assert join(g2,poor,ki)[1]['error']['code']=='idempotency_key_conflict'
+assert join(g1,poor,key())[0]==200
+import http.client
+from urllib.parse import urlparse
+gd=make(author);kd=key()
+conn=http.client.HTTPConnection(urlparse(gateway).hostname,urlparse(gateway).port)
+conn.request('POST','/api/v1/challenges/'+gd+'/joins',headers={'Authorization':'Bearer '+poor[1],'Idempotency-Key':kd})
+conn.close()
+wait(lambda:ch(f"select count(*) from challenge_join_operations where idempotency_key='{kd}' and status='CONFIRMED'")=='1')
+assert join(gd,poor,kd)[0]==200;dbrows(gd)
+
+
+
+=== 5 ===
+from http import client as hc
+from urllib.parse import urlparse
+import tempfile
+ac=Path(tempfile.gettempdir())
+act=(ac/'t005-4839764f-action1.py').read_text(encoding='utf-8-sig')
+exec(act[act.index('def http('):act.index('def make(')])
+act=(ac/'t005-4839764f-action4.py').read_text(encoding='utf-8-sig')
+exec(act[act.index('gd=make'):].replace('http.client.HTTPConnection','hc.HTTPConnection'))
+ge=make(author); ke=key(); pe=player()
+ch("alter database test_challenge set search_path=public,pg_catalog")
+ch(f"""create function public.clock_timestamp() returns timestamptz language sql volatile as $$
+select coalesce((select c.scheduled_start_at from public.challenge_join_operations o join public.challenges c on c.id=o.challenge_id where o.idempotency_key='{ke}' and o.status in ('RESERVED','RELEASING')),pg_catalog.clock_timestamp())$$""")
+suite['restart_service'](stack,'challenge')
+print('controlled deadline',schedule(ge,3))
+assert join(ge,pe,ke)[1]['error']['code']=='scheduled_start_passed'
+phases(ke)
+print('exact equality',ch(f"select t.next_at=c.scheduled_start_at,t.next_at,c.scheduled_start_at from t005_transitions t join challenge_join_operations o on o.id=t.op join challenges c on c.id=o.challenge_id where o.idempotency_key='{ke}' and t.phase='RELEASING' order by t.observed limit 1"))
+dbrows(ge)
+ch("drop function public.clock_timestamp();alter database test_challenge reset search_path")
+
+
+
+=== 6 ===
+import socket,threading,struct
+from contextlib import suppress
+pgport=int(os.environ['PGPORT'])
+class CommitGate:
+    def __init__(self):
+        self.mode=None
+        self.hit=threading.Event()
+        self.sock=socket.socket()
+        self.sock.bind(('127.0.0.1',0))
+        self.port=self.sock.getsockname()[1]
+        self.sock.listen()
+        threading.Thread(target=self.accept,daemon=True).start()
+    def accept(self):
+        while True:
+            try: a,_=self.sock.accept()
+            except OSError:return
+            b=socket.create_connection(('127.0.0.1',pgport))
+            state={'insert':False}
+            for first,second,reply in [(a,b,False),(b,a,True)]:
+                threading.Thread(target=self.pipe,args=(first,second,reply,state),daemon=True).start()
+    def pipe(self,first,second,reply,state):
+        try:
+            while True:
+                data=first.recv(65536)
+                if not data:break
+                if self.mode and not reply and b'insert into challenge_participants ' in data.lower(): state['insert']=True
+                if self.mode and state['insert']:
+                    before=self.mode=='before' and not reply and b'COMMIT\x00' in data.upper()
+                    after=self.mode=='after' and reply and b'C\x00\x00\x00\x0bCOMMIT\x00' in data
+                    if before or after:
+                        print('PG fault',self.mode,'at',datetime.now(timezone.utc),flush=True)
+                        self.mode=None;self.hit.set();break
+                second.sendall(data)
+        except OSError:pass
+        finally:
+            for conn in [first,second]:
+                with suppress(OSError):conn.shutdown(socket.SHUT_RDWR)
+                conn.close()
+proxy=CommitGate()
+env=stack['challenge'][1]
+oldurl=env['DATABASE_URL']; env['DATABASE_URL']=oldurl.replace(':'+str(pgport)+'/',':'+str(proxy.port)+'/')+'?sslmode=disable&prepareThreshold=0'
+suite['restart_service'](stack,'challenge')
+for mode in ('before','after'):
+    gf=make(author);pf=player();kf=key()
+    proxy.hit.clear();proxy.mode=mode
+    initial=join(gf,pf,kf)
+    assert proxy.hit.wait(3)
+    of=userop(pf,kf)
+    print('immediate persisted membership',mode,ch(f"select count(*) from challenge_participants where challenge_id='{gf}' and user_id='{pf[0]}'"))
+    suite['restart_service'](stack,'challenge')
+    suite['await_operation'](gateway,pf[1],of,'SUCCEEDED')
+    assert read(pf[1],of)[1]['status']=='SUCCEEDED'
+    assert join(gf,pf,kf)[0]==200
+    dbrows(gf);phases(kf)
+env['DATABASE_URL']=oldurl
+
+
+
+=== 7 ===
+import zipfile
+migrationdb='test_challenge_021'
+run('createdb',migrationdb)
+lib=Path(tempfile.mkdtemp(prefix='t005-4839764f-libs-'))
+with zipfile.ZipFile(f['service_jar']('challenge-service')) as jf:
+    for name in jf.namelist():
+        if name.startswith('BOOT-INF/lib/') and name.endswith('.jar'):
+            (lib/Path(name).name).write_bytes(jf.read(name))
+dirsrc=Path('services/challenge-service/target/classes').resolve()
+cp=str(dirsrc)+os.pathsep+str(lib/'*')
+jdbc='jdbc:postgresql://127.0.0.1:'+str(pgport)+'/'+migrationdb
+cmd=['java','-cp',cp,'liquibase.integration.commandline.LiquibaseCommandLine','--search-path='+str(dirsrc),'update-count','--count=5','--changelog-file=db/changelog/db.changelog-master.yaml']
+ret=subprocess.run(cmd,env=dict(os.environ,LIQUIBASE_COMMAND_URL=jdbc,LIQUIBASE_COMMAND_USERNAME='t005',LIQUIBASE_COMMAND_PASSWORD=os.environ['PGPASSWORD']),capture_output=True,text=True)
+print('Liquibase update-count 5',ret.returncode,flush=True)
+if ret.returncode:
+    print([x for x in ret.stderr.splitlines() if 'Exception' in x or 'Error' in x or 'not found' in x][:5])
+else:
+    fixture021=Path('services/challenge-service/src/test/resources/migration/publication-before-join.sql').read_text(encoding='utf8')
+    sql(migrationdb,fixture021.replace("gen_random_uuid(), gen_random_uuid(), 'Published group'",f"gen_random_uuid(), '{author[0]}', 'Published group'"))
+    pre=sql(migrationdb,"select id,challenge_id from challenge_creation_operations").split('|')
+    print('pre-upgrade',pre,sql(migrationdb,'select count(*) from databasechangelog'))
+    env['DATABASE_URL']=oldurl.replace('test_challenge',migrationdb)
+    suite['restart_service'](stack,'challenge')
+    read(author[1],pre[0]);read(p[1],pre[0])
+    print('post-upgrade',sql(migrationdb,'select count(*) from databasechangelog'),sql(migrationdb,'select challenge_id,user_id,join_sequence from challenge_participants'))
+    env['DATABASE_URL']=oldurl
+    suite['restart_service'](stack,'challenge')
+
+
+
+=== 8 ===
+import shutil
+local=Path('target/t005-4839764f-libs').resolve();shutil.copytree(lib,local)
+srcfile=local/'Migrate.java'
+srcfile.write_text("""import java.sql.DriverManager;
+import liquibase.*;
+import liquibase.database.*;
+import liquibase.database.jvm.*;
+import liquibase.resource.*;
+class Migrate {
+ public static void main(String[] args) throws Exception {
+  try(var conn=DriverManager.getConnection(args[0],"t005",System.getenv("PGPASSWORD"));
+      var access=new ClassLoaderResourceAccessor();
+      var changes=new Liquibase("db/changelog/db.changelog-master.yaml",access,DatabaseFactory.getInstance().findCorrectDatabaseImplementation(new JdbcConnection(conn)))) {
+    changes.update(5,new Contexts(),new LabelExpression());
+  }
+ }
+}
+""")
+cmd=['java','-Djava.io.tmpdir='+str(local),'-cp',str(dirsrc)+os.pathsep+str(local/'*'),str(srcfile),jdbc]
+ret=subprocess.run(cmd,capture_output=True,text=True)
+print('Liquibase Java API update(5)',ret.returncode)
+if ret.returncode:
+    print(ret.stderr[-900:])
+else:
+    action7=(ac/'t005-4839764f-action7.py').read_text(encoding='utf-8-sig')
+    import textwrap
+    exec(textwrap.dedent(action7[action7.index('    fixture021='):]))
+
+
+
+=== 9 ===
+coinsproc=[proc for proc,log in f['PROCESSES'] if 'coins-service.log' in log.name and proc.poll() is None][0]
+tmpj=str(Path('target/t005-4839764f-jtmp').resolve())
+jfdir=Path('target/t005-4839764f-observations').resolve();jfdir.mkdir(exist_ok=True)
+jenv=dict(os.environ,JAVA_TOOL_OPTIONS='-Djava.io.tmpdir='+tmpj)
+def jcmd(*opts):
+    ret=subprocess.run(['jcmd',str(coinsproc.pid),*opts],env=jenv,capture_output=True,text=True)
+    print('jcmd',ret.stdout.strip(),ret.stderr[-250:] if ret.returncode else '',flush=True)
+    return ret.stdout
+jcmd('JFR.configure','repositorypath='+tmpj)
+filtername='io.github.returnaction.fitness.coins.stake.grpc.ChallengeCoinReservationGrpcService'
+def record(label):
+    return jcmd('JFR.start','name='+label,'settings=none','+jdk.MethodTrace#enabled=true','+jdk.MethodTrace#filter='+filtername+'::reserveCoinsForParticipation;'+filtername+'::releaseReservedCoins')
+def counts(label):
+    file=jfdir/(label+'.jfr')
+    jcmd('JFR.stop','name='+label,'filename='+str(file))
+    ret=subprocess.run(['jfr','print','--json','--events','jdk.MethodTrace',str(file)],capture_output=True,env=jenv,text=True,check=True)
+    from collections import Counter
+    print('Coins RPC counts',label,Counter(e['values']['method']['name'] for e in json.loads(ret.stdout)['recording']['events']),flush=True)
+ga=make(author);pa=player();pb=player();ka=key();kb=key()
+record('race')
+with ThreadPoolExecutor(2) as pool:
+    gate.block()
+    try:
+        aa=pool.submit(join,ga,pa,ka);bb=pool.submit(join,ga,pb,kb,{'ignore':3})
+        wait(lambda: co(f"select count(*) from coin_holds where challenge_id='{ga}'")=='3',1.8)
+    finally:gate.release()
+    aa.result();bb.result()
+join(ga,pa,ka);join(ga,pb,kb)
+dbrows(ga);counts('race')
+
+
+
+=== 10 ===
+author=player(300)
+ax=(ac/'t005-4839764f-action2.py').read_text(encoding='utf-8-sig')
+recordpart=ax[ax.index("r=player(); gr="):].replace("print('deadline',schedule(gr,4))","record('lostRelease');print('deadline',schedule(gr,4))")
+exec(recordpart)
+counts('lostRelease')
+ax=(ac/'t005-4839764f-action3.py').read_text(encoding='utf-8-sig')
+exec(ax[ax.index('lost=make(author)'):].replace('gate.block()', "record('lostReserve');gate.block()"))
+counts('lostReserve')
+
+
+
+=== 11 ===
+gx=make(author);px=player(); kx=key(); foreign=key();foreignOp=key()
+co(f"""begin;update coin_wallets set available_balance=20,locked_balance=10 where user_id='{px[0]}';
+insert into coin_holds(id,user_id,challenge_id,join_operation_id,amount,status) values('{foreign}','{px[0]}','{gx}','{foreignOp}',10,'ACTIVE');commit""")
+record('otherHold')
+assert join(gx,px,kx)[1]['error']['code']=='stake_already_reserved'
+ox=userop(px,kx);assert read(px[1],ox)[1]['error']['code']=='stake_already_reserved'
+assert co(f"select status from coin_holds where id='{foreign}'")=='ACTIVE'
+co(f"begin;update coin_holds set status='RELEASED' where id='{foreign}';update coin_wallets set available_balance=30,locked_balance=0 where user_id='{px[0]}';commit")
+assert join(gx,px,key())[0]==200
+assert join(gx,px,kx)[1]['error']['code']=='stake_already_reserved'
+counts('otherHold')
+gy=make(author);py=player()
+ch(f"update challenges set mode='GROUP',max_participants=null,start_mode='AT_SCHEDULE',scheduled_start_at=now()+interval '1 hour' where id='{gy}'")
+cols=ch("select column_name from information_schema.columns where table_schema='public' and table_name='challenges' order by ordinal_position").splitlines()
+ch("alter table challenges rename to t005_discovery_base")
+try:
+    for offset,expected in [(1,True),(0,False),(-1,False)]:
+        project=[f"case when id='{gy}' then current_timestamp+interval '{offset} seconds' else scheduled_start_at end as scheduled_start_at" if c=='scheduled_start_at' else c for c in cols]
+        ch('create or replace view public.challenges as select '+','.join(project)+' from t005_discovery_base')
+        body=http('challenges',py[1])[1]
+        print('controlled scheduledAt - transaction time in seconds',offset,'listed',any(i['challengeId']==gy for i in body['items']))
+        assert any(i['challengeId']==gy for i in body['items'])==expected
+finally:
+    ch("drop view if exists public.challenges; alter table t005_discovery_base rename to challenges")
+
+
+
+=== 12 ===
+import hashlib,io,urllib.request,urllib.error
+def payloads(archive):
+    result={}
+    for member in archive.namelist():
+        if member.endswith('/') or member.endswith('pom.properties') or member.upper()=='META-INF/MANIFEST.MF':
+            continue
+        data=archive.read(member)
+        if member.startswith('BOOT-INF/lib/') and member.endswith('.jar'):
+            result[member]=payloads(zipfile.ZipFile(io.BytesIO(data)))
+        else:result[member]=hashlib.sha256(data).hexdigest()
+    return result
+for staged in stack['challenge'][2].glob('*.jar'):
+    mod=staged.name.rsplit('-0.',1)[0]
+    built=f['service_jar'](mod)
+    with zipfile.ZipFile(staged) as a, zipfile.ZipFile(built) as b:
+        pa1=payloads(a);pa2=payloads(b)
+        print('JAR comparison',mod,[k for k in sorted(set(pa1)|set(pa2)) if pa1.get(k)!=pa2.get(k)], hashlib.sha256(staged.read_bytes()).hexdigest())
+pubplayer=player(0); kpub=key()
+body=suite['program']('GROUP',1)
+assert http('challenges',pubplayer[1],'POST',body,kpub)[1]['error']['code']=='insufficient_coins'
+co(f"update coin_wallets set available_balance=30 where user_id='{pubplayer[0]}'")
+assert http('challenges',pubplayer[1],'POST',body,kpub)[1]['error']['code']=='insufficient_coins'
+kpub=key()
+gate.block()
+try:
+    s,b=http('challenges',pubplayer[1],'POST',body,kpub);assert s==202
+    op=b['operationId'];read(pubplayer[1],op)
+finally:gate.release()
+suite['await_operation'](gateway,pubplayer[1],op,'SUCCEEDED')
+res=read(pubplayer[1],op)[1]
+assert http('challenges',pubplayer[1],'POST',body,kpub)==(201,res['result'])
+dbrows(res['result']['challengeId'])
+print('wallet publication',co(f"select available_balance,locked_balance from coin_wallets where user_id='{pubplayer[0]}'"))
+# Compare the two error bodies with a shared request ID.
+def raw(path,t,k,method='GET'):
+    req=urllib.request.Request(gateway+'/api/v1/'+path,headers={'Authorization':'Bearer '+t,'X-Request-ID':k},method=method)
+    try:
+        with urllib.request.urlopen(req) as resp:return resp.status,resp.read()
+    except urllib.error.HTTPError as ex:return ex.code,ex.read()
+rid=key(); rr1=raw('challenge-operations/'+op,py[1],rid);rr2=raw('challenge-operations/'+key(),py[1],rid)
+print('foreign/unknown',rr1[0],rr2[0],json.loads(rr1[1])['error']['code'],json.loads(rr2[1])['error']['code'],'identical',rr1==rr2)
+assert rr1==rr2
+sx,resp=raw('auth/logout-all',pubplayer[1],key(),'POST')
+print('logout',sx); print('revoked session',raw('challenges',pubplayer[1],key())[0])
+ident=[process for process,log in f['PROCESSES'] if 'identity-service.log' in log.name and process.poll() is None][0]
+ident.terminate();ident.wait()
+s,b=http('challenges',py[1]);assert s==503 and b['error']['code']=='identity_unavailable'
+
+
+
+=== 13 ===
+b1=json.loads(rr1[1]);b2=json.loads(rr2[1]); print('foreign',b1,'unknown',b2)
+def stable(b):return {k:v for k,v in b['error'].items() if k!='requestId'}
+assert stable(b1)==stable(b2) and rr1[0]==rr2[0]==404
+exec((ac/'t005-4839764f-action12.py').read_text(encoding='utf-8-sig').split("assert rr1==rr2\n")[1])
+
+
+
+=== 14 ===
+print('foreign',json.dumps(b1),'unknown',json.dumps(b2))
+def stable(b):return {k:v for k,v in b['error'].items() if k!='requestId'}
+assert stable(b1)==stable(b2) and rr1[0]==rr2[0]==404
+exec((ac/'t005-4839764f-action12.py').read_text(encoding='utf-8-sig').split("assert rr1==rr2\n")[1])
+

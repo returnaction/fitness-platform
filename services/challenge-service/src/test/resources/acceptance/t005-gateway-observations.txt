@@ -1,0 +1,120 @@
+T005, 2026-12-02, 53-challenge-drafts-spec, a699e79
+Gateway HTTP -> Challenge -> Coins. Fresh local PostgreSQL 17 cluster, separate service databases.
+Replay on a Docker host after packaging the services and compiling the Challenge tests:
+python services/challenge-service/src/test/resources/acceptance/gateway_join_race.py
+Local run used the same race() with the existing service fixture pointed at the disposable native cluster.
+Exit code 0. Captured HTTP, ledger and JFR output:
+POST challenges 7a6e98f4-ff03-4b96-a4bb-3d502f1f3eb4 201 {"challengeId": "242ae537-24ed-4f23-96ce-bc3ea7137e50", "status": "OPEN", "participationStatus": "JOINED"}
+Started recording 1. No limit specified, using maxsize=250MB as default.
+POST challenges/242ae537-24ed-4f23-96ce-bc3ea7137e50/joins acb7582f-ab03-4b69-9d33-0b2f933acc2f 200 {"challengeId": "242ae537-24ed-4f23-96ce-bc3ea7137e50", "participationStatus": "JOINED"}
+POST challenges/242ae537-24ed-4f23-96ce-bc3ea7137e50/joins c5231f09-9a12-41ee-be56-7174471c8aa1 202 {"operationId": "7681ef6b-45b7-80f3-a2fd-adb6984fb91b", "status": "PENDING", "statusUrl": "/api/v1/challenge-operations/7681ef6b-45b7-80f3-a2fd-adb6984fb91b"}
+GET challenge-operations/7681ef6b-45b7-80f3-a2fd-adb6984fb91b  200 {"operationId": "7681ef6b-45b7-80f3-a2fd-adb6984fb91b", "status": "PENDING"}
+GET challenge-operations/7681ef6b-45b7-80f3-a2fd-adb6984fb91b  200 {"operationId": "7681ef6b-45b7-80f3-a2fd-adb6984fb91b", "status": "FAILED", "error": {"code": "challenge_full", "message": "\u0421\u0432\u043e\u0431\u043e\u0434\u043d\u044b\u0445 \u043c\u0435\u0441\u0442 \u043d\u0435\u0442.", "details": [], "requestId": "ef39f2ca-fc05-4fca-8348-0de1aa823158"}}
+ledger before replay
+16843ceb-e10b-49ff-938e-0ef8f0573427|d8502a05-a1d3-4773-bbbf-4efbc0202788|7658d2e0-5608-4936-a66e-b8d3ae910521|CHALLENGE_STAKE_LOCK|-10|10
+5f08e7ba-148d-4e19-ba83-1705f7bf0f28|9add98ef-c2cf-830c-9b32-eab035718541|fb96bb89-8c5e-4a5b-be8c-ea9591f0e5d6|CHALLENGE_STAKE_LOCK|-10|10
+6efb750b-7200-409a-8905-27a61953f6fe|7681ef6b-45b7-80f3-a2fd-adb6984fb91b|42528adf-d034-4e48-94b3-97ffe0b851b7|CHALLENGE_STAKE_LOCK|-10|10
+a7aee8ae-2e83-4e19-a229-2fd0cd2e6c97|f7e5fc69-60e3-4d8b-8a8f-8bf5f609d0c7|42528adf-d034-4e48-94b3-97ffe0b851b7|CHALLENGE_STAKE_RELEASE|10|-10
+POST challenges/242ae537-24ed-4f23-96ce-bc3ea7137e50/joins acb7582f-ab03-4b69-9d33-0b2f933acc2f 200 {"challengeId": "242ae537-24ed-4f23-96ce-bc3ea7137e50", "participationStatus": "JOINED"}
+POST challenges/242ae537-24ed-4f23-96ce-bc3ea7137e50/joins c5231f09-9a12-41ee-be56-7174471c8aa1 409 {"error": {"code": "challenge_full", "message": "\u0421\u0432\u043e\u0431\u043e\u0434\u043d\u044b\u0445 \u043c\u0435\u0441\u0442 \u043d\u0435\u0442.", "details": [], "requestId": "56cffbbf-4ac3-468c-9b74-3699d39906f9"}}
+ledger after replay
+16843ceb-e10b-49ff-938e-0ef8f0573427|d8502a05-a1d3-4773-bbbf-4efbc0202788|7658d2e0-5608-4936-a66e-b8d3ae910521|CHALLENGE_STAKE_LOCK|-10|10
+5f08e7ba-148d-4e19-ba83-1705f7bf0f28|9add98ef-c2cf-830c-9b32-eab035718541|fb96bb89-8c5e-4a5b-be8c-ea9591f0e5d6|CHALLENGE_STAKE_LOCK|-10|10
+6efb750b-7200-409a-8905-27a61953f6fe|7681ef6b-45b7-80f3-a2fd-adb6984fb91b|42528adf-d034-4e48-94b3-97ffe0b851b7|CHALLENGE_STAKE_LOCK|-10|10
+a7aee8ae-2e83-4e19-a229-2fd0cd2e6c97|f7e5fc69-60e3-4d8b-8a8f-8bf5f609d0c7|42528adf-d034-4e48-94b3-97ffe0b851b7|CHALLENGE_STAKE_RELEASE|10|-10
+members ['7658d2e0-5608-4936-a66e-b8d3ae910521', 'fb96bb89-8c5e-4a5b-be8c-ea9591f0e5d6'] winner fb96bb89-8c5e-4a5b-be8c-ea9591f0e5d6 20|10 loser 42528adf-d034-4e48-94b3-97ffe0b851b7 30|0
+operations fb96bb89-8c5e-4a5b-be8c-ea9591f0e5d6|9add98ef-c2cf-830c-9b32-eab035718541||CONFIRMED
+42528adf-d034-4e48-94b3-97ffe0b851b7|7681ef6b-45b7-80f3-a2fd-adb6984fb91b|f7e5fc69-60e3-4d8b-8a8f-8bf5f609d0c7|FAILED
+Stopped recording "joinRace", 127.1 kB written to:
+Coins RPC Counter({'reserveCoinsForParticipation': 2, 'releaseReservedCoins': 2})
+
+Earlier Gateway acceptance in the same checkout. Excerpts with source line numbers.
+Full commands and observations are in the adjacent t005-gateway-commands.txt and t005-gateway-responses.txt.
+
+Discovery, session and idempotency
+3: GET challenge-operations/28b9b1e9-5ee8-4edc-8ff3-31e09f77d3ea 200 {"operationId": "28b9b1e9-5ee8-4edc-8ff3-31e09f77d3ea", "status": "SUCCEEDED", "result": {"challengeId": "ddd37863-b41b-40af-a457-a9219fa5edcb", "status": "OPEN", "participationStatus": "JOINED"}}
+4: GET challenges 200 {"items": [], "nextCursor": null}
+28: GET challenges 200 {"items": [], "nextCursor": null}
+95: GET challenges?limit=1 200 {"items": [{"challengeId": "22b5b616-d3f9-4f29-8938-d07c1f66b164", "title": "Training", "mode": "GROUP", "stakeAmount": 10, "joined": 1, "maxParticipants": null, "startMode": "AT_SCHEDULE", "scheduledAt": "2026-12-02T10:55:42.143468Z"}], "nextCursor": "22b5b616-d3f9-4f29-8938-d07c1f66b164"}
+96: GET challenges?limit=1&cursor=22b5b616-d3f9-4f29-8938-d07c1f66b164 200 {"items": [{"challengeId": "b6e32676-0481-4bc3-ab96-8950633207c3", "title": "Training", "mode": "HEAD_TO_HEAD", "stakeAmount": 10, "joined": 1, "maxParticipants": 2, "startMode": "WHEN_FULL", "scheduledAt": null}], "nextCursor": null}
+97: GET challenges?limit=101 400 {"error": {"code": "invalid_request", "message": "Check the request format.", "details": [], "requestId": "ad376f85-5b45-4e49-9fdf-6b62c0e26696"}}
+98: POST challenges/7f13a1da-3134-4785-8ca3-540d71e66707/joins 409 {"error": {"code": "recruitment_closed", "message": "Набор закрыт.", "details": [], "requestId": "e8a7ceac-b5d6-4d07-b498-4442872f3197"}}
+99: POST challenges/b6e32676-0481-4bc3-ab96-8950633207c3/joins 409 {"error": {"code": "already_joined", "message": "Вы уже участвуете в челлендже.", "details": [], "requestId": "53e93231-5076-4f8f-aeaf-1a6ca4ac3696"}}
+100: POST challenges/b6e32676-0481-4bc3-ab96-8950633207c3/joins 409 {"error": {"code": "insufficient_coins", "message": "Недостаточно монет для ставки.", "details": [], "requestId": "3a4be466-242f-4396-8ef0-096556ad33dc"}}
+101: POST challenges/b6e32676-0481-4bc3-ab96-8950633207c3/joins 409 {"error": {"code": "insufficient_coins", "message": "Недостаточно монет для ставки.", "details": [], "requestId": "b7e6d32a-fc45-43bb-8e0d-6e68c8f8496c"}}
+102: POST challenges/22b5b616-d3f9-4f29-8938-d07c1f66b164/joins 409 {"error": {"code": "idempotency_key_conflict", "message": "Этот ключ уже использован с другими данными.", "details": [], "requestId": "a48df6b8-c509-49b5-b927-ecbfe57a95c8"}}
+103: POST challenges/b6e32676-0481-4bc3-ab96-8950633207c3/joins 200 {"challengeId": "b6e32676-0481-4bc3-ab96-8950633207c3", "participationStatus": "JOINED"}
+301: controlled scheduledAt - transaction time in seconds 1 listed True
+303: controlled scheduledAt - transaction time in seconds 0 listed False
+305: controlled scheduledAt - transaction time in seconds -1 listed False
+339: foreign {"error": {"code": "operation_not_found", "message": "Операция не найдена.", "details": [], "requestId": "7909d795-02bf-4905-a35c-3d84fc6c37b0"}} unknown {"error": {"code": "operation_not_found", "message": "Операция не найдена.", "details": [], "requestId": "d68248cd-a733-453e-a076-68c8a00952c4"}}
+340: logout 204
+341: revoked session 401
+342: GET challenges 503 {"error": {"code": "identity_unavailable", "message": "Identity service is unavailable.", "details": [], "requestId": "f5228575-9bca-4628-8a0c-4a8db0ebb876"}}
+
+Seat decision after lock wait, before deadline with delayed commit, and exactly at deadline
+31: deadline 2026-12-02 12:53:44.981439+03
+32: observed blocked decision 2026-12-02 12:53:41.537542+03
+33: POST challenges/bb54ff0b-c49b-4e32-a827-333d0279d5b2/joins 202 {"operationId": "52f0f965-36f6-8a67-96f0-d953c04e057f", "status": "PENDING", "statusUrl": "/api/v1/challenge-operations/52f0f965-36f6-8a67-96f0-d953c04e057f"}
+34: released in Coins RELEASED
+35: GET challenge-operations/52f0f965-36f6-8a67-96f0-d953c04e057f 200 {"operationId": "52f0f965-36f6-8a67-96f0-d953c04e057f", "status": "FAILED", "error": {"code": "scheduled_start_passed", "message": "Время старта уже наступило.", "details": [], "requestId": "ff055f76-dc28-4b6f-a290-9d2e31d8f486"}}
+36: POST challenges/bb54ff0b-c49b-4e32-a827-333d0279d5b2/joins 409 {"error": {"code": "scheduled_start_passed", "message": "Время старта уже наступило.", "details": [], "requestId": "aa66ec4d-531c-4085-9373-bfb50afeb71d"}}
+40: RELEASING|2026-12-02 12:53:46.331286+03|2026-12-02 12:53:46.327589+03
+53: wallet after release 30|0
+56: deadline 2026-12-02 12:54:34.271007+03
+57: POST challenges/cad4a64a-78d7-497b-989e-9dce090072d6/joins 200 {"challengeId": "cad4a64a-78d7-497b-989e-9dce090072d6", "participationStatus": "JOINED"}
+58: HTTP received 2026-12-02 12:54:34.759894+03
+60: 118656b4-b743-400a-a88a-2cc0c16ee28b|2|2026-12-02 12:54:30.388627+03
+70: CONFIRMED|2026-12-02 12:54:34.689484+03|
+127: controlled deadline 2026-12-02 12:56:54.862425+03
+128: POST challenges/b2be0704-8394-4d57-aa7e-de310fc3bae9/joins 409 {"error": {"code": "scheduled_start_passed", "message": "Время старта уже наступило.", "details": [], "requestId": "5662bfe4-4056-46eb-976d-e1fb2f680192"}}
+135: exact equality t|2026-12-02 12:56:54.862425+03|2026-12-02 12:56:54.862425+03
+
+HTTP replay, RPC response loss and recovery either side of COMMIT
+117: POST challenges/79bed9b3-f8e9-40e8-9543-21406bbf1e87/joins 200 {"challengeId": "79bed9b3-f8e9-40e8-9543-21406bbf1e87", "participationStatus": "JOINED"}
+119: 268c4d66-9b6e-464b-a4ca-db6f5075c6ba|2|2026-12-02 12:56:29.538954+03
+124: 268c4d66-9b6e-464b-a4ca-db6f5075c6ba|CHALLENGE_STAKE_LOCK|-10|10
+147: PG fault before at 2026-12-02 09:57:18.619369+00:00
+148: POST challenges/ac350c94-961a-4a5a-9c4e-e145fdadb48a/joins 202 {"operationId": "9d65e04f-82e3-8949-bff4-4a0c5dfb0529", "status": "PENDING", "statusUrl": "/api/v1/challenge-operations/9d65e04f-82e3-8949-bff4-4a0c5dfb0529"}
+149: immediate persisted membership before 0
+150: GET challenge-operations/9d65e04f-82e3-8949-bff4-4a0c5dfb0529 200 {"operationId": "9d65e04f-82e3-8949-bff4-4a0c5dfb0529", "status": "SUCCEEDED", "result": {"challengeId": "ac350c94-961a-4a5a-9c4e-e145fdadb48a", "participationStatus": "JOINED"}}
+151: POST challenges/ac350c94-961a-4a5a-9c4e-e145fdadb48a/joins 200 {"challengeId": "ac350c94-961a-4a5a-9c4e-e145fdadb48a", "participationStatus": "JOINED"}
+152: select user_id,join_sequence,joined_at from challenge_participants where challenge_id='ac350c94-961a-4a5a-9c4e-e145fdadb48a' order by join_sequence 584486f8-11a2-46b4-b4c1-4f342b6eda09|1|2026-12-02 12:57:16.572439+03
+153: 20e818f5-b8cb-4ece-bb62-62dea5165bf2|2|2026-12-02 12:57:40.161506+03
+165: PG fault after at 2026-12-02 09:57:43.587079+00:00
+166: POST challenges/8aecd1db-40db-408f-8a74-5c1f9b78e585/joins 202 {"operationId": "9813fe62-81a3-812e-8bb3-74b45152adf4", "status": "PENDING", "statusUrl": "/api/v1/challenge-operations/9813fe62-81a3-812e-8bb3-74b45152adf4"}
+167: immediate persisted membership after 1
+168: GET challenge-operations/9813fe62-81a3-812e-8bb3-74b45152adf4 200 {"operationId": "9813fe62-81a3-812e-8bb3-74b45152adf4", "status": "SUCCEEDED", "result": {"challengeId": "8aecd1db-40db-408f-8a74-5c1f9b78e585", "participationStatus": "JOINED"}}
+169: POST challenges/8aecd1db-40db-408f-8a74-5c1f9b78e585/joins 200 {"challengeId": "8aecd1db-40db-408f-8a74-5c1f9b78e585", "participationStatus": "JOINED"}
+170: select user_id,join_sequence,joined_at from challenge_participants where challenge_id='8aecd1db-40db-408f-8a74-5c1f9b78e585' order by join_sequence 584486f8-11a2-46b4-b4c1-4f342b6eda09|1|2026-12-02 12:57:42.199192+03
+171: ffeb6358-8f91-456f-b6a8-1e889b69c555|2|2026-12-02 12:57:43.578806+03
+220: Coins RPC counts race Counter({'reserveCoinsForParticipation': 2, 'releaseReservedCoins': 1})
+230: released in Coins RELEASED
+249: wallet after release 30|0
+254: Coins RPC counts lostRelease Counter({'releaseReservedCoins': 2, 'reserveCoinsForParticipation': 1})
+283: Coins RPC counts lostReserve Counter({'reserveCoinsForParticipation': 2})
+
+Publication 021, upgrade from five changesets to eight and creator stake
+186: Liquibase Java API update(5) 0
+187: pre-upgrade ['3fb85e5c-575c-4021-8155-5a2766dc2fc1', 'a4707dfd-46ec-4040-8370-4b80f0f77877'] 5
+188: GET challenge-operations/3fb85e5c-575c-4021-8155-5a2766dc2fc1 200 {"operationId": "3fb85e5c-575c-4021-8155-5a2766dc2fc1", "status": "SUCCEEDED", "result": {"challengeId": "a4707dfd-46ec-4040-8370-4b80f0f77877", "status": "OPEN", "participationStatus": "JOINED"}}
+189: GET challenge-operations/3fb85e5c-575c-4021-8155-5a2766dc2fc1 404 {"error": {"code": "operation_not_found", "message": "Операция не найдена.", "details": [], "requestId": "6ef722e4-5bcb-4a0b-8c58-6945b6542559"}}
+190: post-upgrade 8 a4707dfd-46ec-4040-8370-4b80f0f77877|584486f8-11a2-46b4-b4c1-4f342b6eda09|1
+315: POST challenges 202 {"operationId": "75c5a584-99fb-435a-86fe-564b91d6cf59", "status": "PENDING", "statusUrl": "/api/v1/challenge-operations/75c5a584-99fb-435a-86fe-564b91d6cf59"}
+316: GET challenge-operations/75c5a584-99fb-435a-86fe-564b91d6cf59 200 {"operationId": "75c5a584-99fb-435a-86fe-564b91d6cf59", "status": "PENDING"}
+317: GET challenge-operations/75c5a584-99fb-435a-86fe-564b91d6cf59 200 {"operationId": "75c5a584-99fb-435a-86fe-564b91d6cf59", "status": "SUCCEEDED", "result": {"challengeId": "c1293b24-d793-4ebb-9193-776638f0e3be", "status": "OPEN", "participationStatus": "JOINED"}}
+318: POST challenges 201 {"challengeId": "c1293b24-d793-4ebb-9193-776638f0e3be", "status": "OPEN", "participationStatus": "JOINED"}
+319: select user_id,join_sequence,joined_at from challenge_participants where challenge_id='c1293b24-d793-4ebb-9193-776638f0e3be' order by join_sequence bf2413a1-d422-478a-be05-cd3b5c377a05|1|2026-12-02 13:07:30.02037+03
+324: wallet publication 20|10
+
+Membership filtering while one seat remains, 2026-12-02
+Replay from repository root after Maven verify on a Docker host:
+python services/challenge-service/src/test/resources/acceptance/gateway_join_discovery.py
+Local run used the same verify_member_visibility() through the six packaged services on fresh native PostgreSQL databases.
+Exit code 0. First column identifies the authenticated test player.
+64e28eba-ccae-4987-812a-aeb4c556a85b POST /api/v1/challenges 92bf6abd-5789-44ee-b141-fbcb0ee9282c 201 {"challengeId": "bc5732d7-dd88-451f-859f-d5a3dfe4f93e", "status": "OPEN", "participationStatus": "JOINED"}
+67df52a3-33e9-48a8-9faa-c8cdb2f40393 GET /api/v1/challenges  200 {"items": [{"challengeId": "bc5732d7-dd88-451f-859f-d5a3dfe4f93e", "title": "Training", "mode": "GROUP", "stakeAmount": 10, "joined": 1, "maxParticipants": 3, "startMode": "WHEN_FULL", "scheduledAt": null}], "nextCursor": null}
+18fa930a-186d-4e00-8671-43e23d452903 GET /api/v1/challenges  200 {"items": [{"challengeId": "bc5732d7-dd88-451f-859f-d5a3dfe4f93e", "title": "Training", "mode": "GROUP", "stakeAmount": 10, "joined": 1, "maxParticipants": 3, "startMode": "WHEN_FULL", "scheduledAt": null}], "nextCursor": null}
+67df52a3-33e9-48a8-9faa-c8cdb2f40393 POST /api/v1/challenges/bc5732d7-dd88-451f-859f-d5a3dfe4f93e/joins bab206e4-4d79-4041-938a-e64a8bc84e66 200 {"challengeId": "bc5732d7-dd88-451f-859f-d5a3dfe4f93e", "participationStatus": "JOINED"}
+67df52a3-33e9-48a8-9faa-c8cdb2f40393 GET /api/v1/challenges  200 {"items": [], "nextCursor": null}
+18fa930a-186d-4e00-8671-43e23d452903 GET /api/v1/challenges  200 {"items": [{"challengeId": "bc5732d7-dd88-451f-859f-d5a3dfe4f93e", "title": "Training", "mode": "GROUP", "stakeAmount": 10, "joined": 2, "maxParticipants": 3, "startMode": "WHEN_FULL", "scheduledAt": null}], "nextCursor": null}

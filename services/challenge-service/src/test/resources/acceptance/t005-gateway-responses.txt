@@ -1,0 +1,343 @@
+GATEWAY READY
+POST challenges 201 {"challengeId": "ddd37863-b41b-40af-a457-a9219fa5edcb", "status": "OPEN", "participationStatus": "JOINED"}
+GET challenge-operations/28b9b1e9-5ee8-4edc-8ff3-31e09f77d3ea 200 {"operationId": "28b9b1e9-5ee8-4edc-8ff3-31e09f77d3ea", "status": "SUCCEEDED", "result": {"challengeId": "ddd37863-b41b-40af-a457-a9219fa5edcb", "status": "OPEN", "participationStatus": "JOINED"}}
+GET challenges 200 {"items": [], "nextCursor": null}
+GET challenges 200 {"items": [{"challengeId": "ddd37863-b41b-40af-a457-a9219fa5edcb", "title": "Training", "mode": "HEAD_TO_HEAD", "stakeAmount": 10, "joined": 1, "maxParticipants": 2, "startMode": "WHEN_FULL", "scheduledAt": null}], "nextCursor": null}
+POST challenges/ddd37863-b41b-40af-a457-a9219fa5edcb/joins 200 {"challengeId": "ddd37863-b41b-40af-a457-a9219fa5edcb", "participationStatus": "JOINED"}
+POST challenges/ddd37863-b41b-40af-a457-a9219fa5edcb/joins 409 {"error": {"code": "challenge_full", "message": "Свободных мест нет.", "details": [], "requestId": "7979d81d-de77-421d-8798-9a2de96486fd"}}
+select user_id,join_sequence,joined_at from challenge_participants where challenge_id='ddd37863-b41b-40af-a457-a9219fa5edcb' order by join_sequence 584486f8-11a2-46b4-b4c1-4f342b6eda09|1|2026-12-02 12:52:54.283647+03
+271a61d3-d07f-4b3e-a6d3-dacd446d6d2e|2|2026-12-02 12:52:54.892051+03
+select user_id,status,failure_code from challenge_join_operations where challenge_id='ddd37863-b41b-40af-a457-a9219fa5edcb' 271a61d3-d07f-4b3e-a6d3-dacd446d6d2e|CONFIRMED|
+a875b90d-cd68-4922-b7fd-09c9e0f8f974|FAILED|challenge_full
+select user_id,amount,status from coin_holds where challenge_id='ddd37863-b41b-40af-a457-a9219fa5edcb' 584486f8-11a2-46b4-b4c1-4f342b6eda09|10|ACTIVE
+271a61d3-d07f-4b3e-a6d3-dacd446d6d2e|10|ACTIVE
+a875b90d-cd68-4922-b7fd-09c9e0f8f974|10|RELEASED
+select user_id,entry_type,available_delta,locked_delta from coin_ledger_entries where challenge_id='ddd37863-b41b-40af-a457-a9219fa5edcb' order by created_at 584486f8-11a2-46b4-b4c1-4f342b6eda09|CHALLENGE_STAKE_LOCK|-10|10
+271a61d3-d07f-4b3e-a6d3-dacd446d6d2e|CHALLENGE_STAKE_LOCK|-10|10
+a875b90d-cd68-4922-b7fd-09c9e0f8f974|CHALLENGE_STAKE_LOCK|-10|10
+a875b90d-cd68-4922-b7fd-09c9e0f8f974|CHALLENGE_STAKE_RELEASE|10|-10
+select kind,count(*) from coin_stake_operations where challenge_id='ddd37863-b41b-40af-a457-a9219fa5edcb' group by kind RELEASE|1
+RESERVE|3
+wallet a875b90d-cd68-4922-b7fd-09c9e0f8f974 30|0
+wallet 271a61d3-d07f-4b3e-a6d3-dacd446d6d2e 20|10
+GET challenge-operations/efbec848-ee17-867d-9a57-1b6a9e1ee19c 200 {"operationId": "efbec848-ee17-867d-9a57-1b6a9e1ee19c", "status": "FAILED", "error": {"code": "challenge_full", "message": "Свободных мест нет.", "details": [], "requestId": "9ec12000-0f0d-4cf8-ba98-1062439d5e4c"}}
+GET challenge-operations/efbec848-ee17-867d-9a57-1b6a9e1ee19c 404 {"error": {"code": "operation_not_found", "message": "Операция не найдена.", "details": [], "requestId": "00b16a46-bb32-4274-bda3-9a48e569a254"}}
+GET challenge-operations/3712592b-07cc-4018-b74e-155248d16b71 404 {"error": {"code": "operation_not_found", "message": "Операция не найдена.", "details": [], "requestId": "637a87e2-92a7-47c5-93a8-f68db746dc2b"}}
+POST challenges/ddd37863-b41b-40af-a457-a9219fa5edcb/joins 409 {"error": {"code": "challenge_full", "message": "Свободных мест нет.", "details": [], "requestId": "47d8adfb-3173-4313-883e-6350e3c8a710"}}
+POST challenges/ddd37863-b41b-40af-a457-a9219fa5edcb/joins 200 {"challengeId": "ddd37863-b41b-40af-a457-a9219fa5edcb", "participationStatus": "JOINED"}
+GET challenges 200 {"items": [], "nextCursor": null}
+ACTION DONE 1
+POST challenges 201 {"challengeId": "bb54ff0b-c49b-4e32-a827-333d0279d5b2", "status": "OPEN", "participationStatus": "JOINED"}
+deadline 2026-12-02 12:53:44.981439+03
+observed blocked decision 2026-12-02 12:53:41.537542+03
+POST challenges/bb54ff0b-c49b-4e32-a827-333d0279d5b2/joins 202 {"operationId": "52f0f965-36f6-8a67-96f0-d953c04e057f", "status": "PENDING", "statusUrl": "/api/v1/challenge-operations/52f0f965-36f6-8a67-96f0-d953c04e057f"}
+released in Coins RELEASED
+GET challenge-operations/52f0f965-36f6-8a67-96f0-d953c04e057f 200 {"operationId": "52f0f965-36f6-8a67-96f0-d953c04e057f", "status": "FAILED", "error": {"code": "scheduled_start_passed", "message": "Время старта уже наступило.", "details": [], "requestId": "ff055f76-dc28-4b6f-a290-9d2e31d8f486"}}
+POST challenges/bb54ff0b-c49b-4e32-a827-333d0279d5b2/joins 409 {"error": {"code": "scheduled_start_passed", "message": "Время старта уже наступило.", "details": [], "requestId": "aa66ec4d-531c-4085-9373-bfb50afeb71d"}}
+PENDING_RESERVE|2026-12-02 12:53:41.039065+03|2026-12-02 12:53:41.027852+03
+PENDING_RESERVE|2026-12-02 12:53:41.049364+03|2026-12-02 12:53:46.045602+03
+RESERVED|2026-12-02 12:53:41.373324+03|2026-12-02 12:53:41.37171+03
+RELEASING|2026-12-02 12:53:46.331286+03|2026-12-02 12:53:46.327589+03
+RELEASING|2026-12-02 12:53:46.3369+03|2026-12-02 12:53:51.33553+03
+RELEASING|2026-12-02 12:54:10.170735+03|2026-12-02 12:54:15.138478+03
+FAILED|2026-12-02 12:54:10.745096+03|
+select user_id,join_sequence,joined_at from challenge_participants where challenge_id='bb54ff0b-c49b-4e32-a827-333d0279d5b2' order by join_sequence 584486f8-11a2-46b4-b4c1-4f342b6eda09|1|2026-12-02 12:53:40.916496+03
+select user_id,status,failure_code from challenge_join_operations where challenge_id='bb54ff0b-c49b-4e32-a827-333d0279d5b2' 118656b4-b743-400a-a88a-2cc0c16ee28b|FAILED|scheduled_start_passed
+select user_id,amount,status from coin_holds where challenge_id='bb54ff0b-c49b-4e32-a827-333d0279d5b2' 584486f8-11a2-46b4-b4c1-4f342b6eda09|10|ACTIVE
+118656b4-b743-400a-a88a-2cc0c16ee28b|10|RELEASED
+select user_id,entry_type,available_delta,locked_delta from coin_ledger_entries where challenge_id='bb54ff0b-c49b-4e32-a827-333d0279d5b2' order by created_at 584486f8-11a2-46b4-b4c1-4f342b6eda09|CHALLENGE_STAKE_LOCK|-10|10
+118656b4-b743-400a-a88a-2cc0c16ee28b|CHALLENGE_STAKE_LOCK|-10|10
+118656b4-b743-400a-a88a-2cc0c16ee28b|CHALLENGE_STAKE_RELEASE|10|-10
+select kind,count(*) from coin_stake_operations where challenge_id='bb54ff0b-c49b-4e32-a827-333d0279d5b2' group by kind RELEASE|1
+RESERVE|2
+wallet after release 30|0
+ACTION DONE 2
+POST challenges 201 {"challengeId": "cad4a64a-78d7-497b-989e-9dce090072d6", "status": "OPEN", "participationStatus": "JOINED"}
+deadline 2026-12-02 12:54:34.271007+03
+POST challenges/cad4a64a-78d7-497b-989e-9dce090072d6/joins 200 {"challengeId": "cad4a64a-78d7-497b-989e-9dce090072d6", "participationStatus": "JOINED"}
+HTTP received 2026-12-02 12:54:34.759894+03
+select user_id,join_sequence,joined_at from challenge_participants where challenge_id='cad4a64a-78d7-497b-989e-9dce090072d6' order by join_sequence 584486f8-11a2-46b4-b4c1-4f342b6eda09|1|2026-12-02 12:54:30.102821+03
+118656b4-b743-400a-a88a-2cc0c16ee28b|2|2026-12-02 12:54:30.388627+03
+select user_id,status,failure_code from challenge_join_operations where challenge_id='cad4a64a-78d7-497b-989e-9dce090072d6' 118656b4-b743-400a-a88a-2cc0c16ee28b|CONFIRMED|
+select user_id,amount,status from coin_holds where challenge_id='cad4a64a-78d7-497b-989e-9dce090072d6' 584486f8-11a2-46b4-b4c1-4f342b6eda09|10|ACTIVE
+118656b4-b743-400a-a88a-2cc0c16ee28b|10|ACTIVE
+select user_id,entry_type,available_delta,locked_delta from coin_ledger_entries where challenge_id='cad4a64a-78d7-497b-989e-9dce090072d6' order by created_at 584486f8-11a2-46b4-b4c1-4f342b6eda09|CHALLENGE_STAKE_LOCK|-10|10
+118656b4-b743-400a-a88a-2cc0c16ee28b|CHALLENGE_STAKE_LOCK|-10|10
+select kind,count(*) from coin_stake_operations where challenge_id='cad4a64a-78d7-497b-989e-9dce090072d6' group by kind RESERVE|2
+PENDING_RESERVE|2026-12-02 12:54:30.346354+03|2026-12-02 12:54:30.309289+03
+PENDING_RESERVE|2026-12-02 12:54:30.355856+03|2026-12-02 12:54:35.352061+03
+RESERVED|2026-12-02 12:54:30.382709+03|2026-12-02 12:54:30.381127+03
+CONFIRMED|2026-12-02 12:54:34.689484+03|
+POST challenges 201 {"challengeId": "f3155807-712f-49da-9047-c419d6cc4621", "status": "OPEN", "participationStatus": "JOINED"}
+POST challenges/f3155807-712f-49da-9047-c419d6cc4621/joins 202 {"operationId": "1a330dda-bbe3-8189-b00c-00a422664c24", "status": "PENDING", "statusUrl": "/api/v1/challenge-operations/1a330dda-bbe3-8189-b00c-00a422664c24"}
+POST challenges/f3155807-712f-49da-9047-c419d6cc4621/joins 409 {"error": {"code": "join_in_progress", "message": "Предыдущая попытка ещё обрабатывается.", "details": [], "requestId": "9dada2b1-b7e4-4423-b513-76a5c85754ac"}}
+POST challenges/f3155807-712f-49da-9047-c419d6cc4621/joins 202 {"operationId": "1a330dda-bbe3-8189-b00c-00a422664c24", "status": "PENDING", "statusUrl": "/api/v1/challenge-operations/1a330dda-bbe3-8189-b00c-00a422664c24"}
+GET challenge-operations/1a330dda-bbe3-8189-b00c-00a422664c24 200 {"operationId": "1a330dda-bbe3-8189-b00c-00a422664c24", "status": "PENDING"}
+GET challenge-operations/1a330dda-bbe3-8189-b00c-00a422664c24 200 {"operationId": "1a330dda-bbe3-8189-b00c-00a422664c24", "status": "SUCCEEDED", "result": {"challengeId": "f3155807-712f-49da-9047-c419d6cc4621", "participationStatus": "JOINED"}}
+POST challenges/f3155807-712f-49da-9047-c419d6cc4621/joins 200 {"challengeId": "f3155807-712f-49da-9047-c419d6cc4621", "participationStatus": "JOINED"}
+select user_id,join_sequence,joined_at from challenge_participants where challenge_id='f3155807-712f-49da-9047-c419d6cc4621' order by join_sequence 584486f8-11a2-46b4-b4c1-4f342b6eda09|1|2026-12-02 12:54:35.195293+03
+55b49e34-ba1e-4628-a88b-b10fb70104c0|2|2026-12-02 12:55:00.657318+03
+select user_id,status,failure_code from challenge_join_operations where challenge_id='f3155807-712f-49da-9047-c419d6cc4621' 55b49e34-ba1e-4628-a88b-b10fb70104c0|CONFIRMED|
+select user_id,amount,status from coin_holds where challenge_id='f3155807-712f-49da-9047-c419d6cc4621' 584486f8-11a2-46b4-b4c1-4f342b6eda09|10|ACTIVE
+55b49e34-ba1e-4628-a88b-b10fb70104c0|10|ACTIVE
+select user_id,entry_type,available_delta,locked_delta from coin_ledger_entries where challenge_id='f3155807-712f-49da-9047-c419d6cc4621' order by created_at 584486f8-11a2-46b4-b4c1-4f342b6eda09|CHALLENGE_STAKE_LOCK|-10|10
+55b49e34-ba1e-4628-a88b-b10fb70104c0|CHALLENGE_STAKE_LOCK|-10|10
+select kind,count(*) from coin_stake_operations where challenge_id='f3155807-712f-49da-9047-c419d6cc4621' group by kind RESERVE|2
+PENDING_RESERVE|2026-12-02 12:54:36.827467+03|2026-12-02 12:54:36.818613+03
+PENDING_RESERVE|2026-12-02 12:54:36.836016+03|2026-12-02 12:54:41.832893+03
+PENDING_RESERVE|2026-12-02 12:55:00.159308+03|2026-12-02 12:55:05.132196+03
+RESERVED|2026-12-02 12:55:00.630484+03|2026-12-02 12:55:00.628763+03
+CONFIRMED|2026-12-02 12:55:00.696664+03|
+ACTION DONE 3
+POST challenges 201 {"challengeId": "b6e32676-0481-4bc3-ab96-8950633207c3", "status": "OPEN", "participationStatus": "JOINED"}
+POST challenges 201 {"challengeId": "22b5b616-d3f9-4f29-8938-d07c1f66b164", "status": "OPEN", "participationStatus": "JOINED"}
+POST challenges 201 {"challengeId": "7f13a1da-3134-4785-8ca3-540d71e66707", "status": "OPEN", "participationStatus": "JOINED"}
+GET challenges?limit=1 200 {"items": [{"challengeId": "22b5b616-d3f9-4f29-8938-d07c1f66b164", "title": "Training", "mode": "GROUP", "stakeAmount": 10, "joined": 1, "maxParticipants": null, "startMode": "AT_SCHEDULE", "scheduledAt": "2026-12-02T10:55:42.143468Z"}], "nextCursor": "22b5b616-d3f9-4f29-8938-d07c1f66b164"}
+GET challenges?limit=1&cursor=22b5b616-d3f9-4f29-8938-d07c1f66b164 200 {"items": [{"challengeId": "b6e32676-0481-4bc3-ab96-8950633207c3", "title": "Training", "mode": "HEAD_TO_HEAD", "stakeAmount": 10, "joined": 1, "maxParticipants": 2, "startMode": "WHEN_FULL", "scheduledAt": null}], "nextCursor": null}
+GET challenges?limit=101 400 {"error": {"code": "invalid_request", "message": "Check the request format.", "details": [], "requestId": "ad376f85-5b45-4e49-9fdf-6b62c0e26696"}}
+POST challenges/7f13a1da-3134-4785-8ca3-540d71e66707/joins 409 {"error": {"code": "recruitment_closed", "message": "Набор закрыт.", "details": [], "requestId": "e8a7ceac-b5d6-4d07-b498-4442872f3197"}}
+POST challenges/b6e32676-0481-4bc3-ab96-8950633207c3/joins 409 {"error": {"code": "already_joined", "message": "Вы уже участвуете в челлендже.", "details": [], "requestId": "53e93231-5076-4f8f-aeaf-1a6ca4ac3696"}}
+POST challenges/b6e32676-0481-4bc3-ab96-8950633207c3/joins 409 {"error": {"code": "insufficient_coins", "message": "Недостаточно монет для ставки.", "details": [], "requestId": "3a4be466-242f-4396-8ef0-096556ad33dc"}}
+POST challenges/b6e32676-0481-4bc3-ab96-8950633207c3/joins 409 {"error": {"code": "insufficient_coins", "message": "Недостаточно монет для ставки.", "details": [], "requestId": "b7e6d32a-fc45-43bb-8e0d-6e68c8f8496c"}}
+POST challenges/22b5b616-d3f9-4f29-8938-d07c1f66b164/joins 409 {"error": {"code": "idempotency_key_conflict", "message": "Этот ключ уже использован с другими данными.", "details": [], "requestId": "a48df6b8-c509-49b5-b927-ecbfe57a95c8"}}
+POST challenges/b6e32676-0481-4bc3-ab96-8950633207c3/joins 200 {"challengeId": "b6e32676-0481-4bc3-ab96-8950633207c3", "participationStatus": "JOINED"}
+python : Traceback (most recent call last):
+At line:52 char:6
++ '@ | python -u - > "$env:TEMP\t005-4839764f-stack.log" 2>&1
++      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Traceback (most recent call last)::String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+  File "<stdin>", line 31, in verify
+  File "<string>", line 14, in <module>
+  File "<string>", line 15, in make
+TypeError: 'module' object is not callable
+ACTION DONE 4
+POST challenges 201 {"challengeId": "79bed9b3-f8e9-40e8-9543-21406bbf1e87", "status": "OPEN", "participationStatus": "JOINED"}
+POST challenges/79bed9b3-f8e9-40e8-9543-21406bbf1e87/joins 200 {"challengeId": "79bed9b3-f8e9-40e8-9543-21406bbf1e87", "participationStatus": "JOINED"}
+select user_id,join_sequence,joined_at from challenge_participants where challenge_id='79bed9b3-f8e9-40e8-9543-21406bbf1e87' order by join_sequence 584486f8-11a2-46b4-b4c1-4f342b6eda09|1|2026-12-02 12:56:29.462188+03
+268c4d66-9b6e-464b-a4ca-db6f5075c6ba|2|2026-12-02 12:56:29.538954+03
+select user_id,status,failure_code from challenge_join_operations where challenge_id='79bed9b3-f8e9-40e8-9543-21406bbf1e87' 268c4d66-9b6e-464b-a4ca-db6f5075c6ba|CONFIRMED|
+select user_id,amount,status from coin_holds where challenge_id='79bed9b3-f8e9-40e8-9543-21406bbf1e87' 584486f8-11a2-46b4-b4c1-4f342b6eda09|10|ACTIVE
+268c4d66-9b6e-464b-a4ca-db6f5075c6ba|10|ACTIVE
+select user_id,entry_type,available_delta,locked_delta from coin_ledger_entries where challenge_id='79bed9b3-f8e9-40e8-9543-21406bbf1e87' order by created_at 584486f8-11a2-46b4-b4c1-4f342b6eda09|CHALLENGE_STAKE_LOCK|-10|10
+268c4d66-9b6e-464b-a4ca-db6f5075c6ba|CHALLENGE_STAKE_LOCK|-10|10
+select kind,count(*) from coin_stake_operations where challenge_id='79bed9b3-f8e9-40e8-9543-21406bbf1e87' group by kind RESERVE|2
+POST challenges 201 {"challengeId": "b2be0704-8394-4d57-aa7e-de310fc3bae9", "status": "OPEN", "participationStatus": "JOINED"}
+controlled deadline 2026-12-02 12:56:54.862425+03
+POST challenges/b2be0704-8394-4d57-aa7e-de310fc3bae9/joins 409 {"error": {"code": "scheduled_start_passed", "message": "Время старта уже наступило.", "details": [], "requestId": "5662bfe4-4056-46eb-976d-e1fb2f680192"}}
+PENDING_RESERVE|2026-12-02 12:56:52.28588+03|2026-12-02 12:56:52.123716+03
+PENDING_RESERVE|2026-12-02 12:56:52.341346+03|2026-12-02 12:56:57.301153+03
+FAILED|2026-12-02 12:56:52.917412+03|
+RESERVED|2026-12-02 12:56:54.862425+03|2026-12-02 12:56:52.871649+03
+RELEASING|2026-12-02 12:56:54.862425+03|2026-12-02 12:56:54.862425+03
+RELEASING|2026-12-02 12:56:54.862425+03|2026-12-02 12:56:59.862425+03
+exact equality t|2026-12-02 12:56:54.862425+03|2026-12-02 12:56:54.862425+03
+select user_id,join_sequence,joined_at from challenge_participants where challenge_id='b2be0704-8394-4d57-aa7e-de310fc3bae9' order by join_sequence 584486f8-11a2-46b4-b4c1-4f342b6eda09|1|2026-12-02 12:56:30.375383+03
+select user_id,status,failure_code from challenge_join_operations where challenge_id='b2be0704-8394-4d57-aa7e-de310fc3bae9' f0c245d8-ad35-4292-83d9-628897540619|FAILED|scheduled_start_passed
+select user_id,amount,status from coin_holds where challenge_id='b2be0704-8394-4d57-aa7e-de310fc3bae9' 584486f8-11a2-46b4-b4c1-4f342b6eda09|10|ACTIVE
+f0c245d8-ad35-4292-83d9-628897540619|10|RELEASED
+select user_id,entry_type,available_delta,locked_delta from coin_ledger_entries where challenge_id='b2be0704-8394-4d57-aa7e-de310fc3bae9' order by created_at 584486f8-11a2-46b4-b4c1-4f342b6eda09|CHALLENGE_STAKE_LOCK|-10|10
+f0c245d8-ad35-4292-83d9-628897540619|CHALLENGE_STAKE_LOCK|-10|10
+f0c245d8-ad35-4292-83d9-628897540619|CHALLENGE_STAKE_RELEASE|10|-10
+select kind,count(*) from coin_stake_operations where challenge_id='b2be0704-8394-4d57-aa7e-de310fc3bae9' group by kind RELEASE|1
+RESERVE|2
+ACTION DONE 5
+POST challenges 201 {"challengeId": "ac350c94-961a-4a5a-9c4e-e145fdadb48a", "status": "OPEN", "participationStatus": "JOINED"}
+PG fault before at 2026-12-02 09:57:18.619369+00:00
+POST challenges/ac350c94-961a-4a5a-9c4e-e145fdadb48a/joins 202 {"operationId": "9d65e04f-82e3-8949-bff4-4a0c5dfb0529", "status": "PENDING", "statusUrl": "/api/v1/challenge-operations/9d65e04f-82e3-8949-bff4-4a0c5dfb0529"}
+immediate persisted membership before 0
+GET challenge-operations/9d65e04f-82e3-8949-bff4-4a0c5dfb0529 200 {"operationId": "9d65e04f-82e3-8949-bff4-4a0c5dfb0529", "status": "SUCCEEDED", "result": {"challengeId": "ac350c94-961a-4a5a-9c4e-e145fdadb48a", "participationStatus": "JOINED"}}
+POST challenges/ac350c94-961a-4a5a-9c4e-e145fdadb48a/joins 200 {"challengeId": "ac350c94-961a-4a5a-9c4e-e145fdadb48a", "participationStatus": "JOINED"}
+select user_id,join_sequence,joined_at from challenge_participants where challenge_id='ac350c94-961a-4a5a-9c4e-e145fdadb48a' order by join_sequence 584486f8-11a2-46b4-b4c1-4f342b6eda09|1|2026-12-02 12:57:16.572439+03
+20e818f5-b8cb-4ece-bb62-62dea5165bf2|2|2026-12-02 12:57:40.161506+03
+select user_id,status,failure_code from challenge_join_operations where challenge_id='ac350c94-961a-4a5a-9c4e-e145fdadb48a' 20e818f5-b8cb-4ece-bb62-62dea5165bf2|CONFIRMED|
+select user_id,amount,status from coin_holds where challenge_id='ac350c94-961a-4a5a-9c4e-e145fdadb48a' 584486f8-11a2-46b4-b4c1-4f342b6eda09|10|ACTIVE
+20e818f5-b8cb-4ece-bb62-62dea5165bf2|10|ACTIVE
+select user_id,entry_type,available_delta,locked_delta from coin_ledger_entries where challenge_id='ac350c94-961a-4a5a-9c4e-e145fdadb48a' order by created_at 584486f8-11a2-46b4-b4c1-4f342b6eda09|CHALLENGE_STAKE_LOCK|-10|10
+20e818f5-b8cb-4ece-bb62-62dea5165bf2|CHALLENGE_STAKE_LOCK|-10|10
+select kind,count(*) from coin_stake_operations where challenge_id='ac350c94-961a-4a5a-9c4e-e145fdadb48a' group by kind RESERVE|2
+PENDING_RESERVE|2026-12-02 12:57:18.552966+03|2026-12-02 12:57:18.515059+03
+PENDING_RESERVE|2026-12-02 12:57:18.571671+03|2026-12-02 12:57:23.565658+03
+RESERVED|2026-12-02 12:57:18.602341+03|2026-12-02 12:57:18.600607+03
+CONFIRMED|2026-12-02 12:57:40.239787+03|
+POST challenges 201 {"challengeId": "8aecd1db-40db-408f-8a74-5c1f9b78e585", "status": "OPEN", "participationStatus": "JOINED"}
+PG fault after at 2026-12-02 09:57:43.587079+00:00
+POST challenges/8aecd1db-40db-408f-8a74-5c1f9b78e585/joins 202 {"operationId": "9813fe62-81a3-812e-8bb3-74b45152adf4", "status": "PENDING", "statusUrl": "/api/v1/challenge-operations/9813fe62-81a3-812e-8bb3-74b45152adf4"}
+immediate persisted membership after 1
+GET challenge-operations/9813fe62-81a3-812e-8bb3-74b45152adf4 200 {"operationId": "9813fe62-81a3-812e-8bb3-74b45152adf4", "status": "SUCCEEDED", "result": {"challengeId": "8aecd1db-40db-408f-8a74-5c1f9b78e585", "participationStatus": "JOINED"}}
+POST challenges/8aecd1db-40db-408f-8a74-5c1f9b78e585/joins 200 {"challengeId": "8aecd1db-40db-408f-8a74-5c1f9b78e585", "participationStatus": "JOINED"}
+select user_id,join_sequence,joined_at from challenge_participants where challenge_id='8aecd1db-40db-408f-8a74-5c1f9b78e585' order by join_sequence 584486f8-11a2-46b4-b4c1-4f342b6eda09|1|2026-12-02 12:57:42.199192+03
+ffeb6358-8f91-456f-b6a8-1e889b69c555|2|2026-12-02 12:57:43.578806+03
+select user_id,status,failure_code from challenge_join_operations where challenge_id='8aecd1db-40db-408f-8a74-5c1f9b78e585' ffeb6358-8f91-456f-b6a8-1e889b69c555|CONFIRMED|
+select user_id,amount,status from coin_holds where challenge_id='8aecd1db-40db-408f-8a74-5c1f9b78e585' 584486f8-11a2-46b4-b4c1-4f342b6eda09|10|ACTIVE
+ffeb6358-8f91-456f-b6a8-1e889b69c555|10|ACTIVE
+select user_id,entry_type,available_delta,locked_delta from coin_ledger_entries where challenge_id='8aecd1db-40db-408f-8a74-5c1f9b78e585' order by created_at 584486f8-11a2-46b4-b4c1-4f342b6eda09|CHALLENGE_STAKE_LOCK|-10|10
+ffeb6358-8f91-456f-b6a8-1e889b69c555|CHALLENGE_STAKE_LOCK|-10|10
+select kind,count(*) from coin_stake_operations where challenge_id='8aecd1db-40db-408f-8a74-5c1f9b78e585' group by kind RESERVE|2
+PENDING_RESERVE|2026-12-02 12:57:43.538351+03|2026-12-02 12:57:43.527896+03
+PENDING_RESERVE|2026-12-02 12:57:43.54757+03|2026-12-02 12:57:48.543553+03
+RESERVED|2026-12-02 12:57:43.572108+03|2026-12-02 12:57:43.570319+03
+CONFIRMED|2026-12-02 12:57:43.584665+03|
+ACTION DONE 6
+Liquibase update-count 5 1
+['Error: Unable to initialize main class liquibase.integration.commandline.LiquibaseCommandLine', 'Caused by: java.lang.NoClassDefFoundError: picocli/CommandLine$IFactory']
+ACTION DONE 7
+Liquibase Java API update(5) 0
+pre-upgrade ['3fb85e5c-575c-4021-8155-5a2766dc2fc1', 'a4707dfd-46ec-4040-8370-4b80f0f77877'] 5
+GET challenge-operations/3fb85e5c-575c-4021-8155-5a2766dc2fc1 200 {"operationId": "3fb85e5c-575c-4021-8155-5a2766dc2fc1", "status": "SUCCEEDED", "result": {"challengeId": "a4707dfd-46ec-4040-8370-4b80f0f77877", "status": "OPEN", "participationStatus": "JOINED"}}
+GET challenge-operations/3fb85e5c-575c-4021-8155-5a2766dc2fc1 404 {"error": {"code": "operation_not_found", "message": "Операция не найдена.", "details": [], "requestId": "6ef722e4-5bcb-4a0b-8c58-6945b6542559"}}
+post-upgrade 8 a4707dfd-46ec-4040-8370-4b80f0f77877|584486f8-11a2-46b4-b4c1-4f342b6eda09|1
+ACTION DONE 8
+jcmd 14760:
+Repository path: C:\Projects\java\myappproject\target\t005-4839764f-jtmp\2026_12_02_13_02_00_14760 
+POST challenges 201 {"challengeId": "f098b942-1522-4aba-8f6b-0999c9443801", "status": "OPEN", "participationStatus": "JOINED"}
+jcmd 14760:
+Started recording 1. No limit specified, using maxsize=250MB as default.
+
+Use jcmd 14760 JFR.dump name=race filename=FILEPATH to copy recording data to file. 
+POST challenges/f098b942-1522-4aba-8f6b-0999c9443801/joins 200 {"challengeId": "f098b942-1522-4aba-8f6b-0999c9443801", "participationStatus": "JOINED"}
+POST challenges/f098b942-1522-4aba-8f6b-0999c9443801/joins 409 {"error": {"code": "challenge_full", "message": "Свободных мест нет.", "details": [], "requestId": "e2c77864-42f7-4fcb-a1c5-4cf49c5f6408"}}
+POST challenges/f098b942-1522-4aba-8f6b-0999c9443801/joins 409 {"error": {"code": "challenge_full", "message": "Свободных мест нет.", "details": [], "requestId": "abbcd106-ecbd-4d33-8d6d-48a9841ac071"}}
+POST challenges/f098b942-1522-4aba-8f6b-0999c9443801/joins 200 {"challengeId": "f098b942-1522-4aba-8f6b-0999c9443801", "participationStatus": "JOINED"}
+select user_id,join_sequence,joined_at from challenge_participants where challenge_id='f098b942-1522-4aba-8f6b-0999c9443801' order by join_sequence 584486f8-11a2-46b4-b4c1-4f342b6eda09|1|2026-12-02 13:02:01.71597+03
+91b1122a-fc07-4c24-a85b-a427e7ea70d2|2|2026-12-02 13:02:05.134932+03
+select user_id,status,failure_code from challenge_join_operations where challenge_id='f098b942-1522-4aba-8f6b-0999c9443801' 91b1122a-fc07-4c24-a85b-a427e7ea70d2|CONFIRMED|
+838eff29-a055-4f7c-ad31-bfb8caf6f3d6|FAILED|challenge_full
+select user_id,amount,status from coin_holds where challenge_id='f098b942-1522-4aba-8f6b-0999c9443801' 584486f8-11a2-46b4-b4c1-4f342b6eda09|10|ACTIVE
+91b1122a-fc07-4c24-a85b-a427e7ea70d2|10|ACTIVE
+838eff29-a055-4f7c-ad31-bfb8caf6f3d6|10|RELEASED
+select user_id,entry_type,available_delta,locked_delta from coin_ledger_entries where challenge_id='f098b942-1522-4aba-8f6b-0999c9443801' order by created_at 584486f8-11a2-46b4-b4c1-4f342b6eda09|CHALLENGE_STAKE_LOCK|-10|10
+91b1122a-fc07-4c24-a85b-a427e7ea70d2|CHALLENGE_STAKE_LOCK|-10|10
+838eff29-a055-4f7c-ad31-bfb8caf6f3d6|CHALLENGE_STAKE_LOCK|-10|10
+838eff29-a055-4f7c-ad31-bfb8caf6f3d6|CHALLENGE_STAKE_RELEASE|10|-10
+select kind,count(*) from coin_stake_operations where challenge_id='f098b942-1522-4aba-8f6b-0999c9443801' group by kind RELEASE|1
+RESERVE|3
+jcmd 14760:
+Stopped recording "race", 124.1 kB written to:
+
+C:\Projects\java\myappproject\target\t005-4839764f-observations\race.jfr 
+Coins RPC counts race Counter({'reserveCoinsForParticipation': 2, 'releaseReservedCoins': 1})
+ACTION DONE 9
+POST challenges 201 {"challengeId": "4f23ec96-5493-4240-943f-a67388e82b77", "status": "OPEN", "participationStatus": "JOINED"}
+jcmd 14760:
+Started recording 2. No limit specified, using maxsize=250MB as default.
+
+Use jcmd 14760 JFR.dump name=lostRelease filename=FILEPATH to copy recording data to file. 
+deadline 2026-12-02 13:03:14.72468+03
+observed blocked decision 2026-12-02 13:03:11.455686+03
+POST challenges/4f23ec96-5493-4240-943f-a67388e82b77/joins 202 {"operationId": "ad72648d-f3cd-8b36-8766-fd99c41f97fb", "status": "PENDING", "statusUrl": "/api/v1/challenge-operations/ad72648d-f3cd-8b36-8766-fd99c41f97fb"}
+released in Coins RELEASED
+GET challenge-operations/ad72648d-f3cd-8b36-8766-fd99c41f97fb 200 {"operationId": "ad72648d-f3cd-8b36-8766-fd99c41f97fb", "status": "FAILED", "error": {"code": "scheduled_start_passed", "message": "Время старта уже наступило.", "details": [], "requestId": "34472af8-a042-4553-b6f6-cb7b361c1acc"}}
+POST challenges/4f23ec96-5493-4240-943f-a67388e82b77/joins 409 {"error": {"code": "scheduled_start_passed", "message": "Время старта уже наступило.", "details": [], "requestId": "347f7c4a-6b68-466e-8c62-52024ecb47e9"}}
+PENDING_RESERVE|2026-12-02 13:03:10.776805+03|2026-12-02 13:03:10.766013+03
+PENDING_RESERVE|2026-12-02 13:03:10.786766+03|2026-12-02 13:03:15.782726+03
+RESERVED|2026-12-02 13:03:11.258716+03|2026-12-02 13:03:11.256714+03
+RELEASING|2026-12-02 13:03:16.09442+03|2026-12-02 13:03:16.08975+03
+RELEASING|2026-12-02 13:03:16.101846+03|2026-12-02 13:03:21.099966+03
+RELEASING|2026-12-02 13:03:50.337605+03|2026-12-02 13:03:55.274961+03
+FAILED|2026-12-02 13:03:51.485475+03|
+select user_id,join_sequence,joined_at from challenge_participants where challenge_id='4f23ec96-5493-4240-943f-a67388e82b77' order by join_sequence 4050f9b0-c2ec-4794-83e1-38f7e3ed8790|1|2026-12-02 13:03:10.426445+03
+select user_id,status,failure_code from challenge_join_operations where challenge_id='4f23ec96-5493-4240-943f-a67388e82b77' 95b5c970-dff5-403f-9f83-a47e6ccb4ae8|FAILED|scheduled_start_passed
+select user_id,amount,status from coin_holds where challenge_id='4f23ec96-5493-4240-943f-a67388e82b77' 4050f9b0-c2ec-4794-83e1-38f7e3ed8790|10|ACTIVE
+95b5c970-dff5-403f-9f83-a47e6ccb4ae8|10|RELEASED
+select user_id,entry_type,available_delta,locked_delta from coin_ledger_entries where challenge_id='4f23ec96-5493-4240-943f-a67388e82b77' order by created_at 4050f9b0-c2ec-4794-83e1-38f7e3ed8790|CHALLENGE_STAKE_LOCK|-10|10
+95b5c970-dff5-403f-9f83-a47e6ccb4ae8|CHALLENGE_STAKE_LOCK|-10|10
+95b5c970-dff5-403f-9f83-a47e6ccb4ae8|CHALLENGE_STAKE_RELEASE|10|-10
+select kind,count(*) from coin_stake_operations where challenge_id='4f23ec96-5493-4240-943f-a67388e82b77' group by kind RELEASE|1
+RESERVE|2
+wallet after release 30|0
+jcmd 14760:
+Stopped recording "lostRelease", 128.0 kB written to:
+
+C:\Projects\java\myappproject\target\t005-4839764f-observations\lostRelease.jfr 
+Coins RPC counts lostRelease Counter({'releaseReservedCoins': 2, 'reserveCoinsForParticipation': 1})
+POST challenges 201 {"challengeId": "6529e75c-aa4a-4446-bd21-d49189ea837b", "status": "OPEN", "participationStatus": "JOINED"}
+jcmd 14760:
+Started recording 3. No limit specified, using maxsize=250MB as default.
+
+Use jcmd 14760 JFR.dump name=lostReserve filename=FILEPATH to copy recording data to file. 
+POST challenges/6529e75c-aa4a-4446-bd21-d49189ea837b/joins 202 {"operationId": "67be91b1-2c88-89af-aaed-d54fe50ba999", "status": "PENDING", "statusUrl": "/api/v1/challenge-operations/67be91b1-2c88-89af-aaed-d54fe50ba999"}
+POST challenges/6529e75c-aa4a-4446-bd21-d49189ea837b/joins 409 {"error": {"code": "join_in_progress", "message": "Предыдущая попытка ещё обрабатывается.", "details": [], "requestId": "564ac163-dd43-4e5f-9026-c6733a59d2bf"}}
+POST challenges/6529e75c-aa4a-4446-bd21-d49189ea837b/joins 202 {"operationId": "67be91b1-2c88-89af-aaed-d54fe50ba999", "status": "PENDING", "statusUrl": "/api/v1/challenge-operations/67be91b1-2c88-89af-aaed-d54fe50ba999"}
+GET challenge-operations/67be91b1-2c88-89af-aaed-d54fe50ba999 200 {"operationId": "67be91b1-2c88-89af-aaed-d54fe50ba999", "status": "PENDING"}
+GET challenge-operations/67be91b1-2c88-89af-aaed-d54fe50ba999 200 {"operationId": "67be91b1-2c88-89af-aaed-d54fe50ba999", "status": "SUCCEEDED", "result": {"challengeId": "6529e75c-aa4a-4446-bd21-d49189ea837b", "participationStatus": "JOINED"}}
+POST challenges/6529e75c-aa4a-4446-bd21-d49189ea837b/joins 200 {"challengeId": "6529e75c-aa4a-4446-bd21-d49189ea837b", "participationStatus": "JOINED"}
+select user_id,join_sequence,joined_at from challenge_participants where challenge_id='6529e75c-aa4a-4446-bd21-d49189ea837b' order by join_sequence 4050f9b0-c2ec-4794-83e1-38f7e3ed8790|1|2026-12-02 13:03:54.616868+03
+b47cabea-7260-4409-97ea-1a1699354b06|2|2026-12-02 13:04:41.587516+03
+select user_id,status,failure_code from challenge_join_operations where challenge_id='6529e75c-aa4a-4446-bd21-d49189ea837b' b47cabea-7260-4409-97ea-1a1699354b06|CONFIRMED|
+select user_id,amount,status from coin_holds where challenge_id='6529e75c-aa4a-4446-bd21-d49189ea837b' 4050f9b0-c2ec-4794-83e1-38f7e3ed8790|10|ACTIVE
+b47cabea-7260-4409-97ea-1a1699354b06|10|ACTIVE
+select user_id,entry_type,available_delta,locked_delta from coin_ledger_entries where challenge_id='6529e75c-aa4a-4446-bd21-d49189ea837b' order by created_at 4050f9b0-c2ec-4794-83e1-38f7e3ed8790|CHALLENGE_STAKE_LOCK|-10|10
+b47cabea-7260-4409-97ea-1a1699354b06|CHALLENGE_STAKE_LOCK|-10|10
+select kind,count(*) from coin_stake_operations where challenge_id='6529e75c-aa4a-4446-bd21-d49189ea837b' group by kind RESERVE|2
+PENDING_RESERVE|2026-12-02 13:03:57.033231+03|2026-12-02 13:03:56.943788+03
+PENDING_RESERVE|2026-12-02 13:03:57.060935+03|2026-12-02 13:04:02.049266+03
+PENDING_RESERVE|2026-12-02 13:04:40.362119+03|2026-12-02 13:04:45.27613+03
+RESERVED|2026-12-02 13:04:41.511472+03|2026-12-02 13:04:41.507473+03
+CONFIRMED|2026-12-02 13:04:41.686697+03|
+jcmd 14760:
+Stopped recording "lostReserve", 128.3 kB written to:
+
+C:\Projects\java\myappproject\target\t005-4839764f-observations\lostReserve.jfr 
+Coins RPC counts lostReserve Counter({'reserveCoinsForParticipation': 2})
+ACTION DONE 10
+POST challenges 201 {"challengeId": "24f122c7-afa0-4d44-a867-1b7614a11199", "status": "OPEN", "participationStatus": "JOINED"}
+jcmd 14760:
+Started recording 4. No limit specified, using maxsize=250MB as default.
+
+Use jcmd 14760 JFR.dump name=otherHold filename=FILEPATH to copy recording data to file. 
+POST challenges/24f122c7-afa0-4d44-a867-1b7614a11199/joins 409 {"error": {"code": "stake_already_reserved", "message": "Ставка уже зарезервирована другой операцией.", "details": [], "requestId": "94150a6c-6633-4bbf-9a33-e49c736fce22"}}
+GET challenge-operations/82be7b27-618f-8897-9965-d930c9c0748d 200 {"operationId": "82be7b27-618f-8897-9965-d930c9c0748d", "status": "FAILED", "error": {"code": "stake_already_reserved", "message": "Ставка уже зарезервирована другой операцией.", "details": [], "requestId": "fb8d7bab-917e-4856-b1aa-138a64ba96c9"}}
+POST challenges/24f122c7-afa0-4d44-a867-1b7614a11199/joins 200 {"challengeId": "24f122c7-afa0-4d44-a867-1b7614a11199", "participationStatus": "JOINED"}
+POST challenges/24f122c7-afa0-4d44-a867-1b7614a11199/joins 409 {"error": {"code": "stake_already_reserved", "message": "Ставка уже зарезервирована другой операцией.", "details": [], "requestId": "13c27d4d-a88b-4b9f-a093-612227d556d9"}}
+jcmd 14760:
+Stopped recording "otherHold", 124.1 kB written to:
+
+C:\Projects\java\myappproject\target\t005-4839764f-observations\otherHold.jfr 
+Coins RPC counts otherHold Counter({'reserveCoinsForParticipation': 2})
+POST challenges 201 {"challengeId": "92150e60-9080-4b38-959c-0ba6c3fea5b6", "status": "OPEN", "participationStatus": "JOINED"}
+GET challenges 200 {"items": [{"challengeId": "22b5b616-d3f9-4f29-8938-d07c1f66b164", "title": "Training", "mode": "GROUP", "stakeAmount": 10, "joined": 1, "maxParticipants": null, "startMode": "AT_SCHEDULE", "scheduledAt": "2026-12-02T10:55:42.143468Z"}, {"challengeId": "92150e60-9080-4b38-959c-0ba6c3fea5b6", "title": "Training", "mode": "GROUP", "stakeAmount": 10, "joined": 1, "maxParticipants": null, "startMode": "AT_SCHEDULE", "scheduledAt": "2026-12-02T10:04:51.515916Z"}], "nextCursor": null}
+controlled scheduledAt - transaction time in seconds 1 listed True
+GET challenges 200 {"items": [{"challengeId": "22b5b616-d3f9-4f29-8938-d07c1f66b164", "title": "Training", "mode": "GROUP", "stakeAmount": 10, "joined": 1, "maxParticipants": null, "startMode": "AT_SCHEDULE", "scheduledAt": "2026-12-02T10:55:42.143468Z"}], "nextCursor": null}
+controlled scheduledAt - transaction time in seconds 0 listed False
+GET challenges 200 {"items": [{"challengeId": "22b5b616-d3f9-4f29-8938-d07c1f66b164", "title": "Training", "mode": "GROUP", "stakeAmount": 10, "joined": 1, "maxParticipants": null, "startMode": "AT_SCHEDULE", "scheduledAt": "2026-12-02T10:55:42.143468Z"}], "nextCursor": null}
+controlled scheduledAt - transaction time in seconds -1 listed False
+ACTION DONE 11
+JAR comparison accounts-service [] 82353b7f7764b7efc51d22d63cb05a11ca7f9122b685fe5508d3ca0e9aaf4756
+JAR comparison challenge-service [] d6a93d5d7037587e3ba96c6a4d80f4198510b90c7dbbc7e2b498bb68df9aa0a1
+JAR comparison coins-service [] e09dfebb6c50621cea252c78218b701ccfd9538ae5b13a2731580a4437dc1e29
+JAR comparison exercise-catalog-service [] e89ac069e3778d528e2ab204c53790b370b4eff002509071555686e602f48757
+JAR comparison gateway-service [] aa17cbc33659523037fb0616df61b3d8b794466cb2d790d6dcdd8cc109cdfdd9
+JAR comparison identity-service [] 9e94e960f1db7972739d4c6a9f2e73f8f9ff8bc78912e20564cc91607db42148
+POST challenges 409 {"error": {"code": "insufficient_coins", "message": "Недостаточно монет.", "details": [], "requestId": "80dd5d5a-a513-4c8c-9584-2d0893e8a6d6"}}
+POST challenges 409 {"error": {"code": "insufficient_coins", "message": "Недостаточно монет.", "details": [], "requestId": "1c2637d8-cdc6-498a-8675-6f9c33920f54"}}
+POST challenges 202 {"operationId": "75c5a584-99fb-435a-86fe-564b91d6cf59", "status": "PENDING", "statusUrl": "/api/v1/challenge-operations/75c5a584-99fb-435a-86fe-564b91d6cf59"}
+GET challenge-operations/75c5a584-99fb-435a-86fe-564b91d6cf59 200 {"operationId": "75c5a584-99fb-435a-86fe-564b91d6cf59", "status": "PENDING"}
+GET challenge-operations/75c5a584-99fb-435a-86fe-564b91d6cf59 200 {"operationId": "75c5a584-99fb-435a-86fe-564b91d6cf59", "status": "SUCCEEDED", "result": {"challengeId": "c1293b24-d793-4ebb-9193-776638f0e3be", "status": "OPEN", "participationStatus": "JOINED"}}
+POST challenges 201 {"challengeId": "c1293b24-d793-4ebb-9193-776638f0e3be", "status": "OPEN", "participationStatus": "JOINED"}
+select user_id,join_sequence,joined_at from challenge_participants where challenge_id='c1293b24-d793-4ebb-9193-776638f0e3be' order by join_sequence bf2413a1-d422-478a-be05-cd3b5c377a05|1|2026-12-02 13:07:30.02037+03
+select user_id,status,failure_code from challenge_join_operations where challenge_id='c1293b24-d793-4ebb-9193-776638f0e3be' 
+select user_id,amount,status from coin_holds where challenge_id='c1293b24-d793-4ebb-9193-776638f0e3be' bf2413a1-d422-478a-be05-cd3b5c377a05|10|ACTIVE
+select user_id,entry_type,available_delta,locked_delta from coin_ledger_entries where challenge_id='c1293b24-d793-4ebb-9193-776638f0e3be' order by created_at bf2413a1-d422-478a-be05-cd3b5c377a05|CHALLENGE_STAKE_LOCK|-10|10
+select kind,count(*) from coin_stake_operations where challenge_id='c1293b24-d793-4ebb-9193-776638f0e3be' group by kind RESERVE|1
+wallet publication 20|10
+foreign/unknown 404 404 operation_not_found operation_not_found identical False
+ACTION DONE 12
+Traceback (most recent call last):
+  File "<stdin>", line 31, in verify
+  File "<string>", line 42, in <module>
+AssertionError
+Traceback (most recent call last):
+  File "<stdin>", line 31, in verify
+  File "<string>", line 1, in <module>
+  File "C:\Users\Oberg\miniconda3\Lib\encodings\cp1252.py", line 19, in encode
+    return codecs.charmap_encode(input,self.errors,encoding_table)[0]
+           ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+UnicodeEncodeError: 'charmap' codec can't encode characters in position 54-61: character maps to <undefined>
+foreign ACTION DONE 13
+foreign {"error": {"code": "operation_not_found", "message": "Операция не найдена.", "details": [], "requestId": "7909d795-02bf-4905-a35c-3d84fc6c37b0"}} unknown {"error": {"code": "operation_not_found", "message": "Операция не найдена.", "details": [], "requestId": "d68248cd-a733-453e-a076-68c8a00952c4"}}
+logout 204
+revoked session 401
+GET challenges 503 {"error": {"code": "identity_unavailable", "message": "Identity service is unavailable.", "details": [], "requestId": "f5228575-9bca-4628-8a0c-4a8db0ebb876"}}
+ACTION DONE 14
