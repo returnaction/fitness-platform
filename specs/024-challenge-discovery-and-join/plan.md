@@ -1,7 +1,7 @@
 # План реализации: доступные публичные челленджи и вступление
 
 > **Спецификация:** [024 — Доступные публичные челленджи и вступление](spec.md)  
-> **Статус:** approved
+> **Статус:** implemented
 > **Связанные документы system-design:** [границы сервисов](../../system-design/decisions/0001-new-project-and-domain-boundaries.md), [межсервисные вызовы](../../system-design/decisions/0002-service-communication.md), [расписание](../../system-design/services/challenge/60-challenge-schedule-and-access.md)
 
 ## Краткое решение

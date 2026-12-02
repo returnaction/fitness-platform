@@ -277,3 +277,7 @@ TAKT выполнил host_tests → review (FIX_TEST) → test → host_tests �
 - В `CoinReservationClientTest` пропущены создание клиента из локальных настроек и вызов обоих методов через mTLS с этой конфигурацией. Сквозная приёмка подтвердила резерв и возврат на стенде с временными сертификатами и изолированными базами PostgreSQL. [Пропуски Challenge](C:/Projects/java/myappproject/.takt/runs/host-verify-2f55f0a463d84e72952de598ea0eca28.log:5479) · [Конфигурация стенда](C:/Projects/java/myappproject/services/challenge-service/src/test/resources/acceptance/t005-gateway-commands.txt:14)
 
 T006 — сверка сохранённых результатов T005. Повторного запуска сборки и стенда в T006 не было. Для каждого обязательного критерия найден фактический результат. Решение о приёмке спецификации остаётся за владельцем.
+
+## Приёмка владельцем
+
+2026-12-02 владелец принял результат T001–T006 в ветке `53-challenge-drafts-spec`. Спецификация 024 закрыта со статусом `implemented`.

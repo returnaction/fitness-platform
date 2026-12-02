@@ -1,6 +1,6 @@
 # Доступные публичные челленджи и вступление
 
-> **Статус:** approved
+> **Статус:** implemented
 > **Номер:** 024  
 > **Связанные документы:** [Публикация и участие автора](../021-challenge-creation/spec.md), [вступление и резерв ставки](../../system-design/services/challenge/20-join-service-contract-draft.md)  
 > **Заменяет / заменена:** —
