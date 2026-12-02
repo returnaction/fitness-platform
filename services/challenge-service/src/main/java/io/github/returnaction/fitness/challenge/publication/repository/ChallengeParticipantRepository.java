@@ -9,4 +9,6 @@ import java.util.UUID;
  * Сохраняет участие автора в той же транзакции, в которой создаётся челлендж.
  */
 public interface ChallengeParticipantRepository extends JpaRepository<ChallengeParticipantEntity, UUID> {
+    boolean existsByChallengeIdAndUserId(UUID challengeId, UUID userId);
+    long countByChallengeId(UUID challengeId);
 }

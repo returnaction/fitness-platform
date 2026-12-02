@@ -1,5 +1,6 @@
 package io.github.returnaction.fitness.challenge.shared.web.error;
 
+import io.github.returnaction.fitness.challenge.join.exception.JoinRejectedException;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.exc.MismatchedInputException;
 import java.util.UUID;
@@ -50,6 +51,14 @@ public class ApiExceptionHandler {
 
     private static final String NO_STORE = "no-store";
 
+    /** Возвращает причину отказа во вступлении. */
+    @ExceptionHandler(JoinRejectedException.class)
+    ResponseEntity<ApiErrorResponse> handleJoinRejected(JoinRejectedException exception, HttpServletRequest request) {
+        String code = exception.getMessage();
+        HttpStatus status = "challenge_not_found".equals(code) ? HttpStatus.NOT_FOUND : HttpStatus.CONFLICT;
+        return response(status, code, JoinRejectedException.description(code), List.of(), request);
+    }
+
     // Неверный формат запроса, в том числе отсутствующий Idempotency-Key или ключ не в формате UUID.
     /**
      * Возвращает HTTP 400, если обязательный заголовок отсутствует или параметр запроса имеет неверный
@@ -77,7 +86,7 @@ public class ApiExceptionHandler {
     @ExceptionHandler(HttpMessageNotReadableException.class)
     ResponseEntity<ApiErrorResponse> handleUnreadable(HttpMessageNotReadableException exception,
                                                        HttpServletRequest request) {
-        if (!(exception.getCause() instanceof MismatchedInputException mismatch)) {
+        if (request.getRequestURI().endsWith("/joins") || !(exception.getCause() instanceof MismatchedInputException mismatch)) {
             return handleInvalidRequest(request);
         }
         if (hasPreviousPublication(request)) {

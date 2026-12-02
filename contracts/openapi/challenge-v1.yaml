@@ -227,15 +227,11 @@ components:
         operationId: joinChallenge
         tags: [Challenge]
         summary: Вступить в публичный челлендж
-        description: Игрок определяется по сессии, ставка берётся из челленджа. Один ключ игрока в рамках вступлений обозначает одну попытку. Повтор возвращает её состояние до проверки текущих условий. После резерва Challenge повторно проверяет срок и место под блокировкой. После утраты места или наступления срока окончательный отказ возможен только после возврата созданного резерва.
+        description: Тело запроса необязательно и игнорируется. Игрок определяется по сессии, ставка берётся из челленджа. Один ключ игрока в рамках вступлений обозначает одну попытку. Повтор возвращает её состояние до проверки текущих условий. После резерва Challenge повторно проверяет срок и место под блокировкой. После утраты места или наступления срока окончательный отказ возможен только после возврата созданного резерва.
         security: [{BearerAccess: []}]
         parameters:
           - {in: path, name: challengeId, required: true, schema: {type: string, format: uuid}}
           - {in: header, name: Idempotency-Key, required: true, schema: {type: string, format: uuid}}
-        requestBody:
-          required: true
-          content:
-            application/json: {schema: {type: object, additionalProperties: false}, example: {}}
         responses:
           '200':
             description: Участие подтверждено и ставка зарезервирована.
@@ -251,7 +247,7 @@ components:
             content:
               application/json: {schema: {$ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'}}
           '409':
-            description: insufficient_coins, already_joined, challenge_full, scheduled_start_passed, recruitment_closed, join_in_progress или idempotency_key_conflict. При join_in_progress повторить исходную операцию. Для другой попытки нужен новый ключ.
+            description: insufficient_coins, already_joined, challenge_full, scheduled_start_passed, recruitment_closed, join_in_progress, stake_already_reserved или idempotency_key_conflict. При join_in_progress проверить исходную незавершённую операцию. stake_already_reserved — окончательный отказ попытки. Coins подтвердил другой активный резерв, игрок ещё не вступил. Повтор с исходным ключом возвращает тот же отказ. Для другой попытки нужен новый ключ.
             content:
               application/json: {schema: {$ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'}}
           '500': {$ref: '#/paths/~1api~1v1~1challenges/post/responses/500'}

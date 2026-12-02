@@ -1,0 +1,432 @@
+package io.github.returnaction.fitness.challenge;
+
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.crypto.MACSigner;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.SignedJWT;
+import io.github.returnaction.fitness.challenge.join.service.ChallengeJoinService;
+import io.github.returnaction.fitness.challenge.join.service.JoinTransactions;
+import io.github.returnaction.fitness.challenge.publication.client.coins.CoinReservationClient;
+import io.github.returnaction.fitness.challenge.shared.web.RequestIdFilter;
+import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.*;
+import io.grpc.Status;
+import jakarta.servlet.Filter;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import org.awaitility.Awaitility;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.context.WebApplicationContext;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.ObjectMapper;
+
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@Testcontainers
+@SpringBootTest
+@ActiveProfiles("test")
+class ChallengeJoinTest {
+    @Container
+    static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
+
+    @DynamicPropertySource
+    static void database(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", () -> CommitFaultDriver.PREFIX + postgres.getJdbcUrl());
+        registry.add("spring.datasource.driver-class-name", () -> CommitFaultDriver.class.getName());
+        registry.add("spring.datasource.username", postgres::getUsername);
+        registry.add("spring.datasource.password", postgres::getPassword);
+    }
+
+    @Autowired JdbcClient jdbc;
+    @Autowired ChallengeJoinService joins;
+    @Autowired JoinTransactions transactions;
+    @Autowired ObjectMapper mapper;
+    @MockitoBean CoinReservationClient coins;
+    MockMvc mvc;
+    final UUID group = UUID.randomUUID();
+    final UUID author = UUID.randomUUID();
+    final UUID player = UUID.randomUUID();
+    final UUID key = UUID.randomUUID();
+    final UUID hold = UUID.randomUUID();
+
+    @BeforeEach
+    void openLastSeat(@Autowired WebApplicationContext web,
+                      @Autowired @Qualifier("springSecurityFilterChain") Filter security) {
+        mvc = MockMvcBuilders.webAppContextSetup(web).addFilters(new RequestIdFilter(), security).build();
+        jdbc.sql("""
+            insert into challenges (id, creator_user_id, title, mode, stake_amount, min_participants,
+                max_participants, duration_days, start_mode, extension_max_count, next_join_sequence)
+            values (?, ?, 'Join test', 'GROUP', 10, 2, 2, 1, 'WHEN_FULL', 0, 2)
+            """).param(group).param(author).update();
+        jdbc.sql("""
+            insert into challenge_participants (id, challenge_id, user_id, joined_at, join_sequence)
+            values (gen_random_uuid(), ?, ?, now(), 1)
+            """).param(group).param(author).update();
+    }
+
+    private String bearer(UUID owner) throws Exception {
+        var token = new SignedJWT(new JWSHeader(JWSAlgorithm.HS256),
+            new JWTClaimsSet.Builder().subject(owner.toString()).build());
+        token.sign(new MACSigner(new byte[32]));
+        return "Bearer " + token.serialize();
+    }
+
+    private ResultActions join(UUID owner, UUID target, UUID command) throws Exception {
+        return mvc.perform(post("/api/v1/challenges/{id}/joins", target)
+            .header("Authorization", bearer(owner)).header("Idempotency-Key", command));
+    }
+
+    private ResultActions read(UUID owner, UUID id, UUID requestId) throws Exception {
+        return mvc.perform(get("/api/v1/challenge-operations/{id}", id)
+            .header("Authorization", bearer(owner)).header("X-Request-Id", requestId));
+    }
+
+    private int participants() {
+        return jdbc.sql("select count(*) from challenge_participants where challenge_id=?")
+            .param(group).query(Integer.class).single();
+    }
+
+    private UUID operation(UUID owner) {
+        return jdbc.sql("select id from challenge_join_operations where user_id=? and challenge_id=?")
+            .param(owner).param(group).query(UUID.class).single();
+    }
+
+    private ReserveCoinsForParticipationResponse reserved(UUID id, UUID holdId) {
+        return ReserveCoinsForParticipationResponse.newBuilder().setJoinOperationId(id.toString())
+            .setHoldId(holdId.toString()).setOutcome(ReserveOutcome.RESERVED).build();
+    }
+
+    private void retry(UUID id) {
+        jdbc.sql("update challenge_join_operations set next_attempt_at=clock_timestamp() where id=?")
+            .param(id).update();
+        joins.recover();
+    }
+
+    @Test
+    void lostReserveReplyReusesDurableCommandAndExposesOnlyOwnerStatus() throws Exception {
+        when(coins.reserve(any(), eq(player), eq(group), eq(10L))).thenAnswer(call -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            assertThat(operation(player)).isEqualTo(call.<UUID>getArgument(0));
+            throw Status.DEADLINE_EXCEEDED.asRuntimeException();
+        }).thenAnswer(call -> reserved(call.getArgument(0), hold));
+
+        var pending = join(player, group, key).andExpect(status().isAccepted())
+            .andExpect(jsonPath("$.status").value("PENDING")).andReturn().getResponse();
+        UUID id = operation(player);
+        assertThat(mapper.readTree(pending.getContentAsString()).get("statusUrl").asString())
+            .isEqualTo("/api/v1/challenge-operations/" + id);
+        join(player, group, key).andExpect(status().isAccepted())
+            .andExpect(jsonPath("$.operationId").value(id.toString()));
+        join(player, group, UUID.randomUUID()).andExpect(status().isConflict())
+            .andExpect(jsonPath("$.error.code").value("join_in_progress"));
+        join(player, UUID.randomUUID(), key).andExpect(status().isConflict())
+            .andExpect(jsonPath("$.error.code").value("idempotency_key_conflict"));
+        UUID requestId = UUID.randomUUID();
+        read(player, id, requestId).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PENDING"));
+        String foreign = read(author, id, requestId).andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.error.code").value("operation_not_found")).andReturn().getResponse().getContentAsString();
+        assertThat(read(author, UUID.randomUUID(), requestId).andExpect(status().isNotFound())
+            .andReturn().getResponse().getContentAsString()).isEqualTo(foreign);
+
+        retry(id);
+        read(player, id, requestId).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("SUCCEEDED"))
+            .andExpect(jsonPath("$.result.participationStatus").value("JOINED"));
+        join(player, group, key).andExpect(status().isOk()).andExpect(jsonPath("$.challengeId").value(group.toString()));
+        join(player, group, UUID.randomUUID()).andExpect(status().isConflict())
+            .andExpect(jsonPath("$.error.code").value("already_joined"));
+        assertThat(participants()).isEqualTo(2);
+        verify(coins, times(2)).reserve(id, player, group, 10);
+        verifyNoMoreInteractions(coins);
+    }
+
+    @Test
+    void insufficientFundsReplaysAfterTopUpAndNewKeyCanJoin() throws Exception {
+        when(coins.reserve(any(), eq(player), eq(group), eq(10L))).thenAnswer(call ->
+            ReserveCoinsForParticipationResponse.newBuilder().setJoinOperationId(call.getArgument(0).toString())
+                .setOutcome(ReserveOutcome.INSUFFICIENT_FUNDS).build()).thenAnswer(call -> reserved(call.getArgument(0), hold));
+        for (int attempt = 0; attempt < 2; attempt++) {
+            join(player, group, key).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("insufficient_coins"));
+        }
+        assertThat(participants()).isOne();
+        join(player, group, UUID.randomUUID()).andExpect(status().isOk());
+        verify(coins, times(2)).reserve(any(), eq(player), eq(group), eq(10L));
+        assertThat(participants()).isEqualTo(2);
+    }
+
+    @Test
+    void twoReservedPlayersRaceForLastSeatAndLoserRecoversLostReleaseReply() throws Exception {
+        UUID other = UUID.randomUUID();
+        UUID otherKey = UUID.randomUUID();
+        var bothReserved = new CyclicBarrier(2);
+        var holds = Map.of(player, hold, other, UUID.randomUUID());
+        when(coins.reserve(any(), any(), eq(group), eq(10L))).thenAnswer(call -> {
+            bothReserved.await(15, TimeUnit.SECONDS);
+            return reserved(call.getArgument(0), holds.get(call.<UUID>getArgument(1)));
+        });
+        when(coins.release(any(), any(), eq(group), eq(ReleaseReason.JOIN_NOT_CONFIRMED)))
+            .thenThrow(Status.UNAVAILABLE.asRuntimeException()).thenAnswer(call ->
+                ReleaseReservedCoinsResponse.newBuilder().setHoldId(call.getArgument(1).toString())
+                    .setReleaseOperationId(call.getArgument(0).toString()).setOutcome(ReleaseOutcome.RELEASED).build());
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(() -> join(player, group, key).andReturn().getResponse().getStatus());
+            var second = pool.submit(() -> join(other, group, otherKey).andReturn().getResponse().getStatus());
+            assertThat(List.of(first.get(20, TimeUnit.SECONDS), second.get(20, TimeUnit.SECONDS)))
+                .containsExactlyInAnyOrder(200, 202);
+            UUID loser = first.get() == 202 ? player : other;
+            UUID winner = loser.equals(player) ? other : player;
+            assertThat(jdbc.sql("select user_id from challenge_participants where challenge_id=?")
+                .param(group).query(UUID.class).list()).containsExactlyInAnyOrder(author, winner);
+            UUID id = operation(loser);
+            UUID release = jdbc.sql("select release_operation_id from challenge_join_operations where id=?")
+                .param(id).query(UUID.class).single();
+            read(loser, id, key).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PENDING"))
+                .andExpect(jsonPath("$.error").doesNotExist());
+            retry(id);
+            read(loser, id, key).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("FAILED"))
+                .andExpect(jsonPath("$.error.code").value("challenge_full"));
+            join(loser, group, loser.equals(player) ? key : otherKey).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("challenge_full"));
+            verify(coins, times(2)).release(release, holds.get(loser), group, ReleaseReason.JOIN_NOT_CONFIRMED);
+            verify(coins).reserve(operation(winner), winner, group, 10);
+            verify(coins).reserve(id, loser, group, 10);
+            verifyNoMoreInteractions(coins);
+        }
+    }
+
+    @Test
+    void parallelReplayWhileReserveIsInFlightUsesOriginalOperation() throws Exception {
+        var entered = new CountDownLatch(1);
+        var proceed = new CountDownLatch(1);
+        when(coins.reserve(any(), eq(player), eq(group), eq(10L))).thenAnswer(call -> {
+            entered.countDown();
+            assertThat(proceed.await(15, TimeUnit.SECONDS)).isTrue();
+            return reserved(call.getArgument(0), hold);
+        });
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            var original = pool.submit(() -> join(player, group, key).andReturn().getResponse());
+            try {
+                assertThat(entered.await(15, TimeUnit.SECONDS)).isTrue();
+                join(player, group, key).andExpect(status().isAccepted())
+                    .andExpect(jsonPath("$.operationId").value(operation(player).toString()));
+            } finally {
+                proceed.countDown();
+            }
+            // Discard the first POST result, as a disconnected caller would.
+            original.get(15, TimeUnit.SECONDS);
+            join(player, group, key).andExpect(status().isOk())
+                .andExpect(jsonPath("$.participationStatus").value("JOINED"));
+            assertThat(participants()).isEqualTo(2);
+            verify(coins).reserve(operation(player), player, group, 10);
+            verifyNoMoreInteractions(coins);
+        }
+    }
+
+    private void scheduleGroup() {
+        jdbc.sql("""
+            update challenges set start_mode='AT_SCHEDULE', scheduled_start_at=clock_timestamp() + interval '3 seconds'
+            where id=?
+            """).param(group).update();
+    }
+
+    private void awaitDeadline() {
+        Awaitility.await().pollInSameThread().atMost(Duration.ofSeconds(10)).until(() -> jdbc.sql("""
+            select clock_timestamp() >= scheduled_start_at from challenges where id=?
+            """).param(group).query(Boolean.class).single());
+    }
+
+    @Test
+    void deadlinePassesWhileSeatDecisionWaitsForLock(@Autowired TransactionTemplate tx) throws Exception {
+        UUID id = transactions.register(player, group, key).operation().getId();
+        transactions.reserved(id, hold);
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            var decision = tx.execute(ignored -> {
+                scheduleGroup();
+                var waiting = pool.submit(() -> transactions.decide(id));
+                Awaitility.await().pollInSameThread().atMost(Duration.ofSeconds(10)).until(() -> jdbc.sql("""
+                    select exists(select 1 from pg_locks where not granted and pg_backend_pid() = any(pg_blocking_pids(pid)))
+                        and clock_timestamp() < (select scheduled_start_at from challenges where id=?)
+                    """).param(group).query(Boolean.class).single());
+                awaitDeadline();
+                return waiting;
+            });
+            decision.get(15, TimeUnit.SECONDS);
+        }
+        assertThat(participants()).isOne();
+        read(player, id, key).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PENDING"));
+        UUID release = jdbc.sql("select release_operation_id from challenge_join_operations where id=?")
+            .param(id).query(UUID.class).single();
+        when(coins.release(release, hold, group, ReleaseReason.JOIN_NOT_CONFIRMED)).thenReturn(
+            ReleaseReservedCoinsResponse.newBuilder().setOutcome(ReleaseOutcome.RELEASED)
+                .setHoldId(hold.toString()).setReleaseOperationId(release.toString()).build());
+        joins.recover();
+        join(player, group, key).andExpect(status().isConflict())
+            .andExpect(jsonPath("$.error.code").value("scheduled_start_passed"));
+        verify(coins).release(release, hold, group, ReleaseReason.JOIN_NOT_CONFIRMED);
+        verifyNoMoreInteractions(coins);
+    }
+
+    @Test
+    void timelySeatDecisionCommitsAfterDeadline(@Autowired TransactionTemplate tx) throws Exception {
+        UUID id = transactions.register(player, group, key).operation().getId();
+        transactions.reserved(id, hold);
+        tx.executeWithoutResult(ignored -> {
+            scheduleGroup();
+            transactions.decide(id);
+            awaitDeadline();
+        });
+        join(player, group, key).andExpect(status().isOk());
+        assertThat(jdbc.sql("""
+            select p.joined_at < c.scheduled_start_at from challenge_participants p join challenges c on c.id=p.challenge_id
+            where c.id=? and p.user_id=?
+            """).param(group).param(player).query(Boolean.class).single()).isTrue();
+        verifyNoInteractions(coins);
+    }
+
+    @Test
+    void ineligibleRequestsDoNotStartAReservation() throws Exception {
+        join(author, group, key).andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value("already_joined"));
+        join(player, UUID.randomUUID(), key).andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.error.code").value("challenge_not_found"));
+        jdbc.sql("update challenges set status='CANCELLED' where id=?").param(group).update();
+        join(player, group, key).andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value("recruitment_closed"));
+        jdbc.sql("""
+            update challenges set status='OPEN', start_mode='AT_SCHEDULE', scheduled_start_at=clock_timestamp()
+            where id=?
+            """).param(group).update();
+        join(player, group, key).andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value("scheduled_start_passed"));
+        assertThat(jdbc.sql("select count(*) from challenge_join_operations where challenge_id=?")
+            .param(group).query(Integer.class).single()).isZero();
+        verifyNoInteractions(coins);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = CommitFaultDriver.Fault.class, names = {"BEFORE_COMMIT", "AFTER_COMMIT"})
+    void recoveryReadsAtomicSeatDecisionAfterLostCommit(CommitFaultDriver.Fault fault) throws Exception {
+        UUID id = transactions.register(player, group, key).operation().getId();
+        transactions.reserved(id, hold);
+        try {
+            CommitFaultDriver.fault.set(fault);
+            assertThatThrownBy(() -> transactions.decide(id)).isInstanceOf(RuntimeException.class);
+            assertThat(CommitFaultDriver.fault.get()).isEqualTo(CommitFaultDriver.Fault.OFFLINE);
+        } finally {
+            CommitFaultDriver.fault.remove();
+        }
+        boolean committed = fault == CommitFaultDriver.Fault.AFTER_COMMIT;
+        assertThat(participants()).isEqualTo(committed ? 2 : 1);
+        read(player, id, key).andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value(committed ? "SUCCEEDED" : "PENDING"));
+        joins.recover();
+        join(player, group, key).andExpect(status().isOk()).andExpect(jsonPath("$.participationStatus").value("JOINED"));
+        assertThat(participants()).isEqualTo(2);
+        verifyNoInteractions(coins);
+    }
+
+    @Test
+    void rejectsMissingMalformedOrRepeatedKeyBeforeReserving() throws Exception {
+        for (String[] keys : List.of(new String[0], new String[]{"not-a-uuid"},
+                new String[]{key.toString(), UUID.randomUUID().toString()})) {
+            var request = post("/api/v1/challenges/{id}/joins", group).header("Authorization", bearer(player))
+                .contentType("application/json").content("{}");
+            for (String value : keys) {
+                request.header("Idempotency-Key", value);
+            }
+            mvc.perform(request).andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value("invalid_request"));
+        }
+        verifyNoInteractions(coins);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void activeHoldForAnotherCommandIsNeverReleased(boolean joinedDuringReserve) throws Exception {
+        when(coins.reserve(any(), eq(player), eq(group), eq(10L))).thenAnswer(call -> {
+            if (joinedDuringReserve) {
+                jdbc.sql("""
+                    insert into challenge_participants (id, challenge_id, user_id, joined_at, join_sequence)
+                    values (gen_random_uuid(), ?, ?, now(), 2)
+                    """).param(group).param(player).update();
+            }
+            return ReserveCoinsForParticipationResponse.newBuilder().setJoinOperationId(call.getArgument(0).toString())
+                .setOutcome(ReserveOutcome.ACTIVE_HOLD_EXISTS).build();
+        }).thenAnswer(call -> reserved(call.getArgument(0), hold));
+        String reason = joinedDuringReserve ? "already_joined" : "join_in_progress";
+        join(player, group, key).andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value(reason));
+        UUID id = operation(player);
+        assertThat(participants()).isEqualTo(joinedDuringReserve ? 2 : 1);
+        joins.recover();
+        if (!joinedDuringReserve) {
+            UUID nextKey = UUID.randomUUID();
+            join(player, group, nextKey).andExpect(status().isOk())
+                .andExpect(jsonPath("$.participationStatus").value("JOINED"));
+            UUID nextId = jdbc.sql("select id from challenge_join_operations where user_id=? and idempotency_key=?")
+                .param(player).param(nextKey).query(UUID.class).single();
+            assertThat(nextId).isNotEqualTo(id);
+            verify(coins).reserve(nextId, player, group, 10);
+        }
+        join(player, group, key).andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value(reason));
+        read(player, id, key).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("FAILED"))
+            .andExpect(jsonPath("$.error.code").value(reason));
+        verify(coins).reserve(id, player, group, 10);
+        verifyNoMoreInteractions(coins);
+        assertThat(participants()).isEqualTo(2);
+    }
+
+    @Test
+    void recoveryResolvesLostConflictingReservationReplyAfterDeadline() throws Exception {
+        when(coins.reserve(any(), eq(player), eq(group), eq(10L)))
+            .thenThrow(Status.DEADLINE_EXCEEDED.asRuntimeException())
+            .thenAnswer(call -> ReserveCoinsForParticipationResponse.newBuilder()
+                .setJoinOperationId(call.getArgument(0).toString()).setOutcome(ReserveOutcome.ACTIVE_HOLD_EXISTS).build());
+        join(player, group, key).andExpect(status().isAccepted());
+        UUID id = operation(player);
+        jdbc.sql("""
+            update challenges set start_mode='AT_SCHEDULE', scheduled_start_at=clock_timestamp() where id=?
+            """).param(group).update();
+        retry(id);
+        read(player, id, key).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("FAILED"))
+            .andExpect(jsonPath("$.error.code").value("join_in_progress"));
+        join(player, group, key).andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value("join_in_progress"));
+        verify(coins, times(2)).reserve(id, player, group, 10);
+        verifyNoMoreInteractions(coins);
+        assertThat(participants()).isOne();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{\"userId\":\"other\"}", "{\"amount\":1}", "[]", "null", ""})
+    void ignoresRequestBodyWhenJoining(String body) throws Exception {
+        when(coins.reserve(any(), eq(player), eq(group), eq(10L)))
+            .thenAnswer(call -> reserved(call.getArgument(0), hold));
+        mvc.perform(post("/api/v1/challenges/{id}/joins", group).header("Authorization", bearer(player))
+            .header("Idempotency-Key", key).contentType("application/json").content(body))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.participationStatus").value("JOINED"));
+        verify(coins).reserve(operation(player), player, group, 10L);
+    }
+}

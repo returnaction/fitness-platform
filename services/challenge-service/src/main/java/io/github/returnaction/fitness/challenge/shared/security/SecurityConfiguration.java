@@ -50,7 +50,7 @@ public class SecurityConfiguration {
                     "/actuator/info",
                     "/actuator/prometheus")
                 .permitAll()
-                .requestMatchers(HttpMethod.POST, "/api/v1/challenges").authenticated()
+                .requestMatchers(HttpMethod.POST, "/api/v1/challenges", "/api/v1/challenges/{challengeId}/joins").authenticated()
                 .requestMatchers(HttpMethod.GET, "/api/v1/challenges").authenticated()
                 .requestMatchers(HttpMethod.GET, "/api/v1/challenge-operations/{operationId}").authenticated()
                 .anyRequest().denyAll()

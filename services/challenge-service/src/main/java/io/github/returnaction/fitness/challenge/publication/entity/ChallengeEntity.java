@@ -147,6 +147,12 @@ public class ChallengeEntity extends NewPublicationEntity {
 
     /** Создаёт участие автора с первым номером вступления в опубликованный челлендж. */
     public ChallengeParticipantEntity createAuthorParticipation(Instant now) {
-        return new ChallengeParticipantEntity(this, now);
+        return new ChallengeParticipantEntity(this, creatorUserId, 1L, now);
+    }
+
+    /** Выдаёт очередной номер участнику под блокировкой челленджа. */
+    public ChallengeParticipantEntity join(UUID player, Instant now) {
+        updatedAt = now;
+        return new ChallengeParticipantEntity(this, player, nextJoinSequence++, now);
     }
 }

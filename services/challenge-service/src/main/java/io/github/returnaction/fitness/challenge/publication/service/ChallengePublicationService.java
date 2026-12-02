@@ -255,13 +255,13 @@ public class ChallengePublicationService {
      *       отказа — причину и ID текущего HTTP-запроса.</li>
      * </ol>
      */
-    public OperationResponse status(UUID author, UUID id, String requestId) {
+    public OperationResponse<CreateChallengeResponse> status(UUID author, UUID id, String requestId) {
         ChallengeCreationOperationEntity operation = operationRepository.findByIdAndCreatorUserId(id, author)
             .orElseThrow(OperationNotFoundException::new);
         return switch (operation.getState()) {
-            case PENDING_RESERVE, RESERVED, RELEASING -> new OperationResponse(id, "PENDING", null, null);
+            case PENDING_RESERVE, RESERVED, RELEASING -> new OperationResponse<>(id, "PENDING", null, null);
             case SUCCEEDED ->
-                new OperationResponse(id, "SUCCEEDED", CreateChallengeResponse.from(operation.getChallengeId()), null);
+                new OperationResponse<>(id, "SUCCEEDED", CreateChallengeResponse.from(operation.getChallengeId()), null);
             case FAILED -> {
                 String message = switch (operation.getFailureCode()) {
                     case "insufficient_coins" -> "Недостаточно монет для ставки.";
@@ -269,7 +269,7 @@ public class ChallengePublicationService {
                         "Время старта уже наступило. Ставка возвращена. Выберите новое время старта.";
                     default -> throw new IllegalStateException("Unknown publication failure code");
                 };
-                yield new OperationResponse(id, "FAILED", null, new ApiErrorResponse.Error(operation.getFailureCode(),
+                yield new OperationResponse<>(id, "FAILED", null, new ApiErrorResponse.Error(operation.getFailureCode(),
                     message, List.of(), requestId));
             }
         };

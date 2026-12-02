@@ -304,7 +304,8 @@ class JwtValidationTest {
         String body = "{ \"value\" : \"исходное тело\" }";
         try (var client = HttpClient.newHttpClient()) {
             for (var route : GatewayRouteCatalog.routes()) {
-                String path = route.path().replace("{operationId}", UUID.randomUUID().toString());
+                String routeId = UUID.randomUUID().toString();
+                String path = route.path().replace("{operationId}", routeId).replace("{challengeId}", routeId);
                 boolean accountsRoute = route.path().equals("/api/v1/accounts/me");
                 var target = switch (route.upstream()) {
                     case IDENTITY -> UPSTREAM;
@@ -364,8 +365,8 @@ class JwtValidationTest {
         assertThat(ACCOUNTS.calls.get()).isEqualTo(2);
         assertThat(COINS.calls.get()).isEqualTo(3);
         assertThat(EXERCISE_CATALOG.calls.get()).isEqualTo(1);
-        assertThat(CHALLENGE.calls.get()).isEqualTo(3);
-        verify(sessions, times(10)).isActive(ArgumentMatchers.any(), ArgumentMatchers.any(),
+        assertThat(CHALLENGE.calls.get()).isEqualTo(4);
+        verify(sessions, times(11)).isActive(ArgumentMatchers.any(), ArgumentMatchers.any(),
                 ArgumentMatchers.any(), ArgumentMatchers.any());
     }
 
@@ -400,6 +401,39 @@ class JwtValidationTest {
             URI forwarded = URI.create(received.path());
             assertThat(forwarded.getPath()).isEqualTo("/api/v1/challenges");
             assertThat(forwarded.getQuery().split("&")).containsExactlyInAnyOrder("limit=2", cursor);
+        }
+    }
+
+    @Test
+    void joinRequiresAnActiveSessionBeforeCallingChallenge() throws Exception {
+        var claims = claims();
+        when(sessions.isActive(ArgumentMatchers.eq(UUID.fromString((String) claims.get("sub"))),
+                ArgumentMatchers.eq(UUID.fromString((String) claims.get("sid"))),
+                ArgumentMatchers.any(), ArgumentMatchers.any()))
+                .thenReturn(false)
+                .thenThrow(new SessionVerificationUnavailableException("offline"))
+                .thenReturn(true);
+        String path = "/api/v1/challenges/" + UUID.randomUUID() + "/joins";
+        String key = UUID.randomUUID().toString();
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                .header("Authorization", "Bearer " + sign(claims))
+                .header("Idempotency-Key", key).header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("{}")).build();
+        try (var client = HttpClient.newHttpClient()) {
+            var inactive = client.send(request, HttpResponse.BodyHandlers.ofString());
+            assertThat(inactive.statusCode()).isEqualTo(401);
+            var offline = client.send(request, HttpResponse.BodyHandlers.ofString());
+            assertThat(offline.statusCode()).isEqualTo(503);
+            assertThat(offline.body()).contains("identity_unavailable");
+            assertThat(CHALLENGE.calls.get()).isZero();
+
+            assertThat(client.send(request, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(200);
+            assertThat(CHALLENGE.calls.get()).isOne();
+            var forwarded = CHALLENGE.received.get();
+            assertThat(forwarded.method()).isEqualTo("POST");
+            assertThat(forwarded.path()).isEqualTo(path);
+            assertThat(forwarded.body()).isEqualTo("{}");
+            assertThat(forwarded.header("Idempotency-Key")).isEqualTo(key);
         }
     }
 

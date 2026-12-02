@@ -32,6 +32,7 @@ public final class GatewayRouteCatalog {
 
             new GatewayRoute(GET, CHALLENGES, UpstreamId.CHALLENGE, AUTHENTICATED),
             new GatewayRoute(POST, CHALLENGES, UpstreamId.CHALLENGE, AUTHENTICATED),
+            new GatewayRoute(POST, CHALLENGES + "/{challengeId}/joins", UpstreamId.CHALLENGE, AUTHENTICATED),
             new GatewayRoute(GET, "/api/v1/challenge-operations/{operationId}", UpstreamId.CHALLENGE, AUTHENTICATED),
             new GatewayRoute(GET, "/api/v1/exercise-catalog", EXERCISE_CATALOG, AUTHENTICATED));
 

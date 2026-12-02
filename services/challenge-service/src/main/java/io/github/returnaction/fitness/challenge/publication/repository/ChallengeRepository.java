@@ -7,6 +7,9 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Lock;
+import java.util.Optional;
 import java.util.List;
 import java.util.UUID;
 
@@ -14,6 +17,11 @@ import java.util.UUID;
  * Сохраняет сам челлендж после того, как Coins подтвердил резерв ставки автора.
  */
 public interface ChallengeRepository extends JpaRepository<ChallengeEntity, UUID> {
+
+    /** Сериализует решения о месте и выдачу следующего номера участия. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select c from ChallengeEntity c where c.id = :id")
+    Optional<ChallengeEntity> lockForJoin(UUID id);
 
     /** Отбирает доступные группы по составу и времени базы до ограничения размера страницы. */
     @Query("""

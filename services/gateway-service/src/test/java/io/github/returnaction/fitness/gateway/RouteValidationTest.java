@@ -75,16 +75,16 @@ class RouteValidationTest {
                 assertError(client, "GET", "/api/v1/challenges?limit=1&limit=2", bearer, 400, "invalid_request");
                 assertError(client, "POST", "/api/v1/challenges?limit=1", bearer, 400, "invalid_request");
                 for (var route : GatewayRouteCatalog.routes()) {
-                    String unsupportedMethod = switch (route.path().replace("{operationId}", "00000000-0000-0000-0000-000000000001")) {
+                    String unsupportedMethod = switch (examplePath(route)) {
                         case "/api/v1/accounts/me", "/api/v1/coins/me", "/api/v1/coins/daily-reward/status",
                                 "/api/v1/exercise-catalog", "/api/v1/challenge-operations/00000000-0000-0000-0000-000000000001" -> "POST";
                         case "/api/v1/challenges" -> "DELETE";
                         default -> "GET";
                     };
-                    assertError(client, unsupportedMethod, route.path().replace("{operationId}", "00000000-0000-0000-0000-000000000001") + "?x=1", bearer, 405, "method_not_allowed");
-                    assertError(client, "OPTIONS", route.path().replace("{operationId}", "00000000-0000-0000-0000-000000000001"), bearer, 405, "method_not_allowed");
-                    assertError(client, "HEAD", route.path().replace("{operationId}", "00000000-0000-0000-0000-000000000001"), bearer, 405, null);
-                    assertError(client, route.method().name(), route.path().replace("{operationId}", "00000000-0000-0000-0000-000000000001") + "?x=1", bearer, 400, "invalid_request");
+                    assertError(client, unsupportedMethod, examplePath(route) + "?x=1", bearer, 405, "method_not_allowed");
+                    assertError(client, "OPTIONS", examplePath(route), bearer, 405, "method_not_allowed");
+                    assertError(client, "HEAD", examplePath(route), bearer, 405, null);
+                    assertError(client, route.method().name(), examplePath(route) + "?x=1", bearer, 400, "invalid_request");
                 }
             }
         }
@@ -96,7 +96,7 @@ class RouteValidationTest {
             try (var socket = new Socket("127.0.0.1", port)) {
                 socket.setSoTimeout(3000);
                 socket.getOutputStream()
-                        .write((route.method().name() + " " + route.path().replace("{operationId}", "00000000-0000-0000-0000-000000000001") + "? HTTP/1.1\r\n"
+                        .write((route.method().name() + " " + examplePath(route) + "? HTTP/1.1\r\n"
                                 + "Host: localhost\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
                                 .getBytes(StandardCharsets.US_ASCII));
                 socket.getOutputStream().flush();
@@ -123,15 +123,15 @@ class RouteValidationTest {
 
     @Test
     void policyMatchesOnlyCatalogOperationsAndProtectedRouteStaysClosed() throws Exception {
-        assertThat(GatewayRouteCatalog.routes()).hasSize(14);
+        assertThat(GatewayRouteCatalog.routes()).hasSize(15);
         try (var client = HttpClient.newHttpClient()) {
             for (var route : GatewayRouteCatalog.routes()) {
-                var request = new MockHttpServletRequest(route.method().name(), route.path().replace("{operationId}", "00000000-0000-0000-0000-000000000001"));
+                var request = new MockHttpServletRequest(route.method().name(), examplePath(route));
                 boolean protectedRoute = route.access() == RouteAccess.AUTHENTICATED;
                 assertThat(policy.protectedRequests().matches(request)).isEqualTo(protectedRoute);
                 assertThat(policy.publicRequests().matches(request)).isEqualTo(!protectedRoute);
                 if (protectedRoute) {
-                    assertError(client, route.method().name(), route.path().replace("{operationId}", "00000000-0000-0000-0000-000000000001"), "", 401, "invalid_access_token");
+                    assertError(client, route.method().name(), examplePath(route), "", 401, "invalid_access_token");
                 }
             }
         }
@@ -169,6 +169,11 @@ class RouteValidationTest {
                 .isInstanceOf(IllegalStateException.class);
     }
 
+    private String examplePath(GatewayRoute route) {
+        String id = "00000000-0000-0000-0000-000000000001";
+        return route.path().replace("{operationId}", id).replace("{challengeId}", id);
+    }
+
     private void assertError(HttpClient client, String method, String path, String bearer, int status,
         String code) throws Exception {
         var builder = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
@@ -184,7 +189,7 @@ class RouteValidationTest {
         assertThat(response.headers().firstValue("Access-Control-Allow-Methods")).isEmpty();
         if (status == 405) {
             String expected = path.startsWith("/api/v1/accounts/me") ? "GET, PUT"
-                    : path.startsWith("/api/v1/challenges") ? "GET, POST"
+                    : path.split("\\?", 2)[0].equals("/api/v1/challenges") ? "GET, POST"
                     : path.startsWith("/api/v1/coins/me")
                     || path.startsWith("/api/v1/coins/daily-reward/status")
                     || path.startsWith("/api/v1/challenge-operations/")

@@ -17,3 +17,6 @@ databaseChangeLog:
   - include:
       file: changes/006-create-challenge-join-operations.yaml
       relativeToChangelogFile: true
+  - include:
+      file: changes/007-reconcile-paused-join-reservations.yaml
+      relativeToChangelogFile: true

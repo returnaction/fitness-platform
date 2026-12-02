@@ -6,14 +6,19 @@ import org.springframework.web.bind.ServletRequestBindingException;
 import java.util.Set;
 import java.util.UUID;
 
-/** Размер страницы и исключительная граница по UUID из параметров GET. */
+/**
+ * Размер страницы и исключительная граница по UUID из параметров GET.
+ */
 public record ChallengePageRequest(int limit, UUID cursor) {
 
-    /** Проверяет имена и значения параметров страницы. Без limit выдаётся до 20 карточек. */
+    /**
+     * Проверяет имена и значения параметров страницы. Без limit выдаётся до 20 карточек.
+     */
     public static ChallengePageRequest parse(MultiValueMap<String, String> parameters)
-            throws ServletRequestBindingException {
+        throws ServletRequestBindingException {
+
         if (!Set.of("limit", "cursor").containsAll(parameters.keySet())
-                || parameters.values().stream().anyMatch(values -> values.size() != 1)) {
+            || parameters.values().stream().anyMatch(values -> values.size() != 1)) {
             throw new ServletRequestBindingException("Invalid page parameters");
         }
         String limitValue = parameters.getFirst("limit");

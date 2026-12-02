@@ -62,14 +62,14 @@ public class ChallengeParticipantEntity extends NewPublicationEntity {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
-    /** Создаёт запись об участии автора при публикации челленджа. */
-    ChallengeParticipantEntity(ChallengeEntity challenge, Instant now) {
+    /** Создаёт участие с выделенным для игрока порядковым номером. */
+    ChallengeParticipantEntity(ChallengeEntity challenge, UUID player, long sequence, Instant now) {
         this.id = UUID.randomUUID();
         this.challenge = challenge;
-        this.userId = challenge.getCreatorUserId();
+        this.userId = player;
         this.status = ChallengeParticipantStatus.JOINED;
         this.joinedAt = now;
-        this.joinSequence = 1L;
+        this.joinSequence = sequence;
         this.createdAt = now;
         this.updatedAt = now;
     }

@@ -83,12 +83,12 @@
     {
       "path": "contracts/openapi/challenge-v1.yaml",
       "operation": "joinChallenge",
-      "sha256": "2d57a22a6deffe1bc85a547980e40d5c21ba03b7c099fa989699e4c6bbf7469a"
+      "sha256": "8b2ce8badef9b774abf90021b48416a1b6d68056d977405994a86a49f1620977"
     },
     {
       "path": "contracts/openapi/challenge-v1.yaml",
       "operation": "getChallengeCreationOperation",
-      "sha256": "2d57a22a6deffe1bc85a547980e40d5c21ba03b7c099fa989699e4c6bbf7469a"
+      "sha256": "8b2ce8badef9b774abf90021b48416a1b6d68056d977405994a86a49f1620977"
     },
     {
       "path": "contracts/proto/identity-session-v1.proto",
@@ -125,22 +125,22 @@
     {
       "path": "contracts/openapi/challenge-v1.yaml",
       "operation": "createChallenge",
-      "sha256": "2d57a22a6deffe1bc85a547980e40d5c21ba03b7c099fa989699e4c6bbf7469a"
+      "sha256": "8b2ce8badef9b774abf90021b48416a1b6d68056d977405994a86a49f1620977"
     },
     {
       "path": "contracts/openapi/challenge-v1.yaml",
       "operation": "listJoinableChallenges",
-      "sha256": "2d57a22a6deffe1bc85a547980e40d5c21ba03b7c099fa989699e4c6bbf7469a"
+      "sha256": "8b2ce8badef9b774abf90021b48416a1b6d68056d977405994a86a49f1620977"
     },
     {
       "path": "contracts/openapi/challenge-v1.yaml",
       "operation": "joinChallenge",
-      "sha256": "2d57a22a6deffe1bc85a547980e40d5c21ba03b7c099fa989699e4c6bbf7469a"
+      "sha256": "8b2ce8badef9b774abf90021b48416a1b6d68056d977405994a86a49f1620977"
     },
     {
       "path": "contracts/openapi/challenge-v1.yaml",
       "operation": "getChallengeCreationOperation",
-      "sha256": "2d57a22a6deffe1bc85a547980e40d5c21ba03b7c099fa989699e4c6bbf7469a"
+      "sha256": "8b2ce8badef9b774abf90021b48416a1b6d68056d977405994a86a49f1620977"
     },
     {
       "path": "contracts/proto/identity-session-v1.proto",

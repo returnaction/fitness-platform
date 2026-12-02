@@ -9,5 +9,5 @@ import java.util.UUID;
  * при отказе — причину.
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
-public record OperationResponse(UUID operationId, String status, CreateChallengeResponse result, ApiErrorResponse.Error error) {
+public record OperationResponse<T>(UUID operationId, String status, T result, ApiErrorResponse.Error error) {
 }
