@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: Fitness Challenge API
-  version: 1.1.0
-  description: Публикация (021), список доступных для вступления челленджей и вступление (024).
+  version: 1.2.0
+  description: Публикация (021), список доступных для вступления челленджей, карточка и вступление (024).
 servers:
   - url: http://127.0.0.1:8088
     description: Local Gateway
@@ -216,12 +216,40 @@ paths:
                       code: catalog_unavailable
                       message: Каталог упражнений временно недоступен.
                       requestId: fe5cd5fd-401b-4d11-8261-e04b51e04237
+  /api/v1/challenges/{challengeId}:
+    $ref: '#/components/pathItems/ChallengeDetail'
   /api/v1/challenges/{challengeId}/joins:
     $ref: '#/components/pathItems/ChallengeJoins'
   /api/v1/challenge-operations/{operationId}:
     $ref: '#/components/pathItems/ChallengeOperation'
 components:
   pathItems:
+    ChallengeDetail:
+      get:
+        operationId: getChallengeDetail
+        tags: [Challenge]
+        summary: Карточка публичного челленджа с программой и полным составом
+        description: Один снимок публичного челленджа в статусе OPEN или ACTIVE. После старта и при заполнении группы та же ссылка возвращает актуальную карточку. Чтение доступно до вступления. Состав в порядке join_sequence. GET не резервирует место или монеты.
+        security: [{BearerAccess: []}]
+        parameters:
+          - {in: path, name: challengeId, required: true, schema: {type: string, format: uuid}}
+        responses:
+          '200':
+            description: Полная карточка. joined равен длине participants, ровно один isCreator равен true.
+            content:
+              application/json: {schema: {$ref: '#/components/schemas/ChallengeDetail'}}
+          '400': {$ref: '#/components/responses/InvalidInput'}
+          '401': {$ref: '#/paths/~1api~1v1~1challenges/post/responses/401'}
+          '404': {$ref: '#/components/pathItems/ChallengeJoins/post/responses/404'}
+          '409':
+            description: recruitment_closed — состояние публичного челленджа вне OPEN и ACTIVE.
+            content:
+              application/json: {schema: {$ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'}}
+          '503':
+            description: profile_unavailable при сбое Accounts или отсутствии профиля. service_unavailable при отказе чтения Challenge. Ответ целиком можно запросить повторно.
+            content:
+              application/json: {schema: {$ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'}}
+          '500': {$ref: '#/paths/~1api~1v1~1challenges/post/responses/500'}
     ChallengeJoins:
       post:
         operationId: joinChallenge
@@ -328,6 +356,62 @@ components:
     BearerAccess:
       $ref: './identity-auth-v1.yaml#/components/securitySchemes/BearerAccess'
   schemas:
+    ChallengeDetail:
+      allOf:
+        - {$ref: '#/components/schemas/JoinableChallenge'}
+        - type: object
+          required: [description, status, minParticipants, days, participants]
+          properties:
+            description: {type: [string, 'null']}
+            status: {type: string, enum: [OPEN, ACTIVE]}
+            minParticipants: {type: integer, minimum: 2}
+            days:
+              type: array
+              description: По dayNumber, задания внутри дня по position.
+              minItems: 1
+              maxItems: 30
+              items:
+                type: object
+                required: [dayNumber, opensAt, deadlineAt, tasks]
+                properties:
+                  dayNumber: {type: integer, minimum: 1, maximum: 30}
+                  opensAt: {type: [string, 'null'], format: date-time}
+                  deadlineAt: {type: [string, 'null'], format: date-time}
+                  tasks:
+                    type: array
+                    maxItems: 10
+                    items:
+                      type: object
+                      required: [taskId, position, exerciseId, variationId, exerciseName, variationName, description, instructions, target]
+                      properties:
+                        taskId: {type: string, format: uuid}
+                        position: {type: integer, minimum: 1, maximum: 10}
+                        exerciseId: {$ref: './exercise-catalog-v1.yaml#/components/schemas/CatalogId'}
+                        variationId: {$ref: './exercise-catalog-v1.yaml#/components/schemas/CatalogId'}
+                        exerciseName: {type: string}
+                        variationName: {type: string}
+                        description: {type: string}
+                        instructions: {type: string}
+                        target:
+                          type: object
+                          required: [metric, value, unit]
+                          properties:
+                            value: {$ref: '#/components/schemas/PositiveInt64'}
+                          oneOf:
+                            - properties: {metric: {const: REPETITIONS}, unit: {const: REP}}
+                            - properties: {metric: {const: DURATION}, unit: {const: SECOND}}
+            participants:
+              type: array
+              minItems: 1
+              items:
+                type: object
+                additionalProperties: false
+                required: [publicProfileId, nickname, isCreator]
+                properties:
+                  publicProfileId: {type: string, format: uuid}
+                  nickname: {type: string, minLength: 1, maxLength: 30}
+                  isCreator: {type: boolean}
+      unevaluatedProperties: false
     Joined:
       type: object
       additionalProperties: false

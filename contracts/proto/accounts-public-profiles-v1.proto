@@ -1,0 +1,42 @@
+syntax = "proto3";
+
+package fitness.accounts.profile.publicdata.v1;
+
+option java_multiple_files = true;
+option java_package = "io.github.returnaction.fitness.contracts.accounts.profile.publicdata.v1";
+option java_outer_classname = "AccountsPublicProfilesV1Proto";
+
+// Read-only. Only Challenge over mTLS with accounts.profile.resolve.
+// Challenge checks access and supplies IDs from its own membership snapshot.
+// An unauthenticated caller gets UNAUTHENTICATED; a forbidden caller gets PERMISSION_DENIED.
+service PublicProfileService {
+  rpc ResolvePublicProfileIds(ResolvePublicProfileIdsRequest) returns (ResolvePublicProfileIdsResponse);
+}
+
+message ResolvePublicProfileIdsRequest {
+  // Correlation UUID. All UUID strings use canonical lowercase form.
+  string request_id = 1;
+  // All distinct UUIDs in the membership snapshot, in one call. Empty list or invalid UUID: INVALID_ARGUMENT.
+  // Duplicate: INVALID_ARGUMENT, reason DUPLICATE_USER_ID.
+  repeated string user_ids = 2;
+}
+
+message ResolvePublicProfileIdsResponse {
+  // One result per requested ID in input order, read from the primary DB.
+  // Missing profile is an item result. DB unavailable: UNAVAILABLE.
+  // A deadline may end the call with DEADLINE_EXCEEDED. Reads are safe to repeat.
+  repeated PublicProfileResult items = 1;
+}
+
+message PublicProfileResult {
+  string user_id = 1;
+  enum Status {
+    STATUS_UNSPECIFIED = 0;
+    FOUND = 1;
+    NOT_FOUND = 2;
+  }
+  Status status = 2;
+  // Both fields present for FOUND from the same profile version, absent for NOT_FOUND.
+  optional string public_profile_id = 3;
+  optional string nickname = 4;
+}

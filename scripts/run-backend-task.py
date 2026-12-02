@@ -73,6 +73,22 @@ def task_packet(root, task_id, planned=()):
         content = read(root, path)
         if digest(content) != contract["sha256"]:
             raise ValueError(f"Версия контракта отличается от согласованной: {path}")
+        if "route" in contract:
+            # Gateway publishes operations by referencing a path item in the owner's pinned contract.
+            import yaml
+            route = contract["route"]
+            method = contract["method"]
+            item = yaml.safe_load(content)["paths"][route]
+            filename, pointer = item["$ref"].split("#/", 1)
+            owner = (Path(path).parent / filename).as_posix()
+            if not any(c["path"] == owner and c["operation"] == contract["operation"] for c in contracts):
+                raise ValueError(f"Referenced operation must have a pinned owner contract: {owner}")
+            target = yaml.safe_load(read(root, owner))
+            for key in pointer.split("/"):
+                target = target[key.replace("~1", "/").replace("~0", "~")]
+            if target.get(method, {}).get("operationId") != contract["operation"]:
+                raise ValueError(f"Unexpected operation for {method} {route}")
+            continue
         op = re.escape(contract["operation"])
         pattern = rf"^\s*operationId:\s*{op}\s*$" if "/openapi/" in path else rf"^\s*rpc\s+{op}\s*\("
         if len(re.findall(pattern, content, re.M)) != 1:

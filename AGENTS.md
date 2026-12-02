@@ -24,7 +24,7 @@ For every new or revised specification, describe each new database table and eac
 
 ### Active specification
 
-No active specification. [Acceptance of specification 024](specs/024-challenge-discovery-and-join/verification.md). [Completed specification 022 and local verification](specs/022-mobile-challenge-creation/verification.md).
+Active: [024 — Challenge discovery and join](specs/024-challenge-discovery-and-join/spec.md) on `53-challenge-drafts-spec`. T001–T006 are complete. T007 is approved for backend implementation and local verification when the owner starts TAKT. [Acceptance of specification 024](specs/024-challenge-discovery-and-join/verification.md). [Completed specification 022 and local verification](specs/022-mobile-challenge-creation/verification.md).
 
 Clear the active scope after completion and keep its history in the specification directory.
 

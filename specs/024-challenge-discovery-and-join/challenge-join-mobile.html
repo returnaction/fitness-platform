@@ -66,6 +66,9 @@ const programs=[
  {desc:'Неделя тренировок для ног с днями восстановления. Инвентарь не нужен.',names:['Игорь','Марина','Саша'],days:[['Приседания · 2 × 10'],['Ягодичный мост · 2 × 12'],['Приседания · 2 × 12'],['Отдых'],['Приседания · 3 × 10'],['Выпады · 8 на каждую ногу'],['Приседания · 3 × 12']]},
  {desc:'Две тренировки с собственным весом для груди и плеч.',names:['Вера','Денис'],days:[['Отжимания · 2 × 8'],['Отжимания · 3 × 8','Планка · 30 секунд']]}
 ];
+cards.push({title:'Вечерняя растяжка',type:'Группа',when:'Сегодня в 18:00',people:'2 из 5',stake:10,icon:'activity',notice:'Челлендж уже начался'});
+cards.push({title:'Парная тренировка',type:'Дуэль',when:'Сегодня в 20:00',people:'2 из 2',stake:10,icon:'timer',notice:'Свободных мест нет'});
+programs.push({desc:'Восстановление после тренировки.',names:['Анна','Марина'],days:[['Растяжка плеч · 30 секунд']]},{desc:'Совместная тренировка корпуса.',names:['Игорь','Саша'],days:[['Планка · 30 секунд']]});
 let view='home',selected=0,joined=[],timer;
 const available=()=>30-joined.reduce((sum,id)=>sum+cards[id].stake,0);
 const btn=(action,label)=>'<button class="primary" data-action="'+action+'">'+label+'</button>';
@@ -79,14 +82,14 @@ function render(){
  root.querySelector('nav').innerHTML=destinations.some(([id])=>id===view)?destinations.map(([id,icon,label])=>'<button data-action="'+id+'" '+(view===id?'aria-current="page"':'')+'><i aria-hidden="true" data-lucide="'+icon+'"></i>'+label+'</button>').join(''):'';
  const person=(name,index)=>'<div class="person"><span class="avatar" aria-hidden="true">'+name[0]+'</span><b>'+name+'</b>'+(index===0?' <small>Организатор</small>':'')+'</div>';
  if(view==='home'){
-  main.innerHTML='<h2>Главная</h2><div class="hero"><small>Доступный баланс</small><h3>◉ '+balance+' монет</h3></div><button class="entry" data-action="list"><b>Найти челлендж　›</b><small>Посмотреть программы и выбрать тренировку</small></button>';
+  main.innerHTML='<h2>Главная</h2><div class="hero"><small>Доступный баланс</small><h3>◉ '+balance+' монет</h3></div><button class="entry" data-action="list"><b>Найти челлендж　›</b><small>Посмотреть программы и выбрать тренировку</small></button><h3>Сохранённые ссылки</h3><button class="entry" data-card="3">Вечерняя растяжка ›</button><button class="entry" data-card="4">Парная тренировка ›</button>';
  }else if(view==='profile'){
   main.innerHTML='<h2>Профиль</h2><h3>Мой кошелёк</h3>'+dl([['Доступно',balance+' монет'],['В резерве',(30-balance)+' монет']]);
  }else if(view==='list'){
-  const rows=cards.map((v,id)=>joined.includes(id)?'':'<button class="row" data-card="'+id+'"><span class="icon"><i aria-hidden="true" data-lucide="'+v.icon+'"></i></span><span><b>'+v.title+'</b><small>'+v.type+' · '+v.people+' участников</small></span><span class="stake">◉ '+v.stake+' ›</span></button>').join('');
+  const rows=cards.map((v,id)=>v.notice||joined.includes(id)?'':'<button class="row" data-card="'+id+'"><span class="icon"><i aria-hidden="true" data-lucide="'+v.icon+'"></i></span><span><b>'+v.title+'</b><small>'+v.type+' · '+v.people+' участников</small></span><span class="stake">◉ '+v.stake+' ›</span></button>').join('');
   main.innerHTML='<div class="line"><h2>Доступные челленджи</h2>'+wallet+'</div><div class="rows">'+rows+'</div>';
  }else if(view==='detail'){
-  main.innerHTML='<div class="line">'+back+wallet+'</div><div class="hero"><small>'+c.type+'</small><h3>'+c.title+'</h3></div><p>'+program.desc+'</p>'+dl([['Старт',c.when],['Ставка',c.stake+' монет']])+'<section><h3>Программа</h3>'+program.days.map((tasks,i)=>'<details '+(!i?'open':'')+'><summary>День '+(i+1)+'</summary><ul>'+tasks.map(t=>'<li>'+t+'</li>').join('')+'</ul></details>').join('')+'</section><section><div class="line"><h3>Участники · '+c.people+'</h3>'+'</div>'+program.names.map(person).join('')+'</section>'+btn('confirm','Вступить за '+c.stake+' монет');
+  main.innerHTML='<div class="line">'+back+wallet+'</div><div class="hero"><small>'+c.type+'</small><h3>'+c.title+'</h3></div><p>'+program.desc+'</p>'+dl([['Старт',c.when],['Ставка',c.stake+' монет']])+'<section><h3>Программа</h3>'+program.days.map((tasks,i)=>'<details '+(!i?'open':'')+'><summary>День '+(i+1)+'</summary><ul>'+tasks.map(t=>'<li>'+t+'</li>').join('')+'</ul></details>').join('')+'</section><section><div class="line"><h3>Участники · '+c.people+'</h3>'+'</div>'+program.names.map(person).join('')+'</section>'+(c.notice?'<p><b>'+c.notice+'</b></p>':btn('confirm','Вступить за '+c.stake+' монет'));
  }else if(view==='confirm'){
   main.innerHTML=back+'<h2>Подтвердить вступление?</h2><p>'+c.title+'</p>'+dl([['Доступно сейчас',balance],['В резерв',c.stake],['Останется доступно',Math.max(0,balance-c.stake)]].filter((_,i)=>balance>=c.stake||i<2))+'<p class="muted">Монеты останутся в резерве на время участия.</p>'+btn('submit','Подтвердить');
  }else if(view==='pending'){
