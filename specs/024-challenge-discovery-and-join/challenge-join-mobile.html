@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>024 · Карточка челленджа</title><style>html{color-scheme:light dark}body{margin:0;background:light-dark(#eeeef4,#121218)}[data-lucide]{font-style:normal}[data-lucide="timer"]:before{content:"◷"}[data-lucide="activity"]:before{content:"∿"}[data-lucide="dumbbell"]:before{content:"↔"}[data-lucide="house"]:before{content:"⌂"}[data-lucide="trophy"]:before{content:"★"}[data-lucide="user"]:before{content:"●"}</style></head><body>
+<div id="challenge-join-mobile" class="viz-dotted-background">
+  <div class="phone" lang="ru" aria-label="Мобильное приложение, демоданные">
+    <div class="system" aria-hidden="true"><b>09:41</b><span>▮▮▮　5G　▰</span></div>
+    <main aria-live="polite"></main>
+    <nav aria-label="Основная навигация"></nav>
+    <div class="gesture" aria-hidden="true"></div>
+  </div>
+  <button type="button" class="restart">Начать пример заново</button>
+</div>
+<style>
+#challenge-join-mobile {padding:14px 0 6px; font-family:Roboto,"Segoe UI",sans-serif; color-scheme:light dark}
+#challenge-join-mobile * {box-sizing:border-box}
+#challenge-join-mobile .phone {--ink:light-dark(#20213b,#eeedfc);--sub:light-dark(#555970,#c1c2d7);--bg:light-dark(#f7f7ff,#191923);--paper:light-dark(#fff,#252532);--edge:light-dark(#dedef0,#444557);--accent:light-dark(#474ca5,#c0c2ff);max-width:374px;margin:auto;background:var(--bg);color:var(--ink);border:4px solid light-dark(#353648,#555665);border-radius:29px;overflow:hidden;min-height:530px;display:flex;flex-direction:column}
+#challenge-join-mobile .system {display:flex;justify-content:space-between;padding:12px 23px 4px;font-size:12px}
+#challenge-join-mobile main {flex:1;padding:19px;display:flex;flex-direction:column;gap:15px}
+#challenge-join-mobile h2,#challenge-join-mobile h3,#challenge-join-mobile p {margin:0;color:inherit}
+#challenge-join-mobile h2 {font-size:27px;line-height:1.13;font-weight:650}
+#challenge-join-mobile h3 {font-size:18px;font-weight:600}
+#challenge-join-mobile p {line-height:1.45}
+#challenge-join-mobile .muted,#challenge-join-mobile small {color:var(--sub)}
+#challenge-join-mobile .line {display:flex;align-items:center;justify-content:space-between;gap:8px}
+#challenge-join-mobile .wallet {border-radius:20px;background:light-dark(#e9e9ff,#343452);color:var(--accent);padding:6px 12px;font-weight:600;white-space:nowrap}
+#challenge-join-mobile .hero {border-radius:19px;padding:18px;background:linear-gradient(112deg,#343878,#5156ac);color:#fff;position:relative;overflow:hidden;isolation:isolate}
+#challenge-join-mobile .hero:after {content:"";position:absolute;right:-34px;bottom:-80px;width:144px;height:176px;border:10px double #a5a9f070;border-radius:48%;transform:rotate(32deg);z-index:-1}
+#challenge-join-mobile .hero h3 {font-size:22px;margin-top:8px}
+#challenge-join-mobile .hero small {color:#ebecff}
+#challenge-join-mobile button {font:inherit;cursor:pointer}
+#challenge-join-mobile .row {display:grid;grid-template-columns:42px 1fr auto;align-items:center;gap:11px;width:100%;text-align:left;background:var(--paper);color:var(--ink);border:1px solid var(--edge);border-radius:15px;padding:13px 10px}
+#challenge-join-mobile .rows {display:grid;gap:8px}
+#challenge-join-mobile .icon {display:grid;place-items:center;width:40px;height:44px;background:light-dark(#eaebfc,#393953);color:var(--accent);border-radius:12px}
+#challenge-join-mobile .row small {display:block;margin-top:4px}
+#challenge-join-mobile .stake {text-align:right;color:var(--accent);font-weight:600}
+#challenge-join-mobile .back,#challenge-join-mobile .restart {background:none;border:0;text-decoration:underline;text-underline-offset:3px;padding:8px 0;color:var(--accent);align-self:flex-start}
+#challenge-join-mobile .restart {display:block;margin:6px auto;color:inherit;font-size:13px}
+#challenge-join-mobile .primary {background:var(--accent);color:light-dark(white,#25234c);border:0;border-radius:20px;padding:13px 15px;font-weight:600;width:100%;margin-top:auto}
+#challenge-join-mobile .details {margin:0;background:var(--paper);padding:4px 14px;border:1px solid var(--edge);border-radius:15px}
+#challenge-join-mobile .details div {display:flex;justify-content:space-between;gap:8px;padding:11px 0;border-bottom:1px solid var(--edge)}
+#challenge-join-mobile .details div:last-child {border:0}
+#challenge-join-mobile dt {color:var(--sub)} #challenge-join-mobile dd {margin:0;text-align:right;font-weight:600}
+#challenge-join-mobile .gesture {width:86px;height:4px;border-radius:4px;background:var(--sub);margin:10px auto}
+</style>
+<style>
+#challenge-join-mobile nav {display:flex;justify-content:space-around;border-top:1px solid var(--edge);background:var(--paper)}
+#challenge-join-mobile nav:empty {display:none}
+#challenge-join-mobile nav button {display:grid;justify-items:center;gap:4px;background:none;border:0;color:var(--sub);padding:10px;font-size:12px}
+#challenge-join-mobile nav [aria-current=page] {color:var(--accent);font-weight:700}
+#challenge-join-mobile summary {cursor:pointer;padding:11px 0;font-weight:600}
+#challenge-join-mobile details {border-bottom:1px solid var(--edge)}
+#challenge-join-mobile details ul {margin:0;padding:0 0 12px 22px}
+#challenge-join-mobile .entry {background:var(--paper);color:var(--ink);border:1px solid var(--edge);border-radius:16px;padding:18px;text-align:left;display:grid;gap:8px}
+#challenge-join-mobile .person {padding:8px 0;display:flex;align-items:center;gap:9px}
+#challenge-join-mobile .avatar {display:grid;place-items:center;background:light-dark(#e2e4ff,#373955);color:var(--accent);border-radius:50%;width:30px;height:30px}
+</style>
+<script>
+(()=>{
+const root=document.getElementById('challenge-join-mobile'), main=root.querySelector('main');
+const cards=[
+ {title:'Утренняя планка',type:'Дуэль',when:'При заполнении',people:'1 из 2',stake:10,icon:'timer'},
+ {title:'Неделя приседаний',type:'Группа',when:'Завтра в 10:00',people:'3 из 8',stake:15,icon:'dumbbell'},
+ {title:'Отжимания на максимум',type:'Группа',when:'Завтра в 18:00',people:'2 из 5',stake:40,icon:'activity'}
+];
+const programs=[
+ {desc:'Три короткие тренировки на мышцы корпуса. Выполняйте задания в удобное время каждого дня.',names:['Анна'],days:[['Планка на локтях · 30 секунд'],['Планка на локтях · 2 × 30 секунд'],['Планка на локтях · 45 секунд','Боковая планка · 20 секунд на сторону']]},
+ {desc:'Неделя тренировок для ног с днями восстановления. Инвентарь не нужен.',names:['Игорь','Марина','Саша'],days:[['Приседания · 2 × 10'],['Ягодичный мост · 2 × 12'],['Приседания · 2 × 12'],['Отдых'],['Приседания · 3 × 10'],['Выпады · 8 на каждую ногу'],['Приседания · 3 × 12']]},
+ {desc:'Две тренировки с собственным весом для груди и плеч.',names:['Вера','Денис'],days:[['Отжимания · 2 × 8'],['Отжимания · 3 × 8','Планка · 30 секунд']]}
+];
+let view='home',selected=0,joined=[],timer;
+const available=()=>30-joined.reduce((sum,id)=>sum+cards[id].stake,0);
+const btn=(action,label)=>'<button class="primary" data-action="'+action+'">'+label+'</button>';
+const dl=items=>'<dl class="details">'+items.map(([a,b])=>'<div><dt>'+a+'</dt><dd>'+b+'</dd></div>').join('')+'</dl>';
+function render(){
+ const c=cards[selected],balance=available();
+ const wallet='<span class="wallet" aria-label="Доступно монет">◉ '+balance+'</span>';
+ const back='<button class="back" data-action="list">‹ К списку</button>';
+ const program=programs[selected];
+ const destinations=[['home','house','Главная'],['list','trophy','Челленджи'],['profile','user','Профиль']];
+ root.querySelector('nav').innerHTML=destinations.some(([id])=>id===view)?destinations.map(([id,icon,label])=>'<button data-action="'+id+'" '+(view===id?'aria-current="page"':'')+'><i aria-hidden="true" data-lucide="'+icon+'"></i>'+label+'</button>').join(''):'';
+ const person=(name,index)=>'<div class="person"><span class="avatar" aria-hidden="true">'+name[0]+'</span><b>'+name+'</b>'+(index===0?' <small>Организатор</small>':'')+'</div>';
+ if(view==='home'){
+  main.innerHTML='<h2>Главная</h2><div class="hero"><small>Доступный баланс</small><h3>◉ '+balance+' монет</h3></div><button class="entry" data-action="list"><b>Найти челлендж　›</b><small>Посмотреть программы и выбрать тренировку</small></button>';
+ }else if(view==='profile'){
+  main.innerHTML='<h2>Профиль</h2><h3>Мой кошелёк</h3>'+dl([['Доступно',balance+' монет'],['В резерве',(30-balance)+' монет']]);
+ }else if(view==='list'){
+  const rows=cards.map((v,id)=>joined.includes(id)?'':'<button class="row" data-card="'+id+'"><span class="icon"><i aria-hidden="true" data-lucide="'+v.icon+'"></i></span><span><b>'+v.title+'</b><small>'+v.type+' · '+v.people+' участников</small></span><span class="stake">◉ '+v.stake+' ›</span></button>').join('');
+  main.innerHTML='<div class="line"><h2>Доступные челленджи</h2>'+wallet+'</div><div class="rows">'+rows+'</div>';
+ }else if(view==='detail'){
+  main.innerHTML='<div class="line">'+back+wallet+'</div><div class="hero"><small>'+c.type+'</small><h3>'+c.title+'</h3></div><p>'+program.desc+'</p>'+dl([['Старт',c.when],['Ставка',c.stake+' монет']])+'<section><h3>Программа</h3>'+program.days.map((tasks,i)=>'<details '+(!i?'open':'')+'><summary>День '+(i+1)+'</summary><ul>'+tasks.map(t=>'<li>'+t+'</li>').join('')+'</ul></details>').join('')+'</section><section><div class="line"><h3>Участники · '+c.people+'</h3>'+'</div>'+program.names.map(person).join('')+'</section>'+btn('confirm','Вступить за '+c.stake+' монет');
+ }else if(view==='confirm'){
+  main.innerHTML=back+'<h2>Подтвердить вступление?</h2><p>'+c.title+'</p>'+dl([['Доступно сейчас',balance],['В резерв',c.stake],['Останется доступно',Math.max(0,balance-c.stake)]].filter((_,i)=>balance>=c.stake||i<2))+'<p class="muted">Монеты останутся в резерве на время участия.</p>'+btn('submit','Подтвердить');
+ }else if(view==='pending'){
+  main.innerHTML='<h2>Проверяем вступление…</h2><p class="muted">Уточняем, подтверждено ли место в челлендже «'+c.title+'».</p>';
+ }else if(view==='error'){
+  main.innerHTML='<h2>Не хватает монет</h2><p>Для участия нужно '+c.stake+' монет. Сейчас доступно '+balance+'.</p>'+btn('list','К доступным челленджам');
+ }else{
+  main.innerHTML='<div class="hero"><small>Место подтверждено</small><h3>Вы участвуете!</h3></div><h2>'+c.title+'</h2>'+dl([['В резерве за участие',c.stake+' монет'],['Доступный баланс',balance+' монет']])+btn('list','К доступным челленджам');
+ }
+ if(globalThis.lucide) globalThis.lucide.createIcons();
+}
+root.addEventListener('click',event=>{
+ const b=event.target.closest('button');if(!b)return;
+ if(b.classList.contains('restart')){clearTimeout(timer);view='home';joined=[];selected=0;}
+ else if(b.hasAttribute('data-card')){selected=Number(b.dataset.card);view='detail';}
+ else if(b.dataset.action==='submit'){view='pending';timer=setTimeout(()=>{if(available()<cards[selected].stake)view='error';else{joined.push(selected);view='success'}render()},850);}
+ else view=b.dataset.action;
+ render();
+});
+render();
+})();
+</script>
+
+</body></html>
