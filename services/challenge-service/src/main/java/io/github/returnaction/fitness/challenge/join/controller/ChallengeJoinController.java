@@ -27,8 +27,9 @@ public class ChallengeJoinController {
                                   @RequestHeader("Idempotency-Key") UUID idempotencyKey,
                                   @RequestAttribute(RequestIdFilter.REQUEST_ID_ATTRIBUTE) String requestId,
                                   HttpServletRequest request) throws ServletRequestBindingException {
-        if (request.getQueryString() != null
-                || Collections.list(request.getHeaders("Idempotency-Key")).size() != 1) {
+        var keys = Collections.list(request.getHeaders("Idempotency-Key"));
+        if (request.getQueryString() != null || keys.size() != 1
+                || !idempotencyKey.toString().equalsIgnoreCase(keys.getFirst())) {
             throw new ServletRequestBindingException("Invalid join request");
         }
         OperationResponse<JoinedResponse> result = joins.join(player, challengeId, idempotencyKey, requestId);

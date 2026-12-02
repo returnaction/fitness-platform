@@ -39,6 +39,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -78,6 +79,7 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.WebApplicationContext;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.testcontainers.containers.Container.ExecResult;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -525,19 +527,21 @@ class ChallengeServiceApplicationTest {
         mvc.perform(request).andExpect(MockMvcResultMatchers.jsonPath("$.status").value("PENDING"));
         transactions.confirmReservation(op.getId(), UUID.randomUUID());
         transactions.finalizeReservedPublication(op.getId());
-        mvc.perform(request).andExpect(MockMvcResultMatchers.jsonPath("$.result.challengeId").value(op.getChallengeId().toString()));
+        mvc.perform(MockMvcRequestBuilders.get(path + op.getId().toString().toUpperCase(Locale.ROOT))
+                .header("Authorization", bearer(op.getCreatorUserId())))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.result.challengeId").value(op.getChallengeId().toString()));
         ChallengeCreationOperationEntity failed = prepare(Instant.now().plusSeconds(120));
         transactions.rejectInsufficientFunds(failed.getId());
         MockHttpServletRequestBuilder failure = MockMvcRequestBuilders.get(path + failed.getId())
             .header("Authorization", bearer(failed.getCreatorUserId()));
         mvc.perform(failure).andExpect(MockMvcResultMatchers.status().isOk())
             .andExpect(MockMvcResultMatchers.jsonPath("$.error.code").value("insufficient_coins"));
-        mvc.perform(MockMvcRequestBuilders.get(path + "invalid-uuid")
-                .header("Authorization", bearer(op.getCreatorUserId())))
-            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value("invalid_request"));
-        mvc.perform(MockMvcRequestBuilders.get(path + "1-1-1-1-1")
-                .header("Authorization", bearer(op.getCreatorUserId())))
-            .andExpect(status().isNotFound()).andExpect(jsonPath("$.error.code").value("operation_not_found"));
+        for (String invalidId : List.of("invalid-uuid", "1-1-1-1-1", "1-1-8000-1-1")) {
+            mvc.perform(MockMvcRequestBuilders.get(path + invalidId)
+                    .header("Authorization", bearer(op.getCreatorUserId())))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value("invalid_request"))
+                .andExpect(result -> assertThat(result.getResolvedException()).isInstanceOf(MethodArgumentTypeMismatchException.class));
+        }
         String previous = null;
         UUID requestId = UUID.randomUUID();
         for (UUID id : List.of(op.getId(), UUID.randomUUID())) {

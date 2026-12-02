@@ -39,7 +39,8 @@ public class JoinTransactions {
         if (existing.isPresent()) {
             return replay(existing.get(), challengeId);
         }
-        ChallengeEntity group = challenge.orElseThrow(() -> new JoinRejectedException("challenge_not_found"));
+        ChallengeEntity group = challenge.filter(candidate -> candidate.getVisibility() == ChallengeVisibility.PUBLIC)
+            .orElseThrow(() -> new JoinRejectedException("challenge_not_found"));
         if (operations.hasPending(player, challengeId)) {
             throw new JoinRejectedException("join_in_progress");
         }
@@ -100,7 +101,7 @@ public class JoinTransactions {
         ChallengeJoinOperationEntity operation = operations.lockOperation(id);
         if (operation.getStatus() == PENDING_RESERVE) {
             boolean joined = participants.existsByChallengeIdAndUserId(operation.getChallengeId(), operation.getUserId());
-            operation.fail(joined ? "already_joined" : "join_in_progress");
+            operation.fail(joined ? "already_joined" : "stake_already_reserved");
         }
     }
 

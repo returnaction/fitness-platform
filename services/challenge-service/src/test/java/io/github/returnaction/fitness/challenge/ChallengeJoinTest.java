@@ -14,6 +14,7 @@ import io.grpc.Status;
 import jakarta.servlet.Filter;
 import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -40,6 +41,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.WebApplicationContext;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -351,8 +353,35 @@ class ChallengeJoinTest {
     }
 
     @Test
+    void rejectsShortChallengeIdBeforeReserving() throws Exception {
+        mvc.perform(post("/api/v1/challenges/1-1-1-1-1/joins")
+                .header("Authorization", bearer(player)).header("Idempotency-Key", key))
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value("invalid_request"))
+            .andExpect(result -> assertThat(result.getResolvedException()).isInstanceOf(MethodArgumentTypeMismatchException.class));
+        assertThat(jdbc.sql("select count(*) from challenge_join_operations where user_id=?")
+            .param(player).query(Integer.class).single()).isZero();
+        verifyNoInteractions(coins);
+    }
+
+    @Test
+    void joinsAndReadsOwnOperationWithUppercasePathIds() throws Exception {
+        when(coins.reserve(any(), eq(player), eq(group), eq(10L)))
+            .thenAnswer(call -> reserved(call.getArgument(0), hold));
+        mvc.perform(post("/api/v1/challenges/{id}/joins", group.toString().toUpperCase(Locale.ROOT))
+                .header("Authorization", bearer(player)).header("Idempotency-Key", key))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.challengeId").value(group.toString()));
+
+        UUID id = operation(player);
+        mvc.perform(get("/api/v1/challenge-operations/{id}", id.toString().toUpperCase(Locale.ROOT))
+                .header("Authorization", bearer(player)))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.operationId").value(id.toString()))
+            .andExpect(jsonPath("$.result.participationStatus").value("JOINED"));
+        verify(coins).reserve(id, player, group, 10L);
+    }
+
+    @Test
     void rejectsMissingMalformedOrRepeatedKeyBeforeReserving() throws Exception {
-        for (String[] keys : List.of(new String[0], new String[]{"not-a-uuid"},
+        for (String[] keys : List.of(new String[0], new String[]{"not-a-uuid"}, new String[]{"1-1-1-1-1"},
                 new String[]{key.toString(), UUID.randomUUID().toString()})) {
             var request = post("/api/v1/challenges/{id}/joins", group).header("Authorization", bearer(player))
                 .contentType("application/json").content("{}");
@@ -361,7 +390,24 @@ class ChallengeJoinTest {
             }
             mvc.perform(request).andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value("invalid_request"));
         }
+        assertThat(jdbc.sql("select count(*) from challenge_join_operations where challenge_id=?")
+            .param(group).query(Integer.class).single()).isZero();
         verifyNoInteractions(coins);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"00000001-0001-0001-0001-000000000001", "ABCDEF01-ABCD-4000-8000-012345ABCDEF"})
+    void acceptsFullUuidKeyAndReplaysItsCanonicalForm(String header) throws Exception {
+        when(coins.reserve(any(), eq(player), eq(group), eq(10L)))
+            .thenAnswer(call -> reserved(call.getArgument(0), hold));
+        mvc.perform(post("/api/v1/challenges/{id}/joins", group).header("Authorization", bearer(player))
+            .header("Idempotency-Key", header))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.participationStatus").value("JOINED"));
+
+        join(player, group, UUID.fromString(header)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.participationStatus").value("JOINED"));
+        verify(coins).reserve(operation(player), player, group, 10L);
+        verifyNoMoreInteractions(coins);
     }
 
     @ParameterizedTest
@@ -377,7 +423,7 @@ class ChallengeJoinTest {
             return ReserveCoinsForParticipationResponse.newBuilder().setJoinOperationId(call.getArgument(0).toString())
                 .setOutcome(ReserveOutcome.ACTIVE_HOLD_EXISTS).build();
         }).thenAnswer(call -> reserved(call.getArgument(0), hold));
-        String reason = joinedDuringReserve ? "already_joined" : "join_in_progress";
+        String reason = joinedDuringReserve ? "already_joined" : "stake_already_reserved";
         join(player, group, key).andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value(reason));
         UUID id = operation(player);
         assertThat(participants()).isEqualTo(joinedDuringReserve ? 2 : 1);
@@ -412,8 +458,9 @@ class ChallengeJoinTest {
             """).param(group).update();
         retry(id);
         read(player, id, key).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("FAILED"))
-            .andExpect(jsonPath("$.error.code").value("join_in_progress"));
-        join(player, group, key).andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value("join_in_progress"));
+            .andExpect(jsonPath("$.error.code").value("stake_already_reserved"));
+        join(player, group, key).andExpect(status().isConflict())
+            .andExpect(jsonPath("$.error.code").value("stake_already_reserved"));
         verify(coins, times(2)).reserve(id, player, group, 10);
         verifyNoMoreInteractions(coins);
         assertThat(participants()).isOne();

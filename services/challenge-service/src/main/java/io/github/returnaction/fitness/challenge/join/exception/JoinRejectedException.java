@@ -11,6 +11,7 @@ public class JoinRejectedException extends RuntimeException {
         return switch (code) {
             case "challenge_not_found" -> "Челлендж не найден.";
             case "join_in_progress" -> "Предыдущая попытка ещё обрабатывается.";
+            case "stake_already_reserved" -> "Ставка уже зарезервирована другой операцией.";
             case "already_joined" -> "Вы уже участвуете в челлендже.";
             case "recruitment_closed" -> "Набор закрыт.";
             case "scheduled_start_passed" -> "Время старта уже наступило.";

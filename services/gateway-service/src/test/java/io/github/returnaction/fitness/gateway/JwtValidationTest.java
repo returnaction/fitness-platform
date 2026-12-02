@@ -415,9 +415,10 @@ class JwtValidationTest {
                 .thenReturn(true);
         String path = "/api/v1/challenges/" + UUID.randomUUID() + "/joins";
         String key = UUID.randomUUID().toString();
-        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
-                .header("Authorization", "Bearer " + sign(claims))
-                .header("Idempotency-Key", key).header("Content-Type", "application/json")
+        String bearer = "Bearer " + sign(claims);
+        var builder = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                .header("Authorization", bearer).header("Idempotency-Key", key);
+        var request = builder.copy().header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString("{}")).build();
         try (var client = HttpClient.newHttpClient()) {
             var inactive = client.send(request, HttpResponse.BodyHandlers.ofString());
@@ -434,6 +435,13 @@ class JwtValidationTest {
             assertThat(forwarded.path()).isEqualTo(path);
             assertThat(forwarded.body()).isEqualTo("{}");
             assertThat(forwarded.header("Idempotency-Key")).isEqualTo(key);
+            assertThat(forwarded.header("Authorization")).isEqualTo(bearer);
+
+            var withoutBody = builder.POST(HttpRequest.BodyPublishers.noBody()).build();
+            assertThat(client.send(withoutBody, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(200);
+            assertThat(CHALLENGE.calls.get()).isEqualTo(2);
+            assertThat(CHALLENGE.received.get().body()).isEmpty();
+            assertThat(CHALLENGE.received.get().header("Idempotency-Key")).isEqualTo(key);
         }
     }
 

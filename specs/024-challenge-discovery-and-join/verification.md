@@ -74,3 +74,81 @@ TAKT выполнил host_tests → review (FIX_TEST) → test → host_tests �
 Хостовый `mvnw.cmd verify` завершился `BUILD SUCCESS`. В Gateway прошли 50 из 50 тестов, в Challenge — 107 из 109. Два пропуска относятся к клиенту Coins. Сквозная приёмка с работающими сервисами предусмотрена в T005. [Журнал Maven](/C:/Projects/java/myappproject/.takt/runs/host-verify-15d352d22c084a73808ce87727b3350f.log:5762)
 
 **Сбой инструмента.** PowerShell отклонил первоначальную команду чтения с фигурными скобками в пути. Повтор с явными путями вернул содержимое обоих документов.
+
+## T004 — принято ревьюером
+
+[Протокол TAKT](../../.takt/runs/20261202-075958-task-id-t004-task-t004-post-ap/logs/20261202-105958-p72a88.jsonl)
+
+### test
+
+**Тесты T004 готовы к `host_tests`.** Команда из корня репозитория — `.\mvnw.cmd verify` с Docker Desktop. `git diff --check` прошёл. Maven в этой фазе не запускался. Число прошедших и пропущенных тестов подтвердит хостовый прогон.
+
+| Сценарий | Что проверяют тесты |
+|---|---|
+| Coins подтвердил чужой активный резерв | `ChallengeJoinTest` ожидает `409 stake_already_reserved` при повторе POST и `FAILED` с той же причиной при чтении операции. Проверка охватывает потерю ответа Coins и отсутствие вызова возврата чужого резерва. |
+| Новый ключ при незавершённой попытке | Для публичной группы `ChallengeJoinTest` ожидает `409 join_in_progress`. Для приватной группы новый `JoinVisibilityTest` ожидает `challenge_not_found` на уровне сервиса. |
+| Обновление существующих данных | `ChallengeJoinMigrationTest` применяет миграцию 008 к ранее сохранённому отказу и проверяет новый код, сохранность ID, ключа и окончательного статуса. |
+| Запрос через Gateway | `JwtValidationTest` проверяет ответы `401` и `503` до обращения к Challenge, а при активной сессии — передачу Bearer-токена, ключа и POST с телом и без него. |
+| Гонки, срок и восстановление | `ChallengeJoinTest` и `JoinDeadlineTest` покрывают последнее место, проверку времени под блокировкой, повтор ключа, потерю ответов и неопределённый исход `COMMIT`. |
+
+В тестах Challenge ответы Coins моделируются. Проверка фактических балансов и проводок через работающие сервисы остаётся в T005.
+
+### review
+
+**FIX_CODE — T004.** Контроллер вступления принимает некорректный `Idempotency-Key` и передаёт команду в `ChallengeJoinService`. Ответственный — backend-разработчик. [ChallengeJoinController.java:27](C:/Projects/java/myappproject/services/challenge-service/src/main/java/io/github/returnaction/fitness/challenge/join/controller/ChallengeJoinController.java:27)
+
+**Воспроизведение.** В MockMvc отправлен `POST /api/v1/challenges/{challengeId}/joins` с корректным `challengeId` и заголовком `Idempotency-Key: 1-1-1-1-1`. Фактический контроллер вызвал подставной сервис с ключом `00000001-0001-0001-0001-000000000001` и вернул `202`. Таким образом, две разные строки обозначают одну попытку, а запрос с ошибочным ключом может запустить резервирование. По контракту Challenge должен вернуть `400 invalid_request` до регистрации попытки и обращения в Coins. [Спецификация 024, строка 53](C:/Projects/java/myappproject/specs/024-challenge-discovery-and-join/spec.md:53) · [OpenAPI](C:/Projects/java/myappproject/contracts/openapi/challenge-v1.yaml:234)
+
+**Критерий исправления.** Добавить в существующий тест проверки заголовка случай `1-1-1-1-1`. Проверить `400 invalid_request`, отсутствие строки попытки и вызовов Coins. Полная UUID-запись того же значения должна по-прежнему приниматься. [ChallengeJoinTest.java:354](C:/Projects/java/myappproject/services/challenge-service/src/test/java/io/github/returnaction/fitness/challenge/ChallengeJoinTest.java:354)
+
+**Остальные результаты.** Хостовый Maven завершился `BUILD SUCCESS`. Прошли все 51 тест Gateway и все 18 тестов `ChallengeJoinTest`, включая гонку за последнее место, повтор после потери ответов резерва и возврата, а также восстановление после потери результата `COMMIT`. Отдельные тесты подтвердили проверку срока после блокировки и сокрытие непубличной группы. Миграции 007 и 008 обновляют только данные. Сквозная сверка балансов работающего Coins относится к T005. [Журнал Maven](C:/Projects/java/myappproject/.takt/runs/host-verify-2ef3cf277c7047ca8c9a6ccd62d2f089.log:6253) · [Границы T005](C:/Projects/java/myappproject/specs/024-challenge-discovery-and-join/tasks.md:116)
+
+**Сбои инструментов.** Первые команды чтения с шаблонами путей и первый запуск Groovy через stdin завершились ошибками. Чтение и проверка MockMvc выполнены повторно успешно. `javap` также сообщил об ограничении доступа после вывода байткода. Результат HTTP-проверки получен отдельным запуском с кодом выхода 0.
+
+### test
+
+**Тесты T004 готовы к повторному `host_tests`.**
+
+- `rejectsMissingMalformedOrRepeatedKeyBeforeReserving` проверяет, что `Idempotency-Key: 1-1-1-1-1` даёт `400 invalid_request`. Для этой группы число записанных попыток и вызовов Coins должно остаться нулевым. [ChallengeJoinTest.java](C:/Projects/java/myappproject/services/challenge-service/src/test/java/io/github/returnaction/fitness/challenge/ChallengeJoinTest.java:354)
+- `acceptsFullUuidKeyAndReplaysItsCanonicalForm` проверяет полную запись того же UUID и UUID с заглавными буквами. Первый запрос и повтор должны вернуть `200 JOINED`, а Coins должен получить ровно один вызов резервирования. [ChallengeJoinTest.java](C:/Projects/java/myappproject/services/challenge-service/src/test/java/io/github/returnaction/fitness/challenge/ChallengeJoinTest.java:369)
+
+`git diff --check` прошёл. Выполнение новых тестов ещё не подтверждено. Следующий шаг — `.\mvnw.cmd verify` из корня репозитория на хосте с Docker.
+
+### review
+
+**FIX_CODE — T004.** Проверка `Idempotency-Key` исправлена. Оба контроллера по-прежнему принимают сокращённый UUID в пути. По контракту они должны вернуть `400 invalid_request` до вызова сервиса. Ответственный — backend-разработчик. [Контракт вступления](C:/Projects/java/myappproject/contracts/openapi/challenge-v1.yaml:233) · [Контракт чтения операции](C:/Projects/java/myappproject/contracts/openapi/challenge-v1.yaml:294)
+
+Дефект воспроизведён в MockMvc на текущих контроллерах с подставным сервисом. HTTP-статусы ниже получены в этой проверке.
+
+| Запрос | Что произошло |
+|---|---|
+| `POST /api/v1/challenges/1-1-1-1-1/joins` с корректным ключом | Контроллер передал в `join` ID `00000001-0001-0001-0001-000000000001` и вернул `202`. При наличии такой группы запрос может начать резервирование. [ChallengeJoinController.java:26](C:/Projects/java/myappproject/services/challenge-service/src/main/java/io/github/returnaction/fitness/challenge/join/controller/ChallengeJoinController.java:26) |
+| `GET /api/v1/challenge-operations/1-1-8000-1-1` | Контроллер передал в `status` ID `00000001-0001-8000-0001-000000000001` и вернул `200`. Некорректный путь дошёл до чтения операции. [ChallengeOperationController.java:32](C:/Projects/java/myappproject/services/challenge-service/src/main/java/io/github/returnaction/fitness/challenge/publication/controller/ChallengeOperationController.java:32) |
+
+Критерий исправления — оба запроса возвращают `400 invalid_request` до вызова `join` или `status`. Полные UUID должны по-прежнему приниматься независимо от регистра.
+
+**Прежнее замечание закрыто.** Для сокращённого UUID в заголовке тест подтвердил `400`, отсутствие записи попытки и вызовов Coins. Полный ключ в верхнем регистре и его повтор в нижнем дают один резерв. [ChallengeJoinTest.java:354](C:/Projects/java/myappproject/services/challenge-service/src/test/java/io/github/returnaction/fitness/challenge/ChallengeJoinTest.java:354)
+
+**Свежая сборка** завершилась `BUILD SUCCESS`. Прошли все 51 тест Gateway и все 20 тестов `ChallengeJoinTest`. Тест гонки подтверждает, что из двух игроков с резервами последнее место получает один. При потере ответа на возврат операция второго остаётся `PENDING`, повтор использует прежний ID возврата, а `challenge_full` становится окончательным после `RELEASED`. Миграции 007 и 008 обновляют существующие строки. Сквозная сверка балансов и проводок работающего Coins остаётся в T005. [Тест гонки](C:/Projects/java/myappproject/services/challenge-service/src/test/java/io/github/returnaction/fitness/challenge/ChallengeJoinTest.java:186) · [Журнал Maven](C:/Projects/java/myappproject/.takt/runs/host-verify-3710e610a0264b67a8681c0c0e61694e.log:6257) · [T005](C:/Projects/java/myappproject/specs/024-challenge-discovery-and-join/tasks.md:116)
+
+### test
+
+**T004 готова к повторному `host_tests`.** Регрессию с сокращёнными UUID проверяют три сценария.
+
+- `rejectsShortChallengeIdBeforeReserving` ожидает `400 invalid_request` для `POST /api/v1/challenges/1-1-1-1-1/joins` и проверяет, что попытка не записана и вызовов Coins нет. [ChallengeJoinTest.java](C:/Projects/java/myappproject/services/challenge-service/src/test/java/io/github/returnaction/fitness/challenge/ChallengeJoinTest.java:356)
+- `servesOwnerStatusAndHidesOtherOperations` ожидает `400 invalid_request` для сокращённых ID публикации и вступления. Для корректных чужого и неизвестного UUID тест по-прежнему требует одинаковый `404`. Полный ID публикации в верхнем регистре должен вернуть владельцу её результат. [ChallengeServiceApplicationTest.java](C:/Projects/java/myappproject/services/challenge-service/src/test/java/io/github/returnaction/fitness/challenge/ChallengeServiceApplicationTest.java:521)
+- `joinsAndReadsOwnOperationWithUppercasePathIds` проверяет успешное вступление и чтение своей операции по полным UUID в верхнем регистре. [ChallengeJoinTest.java](C:/Projects/java/myappproject/services/challenge-service/src/test/java/io/github/returnaction/fitness/challenge/ChallengeJoinTest.java:367)
+
+`git diff --check` прошёл. Maven в этой фазе не запускался. Команда для хостового прогона с Docker — `.\mvnw.cmd verify` из корня репозитория.
+
+### review
+
+**APPROVED — T004.** Оба замечания по UUID закрыты. Свежий хостовый `mvnw.cmd verify` завершился `BUILD SUCCESS`. Прошли все 51 тест Gateway и все 22 теста `ChallengeJoinTest`. В модуле Challenge прошёл 131 из 133 тестов, два пропуска относятся к `CoinReservationClientTest`. [Журнал Maven](C:/Projects/java/myappproject/.takt/runs/host-verify-07f4e3d81c9a402399ea4f5057f3cc72.log:6262)
+
+- **Входные данные.** Сокращённый UUID в `challengeId`, `operationId` или `Idempotency-Key` даёт `400 invalid_request`. При некорректном POST попытка не записывается и Coins не вызывается. Полные UUID принимаются в обоих регистрах. Повтор ключа в другом регистре возвращает исходный результат с одним резервированием. [Проверка UUID пути](C:/Projects/java/myappproject/services/challenge-service/src/main/java/io/github/returnaction/fitness/challenge/shared/web/ChallengePathBinding.java:16) · [Тесты вступления](C:/Projects/java/myappproject/services/challenge-service/src/test/java/io/github/returnaction/fitness/challenge/ChallengeJoinTest.java:356) · [Тест чтения операции](C:/Projects/java/myappproject/services/challenge-service/src/test/java/io/github/returnaction/fitness/challenge/ChallengeServiceApplicationTest.java:539)
+- **Доступ.** Gateway проверяет сессию перед передачей запроса и передаёт Bearer и ключ для POST с телом и без него. Challenge ищет операцию по ID и владельцу. Тест сравнивает ответы для чужой и неизвестной операций и получает одинаковый `404 operation_not_found`. [Тест Gateway](C:/Projects/java/myappproject/services/gateway-service/src/test/java/io/github/returnaction/fitness/gateway/JwtValidationTest.java:408) · [Тест доступа](C:/Projects/java/myappproject/services/challenge-service/src/test/java/io/github/returnaction/fitness/challenge/ChallengeJoinTest.java:136)
+- **Последнее место и возврат.** Challenge сохраняет попытку до обращения в Coins. Когда два игрока получают резерв, Challenge проверяет место и время под блокировкой. Победителю одной транзакцией записываются участие и успех. При потере ответа на возврат проигравший видит `PENDING`. Повтор использует прежние ID возврата и резерва. После `RELEASED` игрок получает окончательный `challenge_full`. [Транзакция подтверждения](C:/Projects/java/myappproject/services/challenge-service/src/main/java/io/github/returnaction/fitness/challenge/join/service/JoinTransactions.java:117) · [Тест гонки](C:/Projects/java/myappproject/services/challenge-service/src/test/java/io/github/returnaction/fitness/challenge/ChallengeJoinTest.java:188)
+- **Срок и восстановление.** Тесты различают истечение срока во время ожидания блокировки и поздний `COMMIT` после своевременной проверки. При потере результата `COMMIT` восстановление учитывает сохранённое состояние и оставляет ровно одного нового участника. [Тесты срока и восстановления](C:/Projects/java/myappproject/services/challenge-service/src/test/java/io/github/returnaction/fitness/challenge/ChallengeJoinTest.java:269)
+- **Хранение.** Поля `ChallengeJoinOperationEntity` сопоставлены со столбцами `challenge_join_operations`. Миграции 007 и 008 обновляют существующие строки. Тест обновления схемы прошёл. [JPA-сущность](C:/Projects/java/myappproject/services/challenge-service/src/main/java/io/github/returnaction/fitness/challenge/join/entity/ChallengeJoinOperationEntity.java:19) · [Результат теста миграции](C:/Projects/java/myappproject/.takt/runs/host-verify-07f4e3d81c9a402399ea4f5057f3cc72.log:3076)
+
+**Остаётся для T005:** сквозная приёмка через работающие Gateway, Challenge и Coins с перезапуском и сверкой фактических балансов, резервов и проводок. [Границы T005](C:/Projects/java/myappproject/specs/024-challenge-discovery-and-join/tasks.md:116)
