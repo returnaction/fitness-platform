@@ -47,3 +47,7 @@ python scripts/verify-challenge-publication-e2e.py
 ```
 
 Параметры Maven включают проверки gRPC-клиентов с локальными сертификатами. Первый Python-сценарий проверяет выпуск и ротацию CA во временном каталоге. Второй запускает собранные JAR, проводит запросы через Gateway и сверяет записи в тестовых БД Challenge и Coins. Для проверки потери связи при финализации он подключает тестовый JDBC-драйвер из `services/challenge-service/target/test-classes`. Для сквозного прогона нужны Docker, Python и OpenSSL. [Результаты и покрытие](../../specs/021-challenge-creation/verification.md)
+
+Карточка `GET /api/v1/challenges/{challengeId}` доступна через Gateway для публичных челленджей OPEN и ACTIVE. Challenge читает опубликованную программу и состав в REPEATABLE READ, затем одним RPC запрашивает публичные профили в Accounts. Параметры `CHALLENGE_ACCOUNTS_GRPC_*` в `.env.example` задают адрес, сертификаты mTLS и срок вызова. По умолчанию используется удостоверение Challenge для Coins.
+
+Значение `CHALLENGE_ACCOUNTS_GRPC_PORT` должно совпадать с портом пакетного чтения `ACCOUNTS_PUBLIC_PROFILES_GRPC_PORT` в Accounts. По умолчанию оба используют 9094.

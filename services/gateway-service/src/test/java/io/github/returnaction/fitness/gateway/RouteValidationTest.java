@@ -78,7 +78,7 @@ class RouteValidationTest {
                     String unsupportedMethod = switch (examplePath(route)) {
                         case "/api/v1/accounts/me", "/api/v1/coins/me", "/api/v1/coins/daily-reward/status",
                                 "/api/v1/exercise-catalog", "/api/v1/challenge-operations/00000000-0000-0000-0000-000000000001" -> "POST";
-                        case "/api/v1/challenges" -> "DELETE";
+                        case "/api/v1/challenges", "/api/v1/challenges/00000000-0000-0000-0000-000000000001" -> "DELETE";
                         default -> "GET";
                     };
                     assertError(client, unsupportedMethod, examplePath(route) + "?x=1", bearer, 405, "method_not_allowed");
@@ -123,7 +123,7 @@ class RouteValidationTest {
 
     @Test
     void policyMatchesOnlyCatalogOperationsAndProtectedRouteStaysClosed() throws Exception {
-        assertThat(GatewayRouteCatalog.routes()).hasSize(15);
+        assertThat(GatewayRouteCatalog.routes()).hasSize(16);
         try (var client = HttpClient.newHttpClient()) {
             for (var route : GatewayRouteCatalog.routes()) {
                 var request = new MockHttpServletRequest(route.method().name(), examplePath(route));
@@ -193,6 +193,7 @@ class RouteValidationTest {
                     : path.startsWith("/api/v1/coins/me")
                     || path.startsWith("/api/v1/coins/daily-reward/status")
                     || path.startsWith("/api/v1/challenge-operations/")
+                    || path.split("\\?", 2)[0].matches("/api/v1/challenges/[^/]+")
                     || path.startsWith("/api/v1/exercise-catalog") ? "GET" : "POST";
             assertThat(response.headers().firstValue("Allow")).contains(expected);
         }

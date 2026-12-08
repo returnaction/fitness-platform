@@ -6,6 +6,9 @@ import com.nimbusds.jose.crypto.MACSigner;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import io.github.returnaction.fitness.challenge.join.service.ChallengeJoinService;
+import io.github.returnaction.fitness.challenge.discovery.client.PublicProfileClient;
+import io.github.returnaction.fitness.challenge.discovery.dto.ChallengeDetail.Participant;
+import io.github.returnaction.fitness.challenge.publication.client.catalog.ExerciseCatalogClient;
 import io.github.returnaction.fitness.challenge.join.service.JoinTransactions;
 import io.github.returnaction.fitness.challenge.publication.client.coins.CoinReservationClient;
 import io.github.returnaction.fitness.challenge.shared.web.RequestIdFilter;
@@ -72,6 +75,8 @@ class ChallengeJoinTest {
     @Autowired JoinTransactions transactions;
     @Autowired ObjectMapper mapper;
     @MockitoBean CoinReservationClient coins;
+    @MockitoBean PublicProfileClient profiles;
+    @MockitoBean ExerciseCatalogClient catalog;
     MockMvc mvc;
     final UUID group = UUID.randomUUID();
     final UUID author = UUID.randomUUID();
@@ -114,6 +119,68 @@ class ChallengeJoinTest {
     private int participants() {
         return jdbc.sql("select count(*) from challenge_participants where challenge_id=?")
             .param(group).query(Integer.class).single();
+    }
+
+    @Test
+    void detailKeepsCommittedRosterWhileAnotherPlayerJoinsDuringProfileLookup() throws Exception {
+        UUID viewer = UUID.randomUUID();
+        UUID authorProfile = UUID.randomUUID();
+        UUID playerProfile = UUID.randomUUID();
+        var organizer = new Participant(authorProfile, "Organizer", true);
+        var newcomer = new Participant(playerProfile, "Newcomer", false);
+        when(coins.reserve(any(), eq(player), eq(group), eq(10L)))
+            .thenAnswer(call -> reserved(call.getArgument(0), hold));
+        var lookupStarted = new CountDownLatch(1);
+        var joined = new CountDownLatch(1);
+        when(profiles.resolve(eq(List.of(author)), eq(author), anyString(), any())).thenAnswer(call -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            lookupStarted.countDown();
+            assertThat(joined.await(10, TimeUnit.SECONDS)).isTrue();
+            return List.of(organizer);
+        });
+        when(profiles.resolve(eq(List.of(author, player)), eq(author), anyString(), any()))
+            .thenReturn(List.of(organizer, newcomer));
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            var first = pool.submit(() -> mvc.perform(get("/api/v1/challenges/{id}", group)
+                .header("Authorization", bearer(viewer))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.joined").value(1))
+                .andExpect(jsonPath("$.participants.length()").value(1))
+                .andExpect(jsonPath("$.participants[0].publicProfileId").value(authorProfile.toString())));
+            try {
+                assertThat(lookupStarted.await(10, TimeUnit.SECONDS)).isTrue();
+                join(player, group, key).andExpect(status().isOk());
+            } finally {
+                joined.countDown();
+            }
+            first.get(10, TimeUnit.SECONDS);
+        }
+        for (String body : List.of("", "{invalid json")) {
+            mvc.perform(get("/api/v1/challenges/{id}", group).contentType("application/json").content(body)
+                    .header("Authorization", bearer(viewer)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.joined").value(2))
+                .andExpect(jsonPath("$.participants.length()").value(2))
+                .andExpect(jsonPath("$.participants[1].publicProfileId").value(playerProfile.toString()));
+        }
+        verify(profiles).resolve(eq(List.of(author)), eq(author), anyString(), any());
+        verify(profiles, times(2)).resolve(eq(List.of(author, player)), eq(author), anyString(), any());
+        verify(coins).reserve(any(), eq(player), eq(group), eq(10L));
+        verifyNoMoreInteractions(coins, profiles);
+        verifyNoInteractions(catalog);
+        assertThat(participants()).isEqualTo(2);
+        assertThat(jdbc.sql("select count(*) from challenge_join_operations where challenge_id=?")
+            .param(group).query(Integer.class).single()).isOne();
+    }
+
+    @Test
+    void inaccessibleDetailsAreRejectedBeforeProfileLookup() throws Exception {
+        jdbc.sql("update challenges set status='FINISHED' where id=?").param(group).update();
+        mvc.perform(get("/api/v1/challenges/{id}", group).header("Authorization", bearer(player)))
+            .andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value("recruitment_closed"));
+        mvc.perform(get("/api/v1/challenges/{id}", UUID.randomUUID()).header("Authorization", bearer(player)))
+            .andExpect(status().isNotFound()).andExpect(jsonPath("$.error.code").value("challenge_not_found"));
+        mvc.perform(get("/api/v1/challenges/1-1-1-1-1").header("Authorization", bearer(player)))
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value("invalid_request"));
+        verifyNoInteractions(profiles, coins, catalog);
     }
 
     private UUID operation(UUID owner) {

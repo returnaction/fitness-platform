@@ -6,7 +6,13 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
+import com.google.protobuf.ByteString;
+import com.google.protobuf.UnknownFieldSet;
 import io.github.returnaction.fitness.accounts.profile.service.ProfileCreationService;
+import io.github.returnaction.fitness.accounts.profile.repository.ProfileRepository;
+import io.github.returnaction.fitness.contracts.accounts.profile.publicdata.v1.PublicProfileServiceGrpc;
+import io.github.returnaction.fitness.contracts.accounts.profile.publicdata.v1.PublicProfileResult;
+import io.github.returnaction.fitness.contracts.accounts.profile.publicdata.v1.ResolvePublicProfileIdsRequest;
 import io.github.returnaction.fitness.contracts.accounts.profile.creation.v1.ProfileCreationServiceGrpc;
 import io.github.returnaction.fitness.contracts.accounts.profile.creation.v1.CreateProfileIfAbsentRequest;
 import io.github.returnaction.fitness.contracts.accounts.profile.creation.v1.CreationStatus;
@@ -64,8 +70,10 @@ class MutualTlsIntegrationTest {
         Path certFile = pem(directory.resolve("server.pem"), cert);
         Path keyFile = pem(directory.resolve("server.key"), serverKey.getPrivate());
         int port;
-        try (ServerSocket socket = new ServerSocket(0)) {
+        int publicProfilesPort;
+        try (ServerSocket socket = new ServerSocket(0); ServerSocket profilesSocket = new ServerSocket(0)) {
             port = socket.getLocalPort();
+            publicProfilesPort = profilesSocket.getLocalPort();
         }
         ProfileCreationService creation = mock(ProfileCreationService.class);
         try (var context = new AnnotationConfigApplicationContext()) {
@@ -73,12 +81,60 @@ class MutualTlsIntegrationTest {
                     .getPropertySources()
                     .addFirst(new MapPropertySource("test",
                             Map.of("accounts.grpc.address", "127.0.0.1", "accounts.grpc.port", port,
+                                    "accounts.grpc.public-profiles-port", publicProfilesPort,
                                     "accounts.grpc.certificate", certFile.toString(), "accounts.grpc.private-key",
                                     keyFile.toString(), "accounts.grpc.trust-certificate", caFile.toString())));
             context.registerBean(ProfileCreationService.class, () -> creation);
-            context.register(ProfileCreationGrpcService.class, SecureGrpcServer.class);
+            context.registerBean(ProfileRepository.class, () -> mock(ProfileRepository.class));
+            context.register(ProfileCreationGrpcService.class, PublicProfileGrpcService.class, SecureGrpcServer.class);
             context.refresh();
             assertThat(context.getBean(SecureGrpcServer.class).isRunning()).isTrue();
+            var lookup = ResolvePublicProfileIdsRequest.newBuilder().setRequestId(UUID.randomUUID().toString())
+                    .addUserIds(UUID.randomUUID().toString()).build();
+            for (String service : List.of("challenge", "identity")) {
+                KeyPair clientKey = keyPair();
+                var clientCert = certificate(caName, new X500Name("CN=" + service), clientKey, caKey,
+                        new GeneralName(GeneralName.uniformResourceIdentifier,
+                                "spiffe://fitness.local/" + service + "-service"), false);
+                var client = channel(publicProfilesPort, ca, clientKey, clientCert);
+                try {
+                    var stub = PublicProfileServiceGrpc.newBlockingStub(client).withDeadlineAfter(5, TimeUnit.SECONDS);
+                    if (service.equals("challenge")) {
+                        assertThat(stub.resolvePublicProfileIds(lookup).getItems(0).getStatus())
+                                .isEqualTo(PublicProfileResult.Status.NOT_FOUND);
+                        var duplicate = lookup.toBuilder().addUserIds(lookup.getUserIds(0)).build();
+                        assertThatThrownBy(() -> stub.resolvePublicProfileIds(duplicate)).satisfies(e -> {
+                            assertThat(Status.fromThrowable(e).getCode()).isEqualTo(Status.Code.INVALID_ARGUMENT);
+                            assertThat(Status.fromThrowable(e).getDescription()).isEqualTo("DUPLICATE_USER_ID");
+                        });
+                        for (var invalid : List.of(lookup.toBuilder().clearUserIds().build(),
+                                lookup.toBuilder().addUserIds("1-1-1-1-1").build(),
+                                lookup.toBuilder().clearRequestId().build())) {
+                            assertThatThrownBy(() -> stub.resolvePublicProfileIds(invalid))
+                                    .satisfies(e -> assertThat(Status.fromThrowable(e).getCode())
+                                            .isEqualTo(Status.Code.INVALID_ARGUMENT));
+                        }
+                        var repository = context.getBean(ProfileRepository.class);
+                        org.mockito.Mockito.when(repository.findPublicProfiles(org.mockito.Mockito.any(UUID[].class)))
+                                .thenThrow(new org.springframework.dao.DataAccessResourceFailureException("test offline"));
+                        assertThatThrownBy(() -> stub.resolvePublicProfileIds(lookup))
+                                .satisfies(e -> assertThat(Status.fromThrowable(e).getCode())
+                                        .isEqualTo(Status.Code.UNAVAILABLE));
+                    } else {
+                        assertThatThrownBy(() -> stub.resolvePublicProfileIds(lookup))
+                                .satisfies(e -> assertThat(Status.fromThrowable(e).getCode())
+                                        .isEqualTo(Status.Code.PERMISSION_DENIED));
+                        var identity = channel(port, ca, clientKey, clientCert);
+                        try {
+                            verifyCreationMessageLimit(identity, creation);
+                        } finally {
+                            identity.shutdownNow();
+                        }
+                    }
+                } finally {
+                    client.shutdownNow();
+                }
+            }
             ManagedChannel anonymous = channel(port, ca, null, null);
             try {
                 var request = CreateProfileIfAbsentRequest.newBuilder()
@@ -98,13 +154,41 @@ class MutualTlsIntegrationTest {
                     .getPropertySources()
                     .addFirst(new MapPropertySource("test",
                             Map.of("accounts.grpc.address", "127.0.0.1", "accounts.grpc.port", port,
+                                    "accounts.grpc.public-profiles-port", publicProfilesPort,
                                     "accounts.grpc.certificate", directory.resolve("missing.pem").toString(),
                                     "accounts.grpc.private-key", keyFile.toString(), "accounts.grpc.trust-certificate",
                                     caFile.toString())));
             context.registerBean(ProfileCreationService.class, () -> creation);
-            context.register(ProfileCreationGrpcService.class, SecureGrpcServer.class);
+            context.registerBean(ProfileRepository.class, () -> mock(ProfileRepository.class));
+            context.register(ProfileCreationGrpcService.class, PublicProfileGrpcService.class, SecureGrpcServer.class);
             assertThatThrownBy(context::refresh).isInstanceOf(BeansException.class);
         }
+    }
+
+    private static void verifyCreationMessageLimit(ManagedChannel identity, ProfileCreationService creation) {
+        int limit = 4 * 1024 * 1024;
+        UUID user = UUID.randomUUID();
+        var request = CreateProfileIfAbsentRequest.newBuilder()
+                .setUserId(user.toString()).setRequestId(UUID.randomUUID().toString())
+                .setRegistrationOperationId(UUID.randomUUID().toString()).build();
+        var stub = ProfileCreationServiceGrpc.newBlockingStub(identity);
+        var atLimit = paddedRequest(request, limit);
+        assertThat(stub.withDeadlineAfter(10, TimeUnit.SECONDS).createProfileIfAbsent(atLimit).getStatus())
+                .isEqualTo(CreationStatus.CREATION_STATUS_READY);
+        var oversized = paddedRequest(request, limit + 1);
+        assertThatThrownBy(() -> stub.withDeadlineAfter(10, TimeUnit.SECONDS).createProfileIfAbsent(oversized))
+                .satisfies(e -> assertThat(Status.fromThrowable(e).getCode()).isEqualTo(Status.Code.RESOURCE_EXHAUSTED));
+        verify(creation).createIfAbsent(user);
+    }
+
+    private static CreateProfileIfAbsentRequest paddedRequest(CreateProfileIfAbsentRequest request, int bytes) {
+        // A length-delimited unknown field keeps the business request valid. At 4 MiB its header is five bytes.
+        var padding = ByteString.copyFrom(new byte[bytes - request.getSerializedSize() - 5]);
+        var fields = UnknownFieldSet.newBuilder().addField(15,
+                UnknownFieldSet.Field.newBuilder().addLengthDelimited(padding).build()).build();
+        var padded = request.toBuilder().setUnknownFields(fields).build();
+        assertThat(padded.getSerializedSize()).isEqualTo(bytes);
+        return padded;
     }
 
     private static Path pem(Path path, Object object) throws Exception {

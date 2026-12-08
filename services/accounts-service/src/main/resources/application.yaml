@@ -56,6 +56,7 @@ accounts:
   grpc:
     address: ${ACCOUNTS_GRPC_ADDRESS}
     port: ${ACCOUNTS_GRPC_PORT}
+    public-profiles-port: ${ACCOUNTS_PUBLIC_PROFILES_GRPC_PORT:9094}
     certificate: ${ACCOUNTS_GRPC_CERTIFICATE}
     private-key: ${ACCOUNTS_GRPC_PRIVATE_KEY}
     trust-certificate: ${ACCOUNTS_GRPC_TRUST_CERTIFICATE}

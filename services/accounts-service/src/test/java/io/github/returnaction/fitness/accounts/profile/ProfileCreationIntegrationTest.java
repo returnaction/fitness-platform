@@ -6,6 +6,7 @@ import static org.mockito.Mockito.doReturn;
 
 import io.github.returnaction.fitness.accounts.profile.entity.UserProfileEntity;
 import io.github.returnaction.fitness.accounts.profile.grpc.ProfileCreationGrpcService;
+import io.github.returnaction.fitness.accounts.profile.grpc.PublicProfileGrpcService;
 import io.github.returnaction.fitness.accounts.profile.grpc.SecureGrpcServer;
 import io.github.returnaction.fitness.accounts.profile.grpc.TestMtlsCertificates;
 import io.github.returnaction.fitness.accounts.profile.helpers.NicknameGenerator;
@@ -15,6 +16,9 @@ import io.github.returnaction.fitness.contracts.accounts.profile.creation.v1.Pro
 import io.github.returnaction.fitness.contracts.accounts.profile.creation.v1.CreateProfileIfAbsentRequest;
 import io.github.returnaction.fitness.contracts.accounts.profile.creation.v1.CreateProfileIfAbsentResponse;
 import io.github.returnaction.fitness.contracts.accounts.profile.creation.v1.CreationStatus;
+import io.github.returnaction.fitness.contracts.accounts.profile.publicdata.v1.PublicProfileResult;
+import io.github.returnaction.fitness.contracts.accounts.profile.publicdata.v1.ResolvePublicProfileIdsRequest;
+import io.github.returnaction.fitness.contracts.accounts.profile.publicdata.v1.ResolvePublicProfileIdsResponse;
 import io.grpc.Server;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
@@ -26,8 +30,10 @@ import jakarta.persistence.EntityManager;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.UUID;
 import java.util.concurrent.Executors;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
@@ -35,6 +41,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -73,6 +80,44 @@ class ProfileCreationIntegrationTest {
 
     @Autowired
     ProfileCreationGrpcService grpcService;
+
+    @Test
+    void publicProfileBatchPairsEveryStoredRowInInputOrder(
+            @Autowired PublicProfileGrpcService lookup, @Autowired JdbcTemplate jdbc) {
+        var request = ResolvePublicProfileIdsRequest.newBuilder().setRequestId(UUID.randomUUID().toString());
+        var rows = new ArrayList<Object[]>();
+        for (int i = 0; i < 201; i++) {
+            UUID id = UUID.randomUUID();
+            request.addUserIds(id.toString());
+            rows.add(new Object[]{id, UUID.randomUUID(), "fixture_" + i});
+        }
+        jdbc.batchUpdate("insert into user_profiles (user_id, public_profile_id, nickname) values (?, ?, ?)",
+                rows.subList(1, rows.size()).reversed());
+        var response = new CompletableFuture<ResolvePublicProfileIdsResponse>();
+        lookup.resolvePublicProfileIds(request.build(), new StreamObserver<>() {
+            @Override
+            public void onNext(ResolvePublicProfileIdsResponse value) { response.complete(value); }
+            @Override
+            public void onError(Throwable error) { response.completeExceptionally(error); }
+            @Override
+            public void onCompleted() {}
+        });
+        var items = response.orTimeout(5, TimeUnit.SECONDS).join().getItemsList();
+        assertThat(items).hasSize(rows.size());
+        for (int i = 0; i < rows.size(); i++) {
+            var item = items.get(i);
+            assertThat(item.getUserId()).isEqualTo(rows.get(i)[0].toString());
+            if (i == 0) {
+                assertThat(item.getStatus()).isEqualTo(PublicProfileResult.Status.NOT_FOUND);
+                assertThat(item.hasPublicProfileId()).isFalse();
+                assertThat(item.hasNickname()).isFalse();
+            } else {
+                assertThat(item.getStatus()).isEqualTo(PublicProfileResult.Status.FOUND);
+                assertThat(item.getPublicProfileId()).isEqualTo(rows.get(i)[1].toString());
+                assertThat(item.getNickname()).isEqualTo(rows.get(i)[2]);
+            }
+        }
+    }
 
     @MockitoBean
     SecureGrpcServer secureGrpcServer;

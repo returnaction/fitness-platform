@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import io.github.returnaction.fitness.accounts.AccountsServiceApplication;
 import io.github.returnaction.fitness.accounts.profile.service.ProfileService;
 import io.github.returnaction.fitness.accounts.profile.service.ProfileUpdateService;
+import io.github.returnaction.fitness.accounts.profile.grpc.PublicProfileGrpcService;
 import io.github.returnaction.fitness.accounts.profile.grpc.SecureGrpcServer;
 import io.github.returnaction.fitness.accounts.profile.service.ProfileCreationService;
 import java.util.List;
@@ -51,6 +52,9 @@ class ProfileAuthenticationSecurityTest {
     private ProfileService profileService;
     @MockitoBean
     private ProfileUpdateService profileUpdateService;
+
+    @MockitoBean
+    private PublicProfileGrpcService publicProfiles;
 
     @MockitoBean
     private SecureGrpcServer grpcServer;

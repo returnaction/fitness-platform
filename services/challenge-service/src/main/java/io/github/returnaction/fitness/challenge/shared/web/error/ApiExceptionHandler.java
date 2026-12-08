@@ -1,5 +1,6 @@
 package io.github.returnaction.fitness.challenge.shared.web.error;
 
+import io.github.returnaction.fitness.challenge.discovery.exception.DetailUnavailableException;
 import io.github.returnaction.fitness.challenge.join.exception.JoinRejectedException;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.exc.MismatchedInputException;
@@ -50,6 +51,13 @@ public class ApiExceptionHandler {
     private final ChallengePublicationService publications;
 
     private static final String NO_STORE = "no-store";
+
+    /** Возвращает код отказа чтения карточки с идентификатором запроса. */
+    @ExceptionHandler(DetailUnavailableException.class)
+    ResponseEntity<ApiErrorResponse> handleDetailUnavailable(DetailUnavailableException failure, HttpServletRequest request) {
+        return response(HttpStatus.SERVICE_UNAVAILABLE, failure.getMessage(),
+            "Карточка временно недоступна.", List.of(), request);
+    }
 
     /** Возвращает причину отказа во вступлении. */
     @ExceptionHandler(JoinRejectedException.class)

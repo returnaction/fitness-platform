@@ -2,6 +2,8 @@ package io.github.returnaction.fitness.gateway.forwarding;
 
 import io.github.returnaction.fitness.gateway.request.RequestIdFilter;
 import io.github.returnaction.fitness.gateway.routing.RouteAccessPolicy;
+import io.github.returnaction.fitness.gateway.timeout.RequestDeadlineFilter;
+import java.time.Instant;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.cloud.gateway.server.mvc.filter.HttpHeadersFilter.RequestHttpHeadersFilter;
@@ -33,6 +35,10 @@ public final class ForwardedHeadersFilter implements RequestHttpHeadersFilter {
         }
         if (accessPolicy.publicRequests().matches(request.servletRequest())) {
             forwarded.remove(HttpHeaders.AUTHORIZATION);
+        }
+        if (request.method().name().equals("GET") && request.path().matches("/api/v1/challenges/[^/]+")) {
+            long remaining = RequestDeadlineFilter.requireDeadline(request.servletRequest()).remainingNanos();
+            forwarded.set("X-Request-Deadline-Millis", Long.toString(Instant.now().plusNanos(remaining).toEpochMilli()));
         }
         forwarded.set(REQUEST_ID_HEADER, requireRequestId(request));
         forwarded.set("X-Forwarded-For", request.servletRequest().getRemoteAddr());

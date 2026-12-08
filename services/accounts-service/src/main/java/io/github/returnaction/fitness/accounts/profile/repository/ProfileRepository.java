@@ -7,11 +7,20 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import io.github.returnaction.fitness.accounts.profile.repository.projection.PublicProfileProjection;
+import java.util.List;
 import java.time.LocalDate;
 import java.util.Optional;
 import java.util.UUID;
 
 public interface ProfileRepository extends JpaRepository<UserProfileEntity, UUID> {
+
+    /** Читает публичные поля всего состава одним запросом с массивом UUID. */
+    @Query(value = """
+        SELECT user_id AS "userId", public_profile_id AS "publicProfileId", nickname
+        FROM user_profiles WHERE user_id = ANY (:ids)
+        """, nativeQuery = true)
+    List<PublicProfileProjection> findPublicProfiles(UUID[] ids);
 
     @Modifying
     @Query(value = """

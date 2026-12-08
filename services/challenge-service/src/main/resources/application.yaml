@@ -46,3 +46,10 @@ challenge:
     deadline-seconds: ${CHALLENGE_COINS_GRPC_DEADLINE_SECONDS}
   catalog:
     base-url: ${CHALLENGE_CATALOG_BASE_URL}
+  accounts-grpc:
+    host: ${CHALLENGE_ACCOUNTS_GRPC_HOST:localhost}
+    port: ${CHALLENGE_ACCOUNTS_GRPC_PORT:9094}
+    certificate: ${CHALLENGE_ACCOUNTS_GRPC_CERTIFICATE:${challenge.coins-grpc.certificate}}
+    private-key: ${CHALLENGE_ACCOUNTS_GRPC_PRIVATE_KEY:${challenge.coins-grpc.private-key}}
+    trust-certificate: ${CHALLENGE_ACCOUNTS_GRPC_TRUST_CERTIFICATE:${challenge.coins-grpc.trust-certificate}}
+    deadline-seconds: ${CHALLENGE_ACCOUNTS_GRPC_DEADLINE_SECONDS:3}

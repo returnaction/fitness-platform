@@ -67,6 +67,11 @@ public class ChallengeDayEntity extends NewPublicationEntity {
         this.updatedAt = now;
     }
 
+    /** Возвращает опубликованные задания в порядке позиции. */
+    public List<ChallengeTaskEntity> getTasks() {
+        return List.copyOf(tasks);
+    }
+
     /** Добавляет задание в этот день программы. */
     public void addTask(ChallengeTaskEntity task) {
         task.assignTo(this);

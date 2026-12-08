@@ -2,6 +2,7 @@ package io.github.returnaction.fitness.challenge.publication.repository;
 
 import io.github.returnaction.fitness.challenge.publication.entity.ChallengeEntity;
 import io.github.returnaction.fitness.challenge.discovery.dto.JoinableChallenge;
+import io.github.returnaction.fitness.challenge.publication.entity.ChallengeDayEntity;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -17,6 +18,13 @@ import java.util.UUID;
  * Сохраняет сам челлендж после того, как Coins подтвердил резерв ставки автора.
  */
 public interface ChallengeRepository extends JpaRepository<ChallengeEntity, UUID> {
+
+    /** Читает полную упорядоченную программу, включая дни без заданий. */
+    @Query("""
+        select d from ChallengeDayEntity d left join fetch d.tasks
+        where d.challenge.id = :id order by d.dayNumber
+        """)
+    List<ChallengeDayEntity> findProgram(UUID id);
 
     /** Сериализует решения о месте и выдачу следующего номера участия. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)

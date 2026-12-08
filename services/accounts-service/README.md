@@ -129,3 +129,7 @@ ProfileConcurrencyIntegrationTest дополняет эти проверки н�
 Дополнительные настройки пула, statement_timeout/lock_timeout и проверки их
 срабатывания исключены из Spec 014; отдельной отложенной задачи нет.
 В тесте остановки БД локально ограничено ожидание пула; это не настройка приложения.
+
+Внутренний RPC `PublicProfileService.ResolvePublicProfileIds` читает публичный ID и никнейм участников одним запросом в основную БД. Право `accounts.profile.resolve` назначено удостоверению mTLS `spiffe://fitness.local/challenge-service`.
+
+Для создания профиля Identity использует `ACCOUNTS_GRPC_PORT` (локально 9091) с пределом сообщения 4 МиБ. Для чтения полного состава Challenge использует отдельный `ACCOUNTS_PUBLIC_PROFILES_GRPC_PORT` (по умолчанию 9094). Оба порта слушают `ACCOUNTS_GRPC_ADDRESS` и используют один комплект сертификатов Accounts.

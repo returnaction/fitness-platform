@@ -45,7 +45,8 @@ public class ChallengeAuthenticationFilter extends OncePerRequestFilter {
         boolean operation = path.startsWith("/api/v1/challenge-operations/");
 
         boolean join = path.matches("/api/v1/challenges/[^/]+/joins");
-        return !publication && !operation && !join;
+        boolean detail = "GET".equals(request.getMethod()) && path.matches("/api/v1/challenges/[^/]+");
+        return !publication && !operation && !join && !detail;
     }
 
     /**
