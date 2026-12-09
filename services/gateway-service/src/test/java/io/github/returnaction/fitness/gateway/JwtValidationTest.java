@@ -45,7 +45,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
@@ -367,14 +367,18 @@ class JwtValidationTest {
         assertThat(ACCOUNTS.calls.get()).isEqualTo(2);
         assertThat(COINS.calls.get()).isEqualTo(3);
         assertThat(EXERCISE_CATALOG.calls.get()).isEqualTo(1);
-        assertThat(CHALLENGE.calls.get()).isEqualTo(5);
-        verify(sessions, times(12)).isActive(ArgumentMatchers.any(), ArgumentMatchers.any(),
+        assertThat(CHALLENGE.calls.get()).isEqualTo(6);
+        verify(sessions, times(13)).isActive(ArgumentMatchers.any(), ArgumentMatchers.any(),
                 ArgumentMatchers.any(), ArgumentMatchers.any());
     }
 
     @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void discoveryRequiresAnActiveSession(boolean detail) throws Exception {
+    @CsvSource({
+            "/api/v1/challenges?limit=2&cursor=00000000-0000-0000-0000-000000000001, false",
+            "/api/v1/challenges/me, false",
+            "/api/v1/challenges/me?limit=100&cursor=00000000-0000-0000-0000-000000000002, false",
+            "/api/v1/challenges/00000000-0000-0000-0000-000000000003, true"})
+    void challengeReadsRequireAnActiveSession(String path, boolean forwardsDetailDeadline) throws Exception {
         var claims = claims();
         UUID user = UUID.fromString((String) claims.get("sub"));
         UUID session = UUID.fromString((String) claims.get("sid"));
@@ -383,11 +387,10 @@ class JwtValidationTest {
                 .thenReturn(false)
                 .thenThrow(new SessionVerificationUnavailableException("offline"))
                 .thenReturn(true);
-        String cursor = "cursor=" + UUID.randomUUID();
-        String path = detail ? "/api/v1/challenges/" + UUID.randomUUID() : "/api/v1/challenges?limit=2&" + cursor;
+        String bearer = "Bearer " + sign(claims);
         var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
                 .header("X-Request-Deadline-Millis", "1")
-                .header("Authorization", "Bearer " + sign(claims)).GET().build();
+                .header("Authorization", bearer).GET().build();
         try (var client = HttpClient.newHttpClient()) {
             var inactive = client.send(request, HttpResponse.BodyHandlers.ofString());
             assertThat(inactive.statusCode()).isEqualTo(401);
@@ -402,13 +405,19 @@ class JwtValidationTest {
             assertThat(CHALLENGE.calls.get()).isOne();
             var received = CHALLENGE.received.get();
             assertThat(received.method()).isEqualTo("GET");
+            assertThat(received.header("Authorization")).isEqualTo(bearer);
+            URI expected = URI.create(path);
             URI forwarded = URI.create(received.path());
-            if (detail) {
-                assertThat(forwarded.toString()).isEqualTo(path);
+            assertThat(forwarded.getPath()).isEqualTo(expected.getPath());
+            if (expected.getQuery() == null) {
+                assertThat(forwarded.getQuery()).isNull();
+            } else {
+                assertThat(forwarded.getQuery().split("&")).containsExactlyInAnyOrder(expected.getQuery().split("&"));
+            }
+            if (forwardsDetailDeadline) {
                 assertThat(Long.parseLong(received.header("X-Request-Deadline-Millis"))).isGreaterThan(1L);
             } else {
-                assertThat(forwarded.getPath()).isEqualTo("/api/v1/challenges");
-                assertThat(forwarded.getQuery().split("&")).containsExactlyInAnyOrder("limit=2", cursor);
+                assertThat(received.header("X-Request-Deadline-Millis")).isNull();
             }
         }
     }

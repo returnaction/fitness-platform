@@ -14,6 +14,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import org.springframework.http.HttpMethod;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NonNull;
@@ -29,7 +30,8 @@ public final class RouteValidationFilter extends OncePerRequestFilter {
     private final GatewayErrorWriter errorWriter;
     private final ManagementPort management;
     private final List<RouteMatcher> routes = createRouteMatchers();
-    private static final RequestMatcher DISCOVERY = withDefaults().matcher(HttpMethod.GET, GatewayRouteCatalog.CHALLENGES);
+    private static final RequestMatcher DISCOVERY = withDefaults().matcher(HttpMethod.GET, "/api/v1/challenges");
+    private static final RequestMatcher MY_CHALLENGES = withDefaults().matcher(HttpMethod.GET, "/api/v1/challenges/me");
     private static final Set<String> PAGE_PARAMETERS = Set.of("cursor", "limit");
 
     private static List<RouteMatcher> createRouteMatchers() {
@@ -69,13 +71,27 @@ public final class RouteValidationFilter extends OncePerRequestFilter {
         chain.doFilter(request, response);
     }
 
-    /** Разрешает только одиночные параметры страницы на маршруте списка челленджей. */
+    /** Разрешает одиночные параметры страницы на двух маршрутах списка челленджей. */
     private boolean hasPageParameters(HttpServletRequest request) {
-        if (!DISCOVERY.matches(request) || request.getQueryString().isEmpty()) {
+        boolean personal = MY_CHALLENGES.matches(request);
+        if ((!personal && !DISCOVERY.matches(request)) || request.getQueryString().isEmpty()) {
             return false;
         }
         return !request.getParameterMap().isEmpty() && request.getParameterMap().entrySet().stream()
-                .allMatch(entry -> PAGE_PARAMETERS.contains(entry.getKey()) && entry.getValue().length == 1);
+                .allMatch(entry -> PAGE_PARAMETERS.contains(entry.getKey()) && entry.getValue().length == 1
+                        && (!personal || validPageValue(entry.getKey(), entry.getValue()[0])));
+    }
+
+    private static boolean validPageValue(String name, String value) {
+        try {
+            if (name.equals("limit")) {
+                int limit = Integer.parseInt(value);
+                return limit >= 1 && limit <= 100;
+            }
+            return UUID.fromString(value).toString().equalsIgnoreCase(value);
+        } catch (IllegalArgumentException ex) {
+            return false;
+        }
     }
 
     private List<String> allowedMethods(HttpServletRequest request) {

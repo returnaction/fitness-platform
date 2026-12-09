@@ -18,6 +18,7 @@
 | GET /api/v1/coins/daily-reward/status | ES256 JWT + CheckSession ACTIVE | Тот же путь Coins |
 | POST /api/v1/coins/daily-reward/claims | ES256 JWT + CheckSession ACTIVE; Idempotency-Key проверяет Coins | Тот же путь Coins |
 | POST /api/v1/challenges | ES256 JWT + CheckSession ACTIVE, Idempotency-Key проверяет Challenge | Тот же путь Challenge (контракт 021) |
+| GET /api/v1/challenges/me | ES256 JWT + CheckSession ACTIVE | Тот же путь Challenge (контракт 026) |
 | GET /api/v1/challenge-operations/{operationId} | ES256 JWT + CheckSession ACTIVE, владельца проверяет Challenge | Тот же путь Challenge (контракт 021) |
 
 По [контракту Challenge](openapi/challenge-v1.yaml) POST возвращает 201 после публикации или 202 со ссылкой на операцию.
@@ -27,7 +28,8 @@
 Пример: `POST /api/v1/auth/login`, `Content-Type: application/json`,
 `{"email":"test@example.com","password":"<password>"}`. Для logout-all:
 `Authorization: Bearer <accessToken>`, без тела. DTO и ответы Identity сохраняются.
-Query string не поддерживается (400). Неизвестный путь — 404, другой метод
+Параметры страницы `limit` и `cursor` разрешены для GET /api/v1/challenges и GET /api/v1/challenges/me.
+Другие маршруты отклоняют query string (400). Неизвестный путь — 404, другой метод
 известного пути — 405 с Allow разрешённых методов (POST для auth; GET, PUT для /accounts/me;
 GET для /coins/me и /coins/daily-reward/status; POST для /coins/daily-reward/claims). Recovery, JWKS, actuator и gRPC наружу
 не маршрутизируются. Management Gateway доступен отдельно на loopback.

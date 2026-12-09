@@ -76,7 +76,7 @@ class RouteValidationTest {
                 assertError(client, "POST", "/api/v1/challenges?limit=1", bearer, 400, "invalid_request");
                 for (var route : GatewayRouteCatalog.routes()) {
                     String unsupportedMethod = switch (examplePath(route)) {
-                        case "/api/v1/accounts/me", "/api/v1/coins/me", "/api/v1/coins/daily-reward/status",
+                        case "/api/v1/accounts/me", "/api/v1/challenges/me", "/api/v1/coins/me", "/api/v1/coins/daily-reward/status",
                                 "/api/v1/exercise-catalog", "/api/v1/challenge-operations/00000000-0000-0000-0000-000000000001" -> "POST";
                         case "/api/v1/challenges", "/api/v1/challenges/00000000-0000-0000-0000-000000000001" -> "DELETE";
                         default -> "GET";
@@ -86,6 +86,17 @@ class RouteValidationTest {
                     assertError(client, "HEAD", examplePath(route), bearer, 405, null);
                     assertError(client, route.method().name(), examplePath(route) + "?x=1", bearer, 400, "invalid_request");
                 }
+            }
+        }
+    }
+
+    @Test
+    void rejectsInvalidPersonalChallengePagination() throws Exception {
+        try (var client = HttpClient.newHttpClient()) {
+            for (String query : List.of("limit=", "limit=0", "limit=101", "limit=two", "limit=1&limit=2",
+                    "cursor=", "cursor=invalid", "cursor=1-1-1-1-1", "userId=1",
+                    "cursor=00000000-0000-0000-0000-000000000001&cursor=00000000-0000-0000-0000-000000000002")) {
+                assertError(client, "GET", "/api/v1/challenges/me?" + query, "", 400, "invalid_request");
             }
         }
     }
@@ -123,7 +134,7 @@ class RouteValidationTest {
 
     @Test
     void policyMatchesOnlyCatalogOperationsAndProtectedRouteStaysClosed() throws Exception {
-        assertThat(GatewayRouteCatalog.routes()).hasSize(16);
+        assertThat(GatewayRouteCatalog.routes()).hasSize(17);
         try (var client = HttpClient.newHttpClient()) {
             for (var route : GatewayRouteCatalog.routes()) {
                 var request = new MockHttpServletRequest(route.method().name(), examplePath(route));
