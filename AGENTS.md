@@ -24,7 +24,9 @@ For every new or revised specification, describe each new database table and eac
 
 ### Active specification
 
-No active specification. Specification 024 is implemented. [Verification and outstanding criteria for 024](specs/024-challenge-discovery-and-join/verification.md#итог-024). [Completed specification 022 and local verification](specs/022-mobile-challenge-creation/verification.md).
+Active: [025 — Mobile challenge discovery, detail and join](specs/025-mobile-challenge-discovery-and-join/spec.md) on `53-challenge-drafts-spec`. Status: `approved`.
+
+Specification 024 is implemented. [Verification and outstanding criteria for 024](specs/024-challenge-discovery-and-join/verification.md#итог-024). [Completed specification 022 and local verification](specs/022-mobile-challenge-creation/verification.md).
 
 Clear the active scope after completion and keep its history in the specification directory.
 

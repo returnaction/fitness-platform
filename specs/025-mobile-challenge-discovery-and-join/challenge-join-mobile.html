@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>024 · Карточка челленджа</title><style>html{color-scheme:light dark}body{margin:0;background:light-dark(#eeeef4,#121218)}[data-lucide]{font-style:normal}[data-lucide="timer"]:before{content:"◷"}[data-lucide="activity"]:before{content:"∿"}[data-lucide="dumbbell"]:before{content:"↔"}[data-lucide="house"]:before{content:"⌂"}[data-lucide="trophy"]:before{content:"★"}[data-lucide="user"]:before{content:"●"}</style></head><body>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>025 · Карточка челленджа</title><style>html{color-scheme:light dark}body{margin:0;background:light-dark(#eeeef4,#121218)}[data-lucide]{font-style:normal}[data-lucide="timer"]:before{content:"◷"}[data-lucide="activity"]:before{content:"∿"}[data-lucide="dumbbell"]:before{content:"↔"}[data-lucide="house"]:before{content:"⌂"}[data-lucide="trophy"]:before{content:"★"}[data-lucide="user"]:before{content:"●"}</style></head><body>
 <div id="challenge-join-mobile" class="viz-dotted-background">
   <div class="phone" lang="ru" aria-label="Мобильное приложение, демоданные">
     <div class="system" aria-hidden="true"><b>09:41</b><span>▮▮▮　5G　▰</span></div>
@@ -62,13 +62,21 @@ const cards=[
  {title:'Отжимания на максимум',type:'Группа',when:'Завтра в 18:00',people:'2 из 5',stake:40,icon:'activity'}
 ];
 const programs=[
- {desc:'Три короткие тренировки на мышцы корпуса. Выполняйте задания в удобное время каждого дня.',names:['Анна'],days:[['Планка на локтях · 30 секунд'],['Планка на локтях · 2 × 30 секунд'],['Планка на локтях · 45 секунд','Боковая планка · 20 секунд на сторону']]},
- {desc:'Неделя тренировок для ног с днями восстановления. Инвентарь не нужен.',names:['Игорь','Марина','Саша'],days:[['Приседания · 2 × 10'],['Ягодичный мост · 2 × 12'],['Приседания · 2 × 12'],['Отдых'],['Приседания · 3 × 10'],['Выпады · 8 на каждую ногу'],['Приседания · 3 × 12']]},
- {desc:'Две тренировки с собственным весом для груди и плеч.',names:['Вера','Денис'],days:[['Отжимания · 2 × 8'],['Отжимания · 3 × 8','Планка · 30 секунд']]}
+ {desc:'Три короткие тренировки на мышцы корпуса.',names:['Анна'],days:[['Планка на локтях · 30 секунд'],['Планка на локтях · 40 секунд'],['Планка на локтях · 45 секунд']]},
+ {desc:'Семь дней приседаний с собственным весом.',names:['Игорь','Марина','Саша'],days:[
+  ['Приседания · 10 повторений'],
+  ['Приседания · 12 повторений'],
+  ['Приседания · 14 повторений'],
+  ['Приседания · 15 повторений'],
+  ['Приседания · 16 повторений'],
+  ['Приседания · 18 повторений'],
+  ['Приседания · 20 повторений']
+ ]},
+ {desc:'Две тренировки с собственным весом для груди и плеч.',names:['Вера','Денис'],days:[['Отжимания · 8 повторений'],['Отжимания · 10 повторений','Планка на локтях · 30 секунд']]}
 ];
-cards.push({title:'Вечерняя растяжка',type:'Группа',when:'Сегодня в 18:00',people:'2 из 5',stake:10,icon:'activity',notice:'Челлендж уже начался'});
+cards.push({title:'Вечерняя планка',type:'Группа',when:'Сегодня в 18:00',people:'2 из 5',stake:10,icon:'activity',notice:'Челлендж уже начался'});
 cards.push({title:'Парная тренировка',type:'Дуэль',when:'Сегодня в 20:00',people:'2 из 2',stake:10,icon:'timer',notice:'Свободных мест нет'});
-programs.push({desc:'Восстановление после тренировки.',names:['Анна','Марина'],days:[['Растяжка плеч · 30 секунд']]},{desc:'Совместная тренировка корпуса.',names:['Игорь','Саша'],days:[['Планка · 30 секунд']]});
+programs.push({desc:'Вечерняя тренировка на мышцы корпуса.',names:['Анна','Марина'],days:[['Планка на локтях · 30 секунд']]},{desc:'Совместная тренировка корпуса.',names:['Игорь','Саша'],days:[['Планка на локтях · 30 секунд']]});
 let view='home',selected=0,joined=[],timer;
 const available=()=>30-joined.reduce((sum,id)=>sum+cards[id].stake,0);
 const btn=(action,label)=>'<button class="primary" data-action="'+action+'">'+label+'</button>';
