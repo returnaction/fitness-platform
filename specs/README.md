@@ -64,6 +64,8 @@ specs/
 
 ## Текущий статус
 
+[026 — Мои челленджи](026-my-challenges/spec.md) — `approved`. Согласованы личный список текущих турниров и переход в карточку 025.
+
 [025 — мобильный поиск челленджа, карточка и вступление](025-mobile-challenge-discovery-and-join/spec.md) — `implemented`. T001–T006 выполнены в ветке `53-challenge-drafts-spec`. [Приёмка на Android](025-mobile-challenge-discovery-and-join/tasks.md#приёмка-t006-на-android-9-декабря-2026).
 
 [024 — доступные челленджи и вступление](024-challenge-discovery-and-join/spec.md) получила статус `implemented` 2026-12-09. T001–T006 приняты, карточка T007 реализована. [Невыполненные пункты и результаты проверки](024-challenge-discovery-and-join/verification.md#итог-024). [022 — создание челленджа в мобильном приложении](022-mobile-challenge-creation/spec.md) реализована в ветке `53-challenge-drafts-spec`. [Результаты локальной приёмки 022](022-mobile-challenge-creation/verification.md). Серверная часть описана в [021](021-challenge-creation/verification.md).
