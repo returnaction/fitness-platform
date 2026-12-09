@@ -6,6 +6,7 @@ import '../home/wallet_repository.dart';
 import 'challenge_detail.dart';
 import 'challenge_repository.dart';
 import 'join_screen.dart';
+import 'join_repository.dart';
 
 class ChallengeDetailScreen extends ConsumerStatefulWidget {
   const ChallengeDetailScreen({super.key, required this.id});
@@ -96,15 +97,7 @@ class _ChallengeDetailState extends ConsumerState<ChallengeDetailScreen> {
                     if (closed != null)
                       Text(closed)
                     else
-                      FilledButton(
-                        onPressed: () => Navigator.push(
-                          context,
-                          MaterialPageRoute<void>(
-                            builder: (_) => JoinConfirmation(challenge: detail),
-                          ),
-                        ),
-                        child: Text('Join for ${detail.stake} coins'),
-                      ),
+                      _EntryButton(detail: detail),
                     for (final day in detail.days)
                       ExpansionTile(
                         key: PageStorageKey(day.number),
@@ -142,6 +135,45 @@ class _ChallengeDetailState extends ConsumerState<ChallengeDetailScreen> {
           );
         },
       ),
+    );
+  }
+}
+
+class _EntryButton extends ConsumerWidget {
+  const _EntryButton({required this.detail});
+  final ChallengeDetail detail;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final saved = ref.watch(joinHistoryProvider);
+    return saved.when(
+      loading: () => const LinearProgressIndicator(),
+      error: (_, _) => TextButton(
+        onPressed: () => ref.invalidate(joinHistoryProvider),
+        child: const Text('Reload saved entries'),
+      ),
+      data: (history) {
+        final attempt = history.attempts
+            .where((a) => a.challengeId == detail.id && a.status != 'FAILED')
+            .firstOrNull;
+        return FilledButton(
+          onPressed: () => Navigator.push(
+            context,
+            MaterialPageRoute<void>(
+              builder: (_) => attempt == null
+                  ? JoinConfirmation(challenge: detail)
+                  : JoinResultScreen(owner: history.owner, initial: attempt),
+            ),
+          ),
+          child: Text(
+            attempt == null
+                ? 'Join for ${detail.stake} coins'
+                : attempt.finished
+                ? 'Entry result'
+                : 'Check entry',
+          ),
+        );
+      },
     );
   }
 }

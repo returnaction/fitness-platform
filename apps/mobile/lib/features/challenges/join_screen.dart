@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -39,6 +41,7 @@ class _ConfirmationState extends ConsumerState<JoinConfirmation> {
           .read(joinRepositoryProvider)
           .prepare(owner, widget.challenge);
       if (!mounted || generation != auth.sessionGeneration) return;
+      ref.invalidate(joinHistoryProvider);
       Navigator.pushReplacement(
         context,
         MaterialPageRoute<void>(
@@ -121,19 +124,38 @@ class JoinResultScreen extends ConsumerStatefulWidget {
   ConsumerState<JoinResultScreen> createState() => _JoinResultState();
 }
 
-class _JoinResultState extends ConsumerState<JoinResultScreen> {
+class _JoinResultState extends ConsumerState<JoinResultScreen>
+    with WidgetsBindingObserver {
   late JoinAttempt attempt = widget.initial;
   Object? failure;
   bool busy = false;
+  Timer? timer;
+  bool active = true;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     resolve();
   }
 
+  @override
+  void dispose() {
+    timer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    active = state == AppLifecycleState.resumed;
+    timer?.cancel();
+    if (active && attempt.status == 'PENDING') resolve();
+  }
+
   Future<void> resolve() async {
-    if (busy) return;
+    if (busy || !active) return;
+    timer?.cancel();
     setState(() {
       busy = true;
       failure = null;
@@ -145,6 +167,7 @@ class _JoinResultState extends ConsumerState<JoinResultScreen> {
           .read(joinRepositoryProvider)
           .resolve(widget.owner, attempt.key);
       if (!mounted || auth.sessionGeneration != generation) return;
+      ref.invalidate(joinHistoryProvider);
       setState(() => attempt = value);
     } catch (e) {
       if (mounted && auth.sessionGeneration == generation) {
@@ -152,6 +175,13 @@ class _JoinResultState extends ConsumerState<JoinResultScreen> {
       }
     } finally {
       if (mounted) setState(() => busy = false);
+      if (mounted &&
+          active &&
+          auth.sessionGeneration == generation &&
+          attempt.status == 'PENDING' &&
+          failure == null) {
+        timer = Timer(const Duration(seconds: 3), resolve);
+      }
     }
   }
 
@@ -174,9 +204,20 @@ class _JoinResultState extends ConsumerState<JoinResultScreen> {
           Text(challengeError(failure!)),
           TextButton(
             onPressed: busy ? null : resolve,
-            child: const Text('Retry original entry'),
+            child: Text(
+              attempt.operationId == null
+                  ? 'Retry original entry'
+                  : 'Check status',
+            ),
           ),
         ],
+        if (attempt.status == 'UNKNOWN' &&
+            attempt.operationId != null &&
+            failure == null)
+          TextButton(
+            onPressed: busy ? null : resolve,
+            child: const Text('Check status'),
+          ),
         TextButton(
           onPressed: () =>
               Navigator.popUntil(context, (route) => route.isFirst),

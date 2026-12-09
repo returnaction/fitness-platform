@@ -7,6 +7,8 @@ import 'challenge_draft.dart';
 import 'challenge_editor.dart';
 import 'challenge_store.dart';
 import 'publication_screen.dart';
+import 'join_screen.dart';
+import 'join_repository.dart';
 
 class ChallengesScreen extends ConsumerStatefulWidget {
   const ChallengesScreen({super.key});
@@ -141,6 +143,7 @@ class _ChallengesScreenState extends ConsumerState<ChallengesScreen> {
   Widget build(BuildContext context) {
     final data = workspace;
     final draft = data?.draft;
+    final history = ref.watch(joinHistoryProvider).asData?.value;
     return Scaffold(
       appBar: AppBar(title: const Text('Challenges')),
       body: CustomScrollView(
@@ -191,6 +194,23 @@ class _ChallengesScreenState extends ConsumerState<ChallengesScreen> {
                             : () => run(() => showAttempt(attempt)),
                       ),
                     ),
+                  if (history != null && history.owner == owner)
+                    for (final attempt in history.attempts)
+                      ListTile(
+                        title: Text(attempt.title),
+                        subtitle: Text(
+                          attempt.finished ? 'Entry result' : 'Check entry',
+                        ),
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute<void>(
+                            builder: (_) => JoinResultScreen(
+                              owner: history.owner,
+                              initial: attempt,
+                            ),
+                          ),
+                        ),
+                      ),
                 ],
               ],
             ),

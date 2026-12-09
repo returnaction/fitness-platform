@@ -1,5 +1,7 @@
+import 'dart:async' show Completer;
 
 import 'package:fitness_app/core/network/identity_api_error.dart';
+import 'package:fitness_app/features/auth/auth_repository.dart';
 import 'package:fitness_app/features/auth/auth_controller.dart';
 import 'package:fitness_app/features/challenges/catalog.dart';
 import 'package:fitness_app/features/challenges/challenge_page.dart';
@@ -29,6 +31,14 @@ final pending = {
 class JoinApi extends Api {
   final keys = <String>[];
   Object answer = joined;
+  @override
+  Future<Json> get(String path, {required Map<String, String> headers}) async {
+    expect(path, '/api/v1/challenge-operations/$secondId');
+    expect(headers['Authorization'], 'Bearer test');
+    gets.add(path);
+    return readAnswer();
+  }
+
   @override
   Future<Json> post(
     String path, {
@@ -89,6 +99,73 @@ void main() {
     expect(api.keys, [attempts.first.key]);
     expect(replies.last.status, 'SUCCEEDED');
   });
+  for (final terminal in ['SUCCEEDED', 'FAILED']) {
+    test('resume after lost reply and restart, pending to $terminal', () async {
+      final a = await repo.prepare('owner', challenge);
+      api.answer = const IdentityNetworkException();
+      await expectLater(
+        repo.resolve('owner', a.key),
+        throwsA(isA<IdentityNetworkException>()),
+      );
+      final resumed = JoinRepository(
+        api,
+        auth,
+        ChallengeStore(disk),
+        const Uuid(),
+      );
+      api.answer = pending;
+      expect((await resumed.resolve('owner', a.key)).operationId, secondId);
+      expect(api.keys, [a.key, a.key]);
+      final restarted = JoinRepository(
+        api,
+        auth,
+        ChallengeStore(disk),
+        const Uuid(),
+      );
+      api.answer = {'operationId': secondId, 'status': 'PENDING'};
+      expect((await restarted.resolve('owner', a.key)).status, 'PENDING');
+      api.answer = {
+        'operationId': secondId,
+        'status': terminal,
+        if (terminal == 'SUCCEEDED')
+          'result': joined
+        else
+          'error': {'code': 'challenge_full'},
+      };
+      final done = await restarted.resolve('owner', a.key);
+      expect(done.status, terminal);
+      expect(done.code, terminal == 'FAILED' ? 'challenge_full' : null);
+      expect(api.gets.length, 2);
+      expect(api.keys, [a.key, a.key]);
+    });
+  }
+  test(
+    'late reply after account switch cannot finalize or send as another player',
+    () async {
+      final a = await repo.prepare('owner', challenge);
+      final reply = Completer<Json>();
+      api.answer = reply.future;
+      final request = repo.resolve('owner', a.key);
+      while (api.keys.isEmpty) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      auth.owner = 'second';
+      auth.sessionGeneration++;
+      reply.complete(joined);
+      await expectLater(request, throwsA(isA<SessionChangedException>()));
+      await expectLater(
+        repo.resolve('owner', a.key),
+        throwsA(isA<SessionChangedException>()),
+      );
+      expect((await store.read('second')).joins, isEmpty);
+      expect((await store.read('owner')).joins[a.key]!.status, 'SENDING');
+      auth.owner = 'owner';
+      auth.sessionGeneration++;
+      api.answer = joined;
+      expect((await repo.resolve('owner', a.key)).status, 'SUCCEEDED');
+      expect(api.keys, [a.key, a.key]);
+    },
+  );
   test('pending response is recorded with its operation ID', () async {
     api.answer = pending;
     final a = await repo.prepare('owner', challenge);
@@ -96,6 +173,40 @@ void main() {
     final saved = (await store.read('owner')).joins[a.key]!;
     expect(saved.operationId, secondId);
     expect(saved.status, 'PENDING');
+  });
+
+  testWidgets('pending screen polls until success and stops when closed', (
+    tester,
+  ) async {
+    store = ChallengeStore(disk);
+    repo = JoinRepository(api, auth, store, const Uuid());
+    final a = await repo.prepare('owner', challenge);
+    api.answer = pending;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(auth),
+          joinRepositoryProvider.overrideWithValue(repo),
+          walletRepositoryProvider.overrideWithValue(Wallet()),
+        ],
+        child: MaterialApp(
+          home: JoinResultScreen(owner: 'owner', initial: a),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Checking your entry…'), findsOneWidget);
+    api.answer = {
+      'operationId': secondId,
+      'status': 'SUCCEEDED',
+      'result': joined,
+    };
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(find.text('You have joined!'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 10));
+    expect(api.gets.length, 1);
+    expect(api.keys, [a.key]);
   });
   for (final code in [
     'already_joined',
