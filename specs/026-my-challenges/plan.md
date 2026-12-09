@@ -2,7 +2,7 @@
 
 > **Спецификация:** [026](spec.md)
 >
-> **Статус:** approved
+> **Статус:** in-progress
 >
 > **Связанные документы system-design:** [Challenge API](../../system-design/services/challenge/39-challenge-api.md), [модель Challenge](../../system-design/services/challenge/38-challenge-data-model.md).
 

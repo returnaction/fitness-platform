@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: Fitness Challenge API
-  version: 1.2.0
-  description: Публикация (021), список доступных для вступления челленджей, карточка и вступление (024).
+  version: 1.3.0
+  description: Публикация (021), поиск, карточка и вступление (024), текущие челленджи игрока (026).
 servers:
   - url: http://127.0.0.1:8088
     description: Local Gateway
@@ -216,6 +216,70 @@ paths:
                       code: catalog_unavailable
                       message: Каталог упражнений временно недоступен.
                       requestId: fe5cd5fd-401b-4d11-8261-e04b51e04237
+  /api/v1/challenges/me:
+    get:
+      operationId: listMyChallenges
+      tags: [Challenge]
+      summary: Получить текущие челленджи игрока
+      description: |
+        Challenge определяет игрока по проверенной Gateway сессии. В список входят публичные челленджи
+        в OPEN или ACTIVE с подтверждённым участием этого игрока, включая челленджи организатора.
+        Полный состав, истёкший срок набора и выбывание игрока сохраняют челлендж в списке, пока он идёт.
+        После FINISHED челлендж исчезает из текущих у всех участников.
+        Каждая страница учитывает актуальное состояние и отсортирована по UUID челленджа по возрастанию.
+        Повторное чтение безопасно для участия и кошелька. Idempotency-Key не требуется.
+      security: [{BearerAccess: []}]
+      parameters:
+        - in: query
+          name: limit
+          description: Максимальное число строк на странице. При отсутствии параметра возвращается до 20 строк.
+          schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+        - in: query
+          name: cursor
+          description: Для следующей страницы передать nextCursor предыдущего ответа. Граница исключительная.
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Страница текущих челленджей, по одной строке на челлендж.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/MyChallenge'}}
+                  nextCursor:
+                    type: [string, 'null']
+                    format: uuid
+                    description: UUID последней выданной строки при наличии следующей страницы, иначе null.
+              examples:
+                eliminated:
+                  value:
+                    items:
+                      - challengeId: be265a65-a7ac-4494-9327-6ee1fb71dd27
+                        title: Утренний турнир
+                        mode: GROUP
+                        status: ACTIVE
+                        participationStatus: ELIMINATED
+                        stakeAmount: 10
+                        joined: 8
+                        maxParticipants: 8
+                        startMode: WHEN_FULL
+                        scheduledAt: null
+                        isCreator: false
+                    nextCursor: null
+                empty:
+                  value: {items: [], nextCursor: null}
+        '400':
+          description: invalid_request — пустое или недопустимое значение параметра, повторный или неизвестный параметр.
+          content:
+            application/json: {schema: {$ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'}}
+        '401': {$ref: '#/paths/~1api~1v1~1challenges/post/responses/401'}
+        '500': {$ref: '#/paths/~1api~1v1~1challenges/post/responses/500'}
+        '503':
+          description: service_unavailable при отказе чтения Challenge. Запрос страницы можно повторить.
+          content:
+            application/json: {schema: {$ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'}}
   /api/v1/challenges/{challengeId}:
     $ref: '#/components/pathItems/ChallengeDetail'
   /api/v1/challenges/{challengeId}/joins:
@@ -356,6 +420,22 @@ components:
     BearerAccess:
       $ref: './identity-auth-v1.yaml#/components/securitySchemes/BearerAccess'
   schemas:
+    MyChallenge:
+      allOf:
+        - {$ref: '#/components/schemas/JoinableChallenge'}
+        - type: object
+          required: [status, participationStatus, isCreator]
+          properties:
+            status: {type: string, enum: [OPEN, ACTIVE]}
+            participationStatus:
+              type: string
+              enum: [JOINED, ACTIVE, AWAITING_DECISION, ELIMINATED]
+              description: Состояние участия текущего игрока.
+            isCreator: {type: boolean, description: Текущий игрок является организатором.}
+          if: {properties: {startMode: {const: WHEN_FULL}}}
+          then: {properties: {scheduledAt: {type: 'null'}}}
+          else: {properties: {scheduledAt: {type: string, format: date-time}}}
+      unevaluatedProperties: false
     ChallengeDetail:
       allOf:
         - {$ref: '#/components/schemas/JoinableChallenge'}

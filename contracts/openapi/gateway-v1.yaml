@@ -1,14 +1,14 @@
 openapi: 3.1.0
 info:
   title: Fitness Gateway API
-  version: 1.4.0
+  version: 1.5.0
   description: >-
     Identity owns the referenced auth operations. Gateway additionally enforces
     the limits and transport errors in ../gateway-v1.md. Accounts owns the own-profile
     operations added by Spec 014. Coins owns the wallet and daily-reward operations
     specified by Spec 017 and the daily-reward contract.
     Exercise Catalog owns the read-only catalog operation specified by Spec 007.
-    Challenge owns publication (021), discovery, details and join (024).
+    Challenge owns publication (021), discovery, details and join (024), and the player's current challenges (026).
 servers:
   - url: http://127.0.0.1:8088
     description: Local development only
@@ -46,6 +46,8 @@ paths:
     $ref: './exercise-catalog-v1.yaml#/paths/~1api~1v1~1exercise-catalog'
   /api/v1/challenges:
     $ref: './challenge-v1.yaml#/paths/~1api~1v1~1challenges'
+  /api/v1/challenges/me:
+    $ref: './challenge-v1.yaml#/paths/~1api~1v1~1challenges~1me'
   /api/v1/challenges/{challengeId}:
     $ref: './challenge-v1.yaml#/components/pathItems/ChallengeDetail'
   /api/v1/challenges/{challengeId}/joins:
@@ -65,6 +67,7 @@ x-gateway-policy:
     - /api/v1/coins/daily-reward/claims
     - /api/v1/exercise-catalog
     - /api/v1/challenges
+    - /api/v1/challenges/me
     - /api/v1/challenges/{challengeId}
     - /api/v1/challenges/{challengeId}/joins
     - /api/v1/challenge-operations/{operationId}

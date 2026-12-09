@@ -64,7 +64,7 @@ specs/
 
 ## Текущий статус
 
-[026 — Мои челленджи](026-my-challenges/spec.md) — `approved`. Согласованы личный список текущих турниров и переход в карточку 025.
+[026 — Мои челленджи](026-my-challenges/spec.md) — `in-progress`. В T001 описан и проверен контракт личного списка текущих турниров.
 
 [025 — мобильный поиск челленджа, карточка и вступление](025-mobile-challenge-discovery-and-join/spec.md) — `implemented`. T001–T006 выполнены в ветке `53-challenge-drafts-spec`. [Приёмка на Android](025-mobile-challenge-discovery-and-join/tasks.md#приёмка-t006-на-android-9-декабря-2026).
 

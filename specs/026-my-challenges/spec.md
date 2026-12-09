@@ -1,6 +1,6 @@
 # Мои челленджи
 
-> **Статус:** approved
+> **Статус:** in-progress
 >
 > **Номер:** 026
 >
@@ -65,7 +65,7 @@
 
 ## API и контракты
 
-Предлагается добавить **GET /api/v1/challenges/me** в [Challenge OpenAPI 1.2.0](../../contracts/openapi/challenge-v1.yaml) и [Gateway OpenAPI 1.4.0](../../contracts/openapi/gateway-v1.yaml). Предлагаемые версии после реализации — 1.3.0 и 1.5.0 соответственно. Владелец операции — Challenge Service. Flutter вызывает её через Gateway с заголовком `Authorization: Bearer <access_token>`.
+Контракт **GET /api/v1/challenges/me** описан в [Challenge OpenAPI 1.3.0](../../contracts/openapi/challenge-v1.yaml) и [Gateway OpenAPI 1.5.0](../../contracts/openapi/gateway-v1.yaml). Владелец операции — Challenge Service. Flutter вызывает её через Gateway с заголовком `Authorization: Bearer <access_token>`.
 
 В `gateway-service` добавить входящий маршрут `GET /api/v1/challenges/me` с доступом `AUTHENTICATED` и назначением `UpstreamId.CHALLENGE`. Gateway после проверки сессии передаёт GET по тому же пути в Challenge Service вместе с Bearer-токеном и переданными параметрами страницы. В `gateway-v1.yaml` добавить путь в `paths` со ссылкой на операцию Challenge и в список `x-gateway-policy.protected-paths`.
 
