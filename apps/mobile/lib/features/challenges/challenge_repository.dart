@@ -5,6 +5,7 @@ import '../../core/network/identity_api_error.dart';
 import '../auth/auth_controller.dart';
 import '../auth/auth_repository.dart';
 import 'catalog.dart';
+import 'challenge_detail.dart';
 import 'challenge_page.dart';
 import 'challenge_store.dart';
 
@@ -36,6 +37,19 @@ class ChallengeRepository {
       return ChallengePage.fromJson(json);
     });
   }
+
+  Future<ChallengeDetail> detail(String id) =>
+      _auth.authenticatedRequest((token) async {
+        final json = await _api.get(
+          '/api/v1/challenges/$id',
+          headers: {'Authorization': 'Bearer $token'},
+        );
+        final detail = ChallengeDetail.fromJson(json);
+        if (detail.id != id || detail.joined != detail.participants.length) {
+          throw const FormatException('Unexpected challenge detail.');
+        }
+        return detail;
+      });
 
   Future<ExerciseCatalog> catalog() => _auth.authenticatedRequest(
     (token) async => ExerciseCatalog(

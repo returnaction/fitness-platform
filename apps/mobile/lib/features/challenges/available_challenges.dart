@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../home/wallet_balance.dart';
 import '../home/wallet_repository.dart';
 import 'challenge_page.dart';
+import 'challenge_detail_screen.dart';
 import 'challenge_repository.dart';
 
 class AvailableChallenges extends ConsumerStatefulWidget {
@@ -91,6 +92,12 @@ class _AvailableChallengesState extends ConsumerState<AvailableChallenges> {
                 : '${item.joined} of ${item.maximum} participants';
             return ListTile(
               key: ValueKey(item.id),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => ChallengeDetailScreen(id: item.id),
+                ),
+              ),
               title: Text(item.title),
               subtitle: Text('${item.mode} · $count'),
               trailing: Text('${formatCoins(item.stake)} coins'),

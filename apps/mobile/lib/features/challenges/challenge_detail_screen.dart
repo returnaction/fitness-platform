@@ -1,0 +1,135 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/network/identity_api_error.dart';
+import '../home/wallet_repository.dart';
+import 'challenge_detail.dart';
+import 'challenge_repository.dart';
+
+class ChallengeDetailScreen extends ConsumerStatefulWidget {
+  const ChallengeDetailScreen({super.key, required this.id});
+  final String id;
+  @override
+  ConsumerState<ChallengeDetailScreen> createState() => _ChallengeDetailState();
+}
+
+class _ChallengeDetailState extends ConsumerState<ChallengeDetailScreen> {
+  late Future<ChallengeDetail> _detail = ref
+      .read(challengeRepositoryProvider)
+      .detail(widget.id);
+
+  @override
+  Widget build(BuildContext context) {
+    final balance = ref.watch(walletProvider).asData?.value;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Challenge'),
+        actions: [
+          if (balance != null)
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Center(child: Text('${balance.availableBalance} coins')),
+            ),
+        ],
+      ),
+      body: FutureBuilder(
+        future: _detail,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError) {
+            final error = snapshot.error!;
+            final message = switch (error) {
+              IdentityApiException(code: 'challenge_not_found') =>
+                'Challenge not found',
+              IdentityApiException(code: 'recruitment_closed') =>
+                'Recruitment closed',
+              _ => null,
+            };
+            return Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(message ?? challengeError(error)),
+                  if (message == null)
+                    TextButton(
+                      onPressed: () => setState(() {
+                        _detail = ref
+                            .read(challengeRepositoryProvider)
+                            .detail(widget.id);
+                      }),
+                      child: const Text('Retry'),
+                    )
+                  else
+                    TextButton(
+                      onPressed: () => Navigator.maybePop(context),
+                      child: const Text('Back to list'),
+                    ),
+                ],
+              ),
+            );
+          }
+          final detail = snapshot.requireData;
+          final start = detail.scheduledStart;
+          final dates = MaterialLocalizations.of(context);
+          final when = start == null
+              ? 'When full'
+              : '${dates.formatMediumDate(start)} · ${dates.formatTimeOfDay(TimeOfDay.fromDateTime(start))}';
+          final closed = detail.closedReason;
+          return CustomScrollView(
+            slivers: [
+              SliverPadding(
+                padding: const EdgeInsets.all(16),
+                sliver: SliverList.list(
+                  children: [
+                    Text(detail.mode),
+                    Text(
+                      detail.title,
+                      style: Theme.of(context).textTheme.headlineSmall,
+                    ),
+                    if (detail.description?.isNotEmpty == true)
+                      Text(detail.description!),
+                    Text('Start: $when'),
+                    Text('Stake: ${detail.stake} coins'),
+                    if (closed != null) Text(closed),
+                    for (final day in detail.days)
+                      ExpansionTile(
+                        key: PageStorageKey(day.number),
+                        initiallyExpanded: day == detail.days.first,
+                        title: Text('Day ${day.number}'),
+                        children: [
+                          if (day.exercises.isEmpty)
+                            const ListTile(title: Text('No exercises')),
+                          for (final task in day.exercises)
+                            ListTile(
+                              title: Text(task.exercise),
+                              subtitle: Text(
+                                '${task.variation} · ${task.goal}',
+                              ),
+                            ),
+                        ],
+                      ),
+                    Text(
+                      'Participants · ${detail.joined}${detail.maximum == null ? '' : ' of ${detail.maximum}'}',
+                    ),
+                  ],
+                ),
+              ),
+              SliverList.builder(
+                itemCount: detail.participants.length,
+                itemBuilder: (_, i) {
+                  final person = detail.participants[i];
+                  return ListTile(
+                    title: Text(person.nickname),
+                    trailing: person.creator ? const Text('Organizer') : null,
+                  );
+                },
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
