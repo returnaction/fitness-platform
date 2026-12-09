@@ -2,7 +2,7 @@
 
 > **Спецификация:** [025](spec.md)
 >
-> **Статус:** approved
+> **Статус:** implemented
 >
 > **Связанные документы system-design:** [действующий Challenge API](../../system-design/services/challenge/39-challenge-api.md), [кошелёк игрока](../../system-design/services/coins/33-coins-wallet-and-reward.md)
 
