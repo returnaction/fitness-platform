@@ -66,6 +66,21 @@ void main() {
     expect(store.values, isEmpty);
   });
 
+  test('balance change during an earlier read schedules a fresh status', () async {
+    final old = Completer<DailyRewardStatus>();
+    final repository = _FakeRepository()..pendingStatus = old;
+    final controller = _controller(repository, _MemorySecureValueStore());
+    addTearDown(controller.dispose);
+    final opening = controller.open();
+    controller.balanceChanged();
+    repository..pendingStatus = null..status = status(available: false);
+    old.complete(status(available: true));
+    await opening;
+    await Future<void>.delayed(Duration.zero);
+    expect(repository.statusCalls, 2);
+    expect(controller.status?.availableBalance, 20);
+  });
+
   test('retry after network failure reuses the same idempotency key', () async {
     final repository = _FakeRepository()
       ..status = status(available: true)

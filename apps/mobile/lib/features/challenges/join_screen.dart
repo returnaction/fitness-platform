@@ -8,6 +8,7 @@ import '../home/wallet_balance.dart';
 import '../home/wallet_repository.dart';
 import 'challenge_page.dart';
 import 'challenge_repository.dart';
+import 'challenge_store.dart';
 import 'join_attempt.dart';
 import 'join_repository.dart';
 
@@ -199,6 +200,27 @@ class _JoinResultState extends ConsumerState<JoinResultScreen>
           Text(joinReason(attempt.code))
         else
           const Text('Checking your entry…'),
+        if (attempt.finished) ...[
+          if (attempt.status == 'FAILED') Text('Stake: ${attempt.stake} coins'),
+          ref
+              .watch(walletProvider)
+              .when(
+                skipLoadingOnRefresh: false,
+                loading: () => const LinearProgressIndicator(),
+                error: (_, _) => Column(
+                  children: [
+                    const Text('Could not update your balance.'),
+                    TextButton(
+                      onPressed: () => ref.invalidate(walletProvider),
+                      child: const Text('Refresh balance'),
+                    ),
+                  ],
+                ),
+                data: (balance) => Text(
+                  'Available: ${balance.availableBalance} · Locked: ${balance.lockedBalance} coins',
+                ),
+              ),
+        ],
         if (busy) const LinearProgressIndicator(),
         if (failure != null) ...[
           Text(challengeError(failure!)),
@@ -219,8 +241,20 @@ class _JoinResultState extends ConsumerState<JoinResultScreen>
             child: const Text('Check status'),
           ),
         TextButton(
-          onPressed: () =>
-              Navigator.popUntil(context, (route) => route.isFirst),
+          onPressed: () async {
+            if (attempt.finished) {
+              try {
+                await ref
+                    .read(challengeStoreProvider)
+                    .change(widget.owner, (w) => w.joins.remove(attempt.key));
+              } catch (_) {
+                // The saved result can still be opened from the Challenges tab.
+              }
+              if (!context.mounted) return;
+              ref.invalidate(joinHistoryProvider);
+            }
+            Navigator.popUntil(context, (route) => route.isFirst);
+          },
           child: const Text('Back to list'),
         ),
       ],

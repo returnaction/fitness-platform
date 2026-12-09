@@ -68,6 +68,7 @@ class DailyRewardController extends ChangeNotifier {
   Duration? _remainingAtFetch;
   Stopwatch? _stopwatch;
   bool _refreshAtZero = false;
+  bool _balanceChanged = false;
   bool _disposed = false;
   int _generation = 0;
   final Set<String> _consumedKeys = {};
@@ -94,6 +95,7 @@ class DailyRewardController extends ChangeNotifier {
       if (_active(generation)) {
         loading = false;
         _notify();
+        _refreshChangedBalance();
       }
     }
   }
@@ -161,11 +163,24 @@ class DailyRewardController extends ChangeNotifier {
       if (_active(generation)) {
         claiming = false;
         _notify();
+        _refreshChangedBalance();
       }
     }
   }
 
+  void balanceChanged() {
+    _balanceChanged = true;
+    _refreshChangedBalance();
+  }
+
+  void _refreshChangedBalance() {
+    if (!_balanceChanged || loading || claiming || _disposed) return;
+    _balanceChanged = false;
+    unawaited(refresh());
+  }
+
   void reset() {
+    _balanceChanged = false;
     _generation++;
     _timer?.cancel();
     _timer = null;

@@ -5,10 +5,14 @@ import '../../core/network/identity_api_client.dart';
 import '../../core/network/identity_api_error.dart';
 import '../auth/auth_controller.dart';
 import '../auth/auth_repository.dart';
+import '../coins/daily_reward_controller.dart';
+import '../home/wallet_repository.dart';
 import 'catalog.dart';
 import 'challenge_page.dart';
 import 'challenge_store.dart';
 import 'join_attempt.dart';
+
+final challengeListRevisionProvider = Provider((ref) => Object());
 
 final joinRepositoryProvider = Provider(
   (ref) => JoinRepository(
@@ -16,6 +20,14 @@ final joinRepositoryProvider = Provider(
     ref.watch(authRepositoryProvider),
     ref.watch(challengeStoreProvider),
     ref.watch(uuidProvider),
+    onFinished: () {
+      ref.invalidate(walletProvider);
+      ref.invalidate(challengeListRevisionProvider);
+      ref.invalidate(joinHistoryProvider);
+      if (ref.exists(dailyRewardControllerProvider)) {
+        ref.read(dailyRewardControllerProvider).balanceChanged();
+      }
+    },
   ),
 );
 
@@ -35,7 +47,8 @@ final joinHistoryProvider = FutureProvider.autoDispose((ref) async {
 });
 
 class JoinRepository {
-  JoinRepository(this.api, this.auth, this.store, this.uuid);
+  JoinRepository(this.api, this.auth, this.store, this.uuid, {this.onFinished});
+  final void Function()? onFinished;
   final IdentityApiClient api;
   final AuthRepository auth;
   final ChallengeStore store;
@@ -146,6 +159,9 @@ class JoinRepository {
       }
       workspace.joins[key] = attempt;
     });
+    if (attempt.finished && generation == auth.sessionGeneration) {
+      onFinished?.call();
+    }
     return attempt;
   }
 

@@ -215,9 +215,11 @@ class _ChallengesScreenState extends ConsumerState<ChallengesScreen> {
               ],
             ),
           ),
-          const SliverPadding(
-            padding: EdgeInsets.all(20),
-            sliver: AvailableChallenges(),
+          SliverPadding(
+            padding: const EdgeInsets.all(20),
+            sliver: AvailableChallenges(
+              key: ObjectKey(ref.watch(challengeListRevisionProvider)),
+            ),
           ),
         ],
       ),
