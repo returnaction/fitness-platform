@@ -9,15 +9,11 @@ in [System Design](system-design/README.md).
 ## Repository layout
 
 - `apps/mobile/` — the future Flutter application.
-- `services/` — independent Spring Boot services.
+- [`services/`](services/README.md) — Spring Boot services and their responsibilities.
 - `contracts/` — cross-service Protobuf and event contracts.
-- `docs/` — engineering standards and development guidance.
+- `docs/` — [engineering standards](docs/engineering-standards.md) and development guidance.
 - `platform/` — local infrastructure configuration, such as Docker Compose.
 - `system-design/` — architecture, domain model, service contracts, and ADRs.
-
-The [Exercise Catalog service](services/exercise-catalog-service/README.md) provides
-the full exercise catalog through Gateway. See the [service index](services/README.md)
-and [Engineering Standards](docs/engineering-standards.md).
 
 ## Build baseline
 

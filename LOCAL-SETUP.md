@@ -76,16 +76,17 @@ OpenSSL он создаёт в `secrets` сертификаты и ключи gR
 ### 4.2. Создать базы и вписать пароли
 
 В DBeaver выполните шаги 1–5 из [инструкции по базам](docs/database-setup.md)
-для Accounts, Coins, Identity и Exercise Catalog. Для каждого сервиса создайте роль и базу,
-выполните команды настройки прав, затем откройте `.env` этого сервиса.
-В существующей строке `DATABASE_PASSWORD` замените значение после `=`
-на пароль роли, которую только что создали. Gateway база не нужна. В существующем `services/gateway-service/.env`
-проверьте строку `EXERCISE_CATALOG_HTTP_BASE_URL=http://127.0.0.1:8086`.
+для Accounts, Coins, Identity, Exercise Catalog и Challenge. Для каждого сервиса создайте
+свою роль и базу в локальном PostgreSQL, выдайте роли права и укажите её пароль
+в строке `DATABASE_PASSWORD` файла `.env` соответствующего сервиса.
 
-Для Challenge предусмотрена отдельная база `fitness_challenge` в локальной
-PostgreSQL вне Docker. Создание роли `fitness_challenge_app`, выдача прав и
-проверка подключения описаны в [подготовке БД Challenge](docs/database-setup.md#challenge-service).
-Challenge подключается к этой базе и применяет Liquibase при запуске. В локальном `services/gateway-service/.env` задайте `CHALLENGE_HTTP_BASE_URL=http://127.0.0.1:8083`. [Публикация через Gateway](services/challenge-service/README.md)
+Gateway работает без собственной базы. В файле `services/gateway-service/.env`
+проверьте адреса Exercise Catalog и Challenge:
+
+```dotenv
+EXERCISE_CATALOG_HTTP_BASE_URL=http://127.0.0.1:8086
+CHALLENGE_HTTP_BASE_URL=http://127.0.0.1:8083
+```
 
 ### 4.3. Собрать сервисы
 

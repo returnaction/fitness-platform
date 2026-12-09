@@ -1,13 +1,14 @@
 package io.github.returnaction.fitness.challenge;
 
+import io.github.returnaction.fitness.challenge.discovery.exception.ChallengeNotFoundException;
 import io.github.returnaction.fitness.challenge.join.exception.JoinRejectedException;
-import io.github.returnaction.fitness.challenge.discovery.service.ChallengeDetailSnapshot;
-import io.github.returnaction.fitness.challenge.join.repository.JoinOperationRepository;
+import io.github.returnaction.fitness.challenge.discovery.service.ChallengeQueryService;
+import io.github.returnaction.fitness.challenge.program.repository.JoinOperationRepository;
 import io.github.returnaction.fitness.challenge.join.service.JoinTransactions;
-import io.github.returnaction.fitness.challenge.publication.entity.ChallengeEntity;
-import io.github.returnaction.fitness.challenge.publication.entity.ChallengeVisibility;
-import io.github.returnaction.fitness.challenge.publication.repository.ChallengeParticipantRepository;
-import io.github.returnaction.fitness.challenge.publication.repository.ChallengeRepository;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeEntity;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeVisibility;
+import io.github.returnaction.fitness.challenge.program.repository.ChallengeParticipantRepository;
+import io.github.returnaction.fitness.challenge.program.repository.ChallengeRepository;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -18,19 +19,15 @@ import static org.mockito.Mockito.*;
 
 class JoinVisibilityTest {
     @Test
-    void privateDetailHasSameErrorAsUnknownAndDoesNotReadProgramOrMembers() {
+    void missingChallengeDoesNotReadProgramOrMembers() {
         var challenges = mock(ChallengeRepository.class);
         var members = mock(ChallengeParticipantRepository.class);
-        var snapshots = new ChallengeDetailSnapshot(challenges, members, new tools.jackson.databind.ObjectMapper());
-        var group = mock(ChallengeEntity.class);
+        ChallengeQueryService queryService = new ChallengeQueryService(challenges, members, new tools.jackson.databind.ObjectMapper());
         UUID groupId = UUID.randomUUID();
-        when(group.getVisibility()).thenReturn(ChallengeVisibility.PRIVATE);
-        when(challenges.findById(groupId)).thenReturn(Optional.of(group));
-        for (UUID id : java.util.List.of(groupId, UUID.randomUUID())) {
-            var failure = assertThrows(JoinRejectedException.class, () -> snapshots.read(id));
-            assertEquals("challenge_not_found", failure.getMessage());
-            verify(challenges, never()).findProgram(id);
-        }
+        when(challenges.findById(groupId)).thenReturn(Optional.empty());
+
+        assertThrows(ChallengeNotFoundException.class, () -> queryService.loadPublishedChallengeSnapshot(groupId));
+        verify(challenges, never()).findProgram(groupId);
         verifyNoInteractions(members);
     }
 

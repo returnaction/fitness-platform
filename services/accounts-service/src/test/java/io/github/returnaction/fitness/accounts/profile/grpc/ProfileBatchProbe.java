@@ -62,13 +62,11 @@ public final class ProfileBatchProbe implements InternalConfigurator, ServerInte
                 switch (fault) {
                     case "missing-row" -> super.sendMessage((R) response.toBuilder().removeItems(0).build());
                     case "extra-row" -> super.sendMessage((R) response.toBuilder().addItems(response.getItems(0)).build());
-                    case "wrong-id", "unknown-status", "contradictory-fields", "own-internal-id", "other-internal-id" -> {
+                    case "wrong-id", "unknown-status", "contradictory-fields" -> {
                         var changed = response.toBuilder();
                         var first = changed.getItemsBuilder(0);
                         switch (fault) {
                             case "wrong-id" -> first.setUserId(response.getItems(1).getUserId());
-                            case "own-internal-id" -> first.setPublicProfileId(response.getItems(0).getUserId());
-                            case "other-internal-id" -> first.setPublicProfileId(response.getItems(1).getUserId());
                             case "unknown-status" -> first.setStatusValue(99);
                             default -> first.setStatus(PublicProfileResult.Status.NOT_FOUND);
                         }

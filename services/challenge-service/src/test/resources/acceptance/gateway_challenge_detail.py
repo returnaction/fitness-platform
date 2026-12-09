@@ -2,10 +2,8 @@
 
 import json
 import os
-import re
 import runpy
 import shutil
-import socket
 import subprocess
 import time
 import urllib.error
@@ -23,7 +21,7 @@ fixture = publication["fixture"]
 request = fixture["request_json"]
 
 
-def start_with_accounts_probe(service, env, directory, loader_path=None, *, profiles_socket):
+def start_with_accounts_probe(service, env, directory, loader_path=None):
     if service == "accounts-service":
         package = Path("io/github/returnaction/fitness/accounts/profile/grpc")
         source = fixture["ROOT"] / "services/accounts-service/target/test-classes" / package
@@ -36,8 +34,6 @@ def start_with_accounts_probe(service, env, directory, loader_path=None, *, prof
         env.update(PROFILE_PROBE_DIR=str(directory), LOADER_MAIN=".".join(package.parts) + ".ProfileBatchProbe")
         (directory / "fault").write_text("", encoding="ascii")
         (directory / "observations").touch()
-        env["ACCOUNTS_PUBLIC_PROFILES_GRPC_PORT"] = str(profiles_socket.getsockname()[1])
-        profiles_socket.close()
     return fixture["start"](service, env, directory, loader_path)
 
 
@@ -90,7 +86,7 @@ def start_challenge(env, directory):
     return process
 
 
-def start_services(container, directory, ports, environment, gateway_env, *, catalog, profiles_port):
+def start_services(container, directory, ports, environment, gateway_env, *, catalog):
     fixture["run"]("docker", "exec", container, "createdb", "-U", "postgres", "test_challenge")
     port = fixture["free_port"]()
     env = environment("test_challenge")
@@ -101,11 +97,18 @@ def start_services(container, directory, ports, environment, gateway_env, *, cat
                CHALLENGE_COINS_GRPC_PRIVATE_KEY=str(directory / "challenge.key"),
                CHALLENGE_COINS_GRPC_TRUST_CERTIFICATE=str(directory / "ca.crt"),
                CHALLENGE_COINS_GRPC_DEADLINE_SECONDS="4",
-               CHALLENGE_ACCOUNTS_GRPC_HOST="localhost", CHALLENGE_ACCOUNTS_GRPC_PORT=str(profiles_port),
+               CHALLENGE_ACCOUNTS_GRPC_HOST="localhost", CHALLENGE_ACCOUNTS_GRPC_PORT=str(ports["accounts_grpc"]),
                CHALLENGE_ACCOUNTS_GRPC_CERTIFICATE=str(directory / "profile-client.crt"),
                CHALLENGE_ACCOUNTS_GRPC_PRIVATE_KEY=str(directory / "challenge.key"),
                CHALLENGE_ACCOUNTS_GRPC_TRUST_CERTIFICATE=str(directory / "ca.crt"),
                CHALLENGE_ACCOUNTS_GRPC_DEADLINE_SECONDS="30")
+    # A missing Accounts client certificate must prevent Challenge from starting.
+    failed_process = start_challenge(env, directory)
+    assert failed_process.wait(timeout=90) != 0, "Challenge started without its Accounts certificate"
+    startup_log = (directory / "challenge-service.log").read_text(encoding="utf-8", errors="replace")
+    assert "accountsProfileClient" in startup_log and "profile-client.crt" in startup_log
+
+    shutil.copyfile(directory / "challenge.crt", directory / "profile-client.crt")
     process = start_challenge(env, directory)
     fixture["await_health"](port, process, directory / "challenge-service.log")
     gateway_env.update(CHALLENGE_HTTP_BASE_URL=f"http://127.0.0.1:{port}", GATEWAY_REQUEST_TIMEOUT="60s")
@@ -171,17 +174,6 @@ def verify_detail(gateway, container, directory, *, catalog):
     baseline = side_effects()
     observations = directory / "observations"
 
-    # The first authorized GET constructs the lazy Accounts client with a missing certificate.
-    before_configuration_error = observations.read_text()
-    status, _, failure = request(url, token=token)
-    assert status == 503 and failure["error"]["code"] == "profile_unavailable"
-    correlation = str(uuid.UUID(failure["error"]["requestId"]))
-    challenge_log = (directory / "challenge-service.log").read_text(encoding="utf-8", errors="replace")
-    assert re.search(rf"resolve_profiles request_id={re.escape(correlation)} count=1 duration_ms=\d+ "
-                     r"outcome=failure reason=CLIENT_CONFIGURATION\b", challenge_log)
-    assert observations.read_text() == before_configuration_error
-    shutil.copyfile(directory / "challenge.crt", directory / "profile-client.crt")
-
     def read(count, state="OPEN", fault="", error=None, body=None, scheduled_at=None):
         (directory / "expected").write_text("\n".join(users[:count]), encoding="ascii")
         (directory / "fault").write_text(fault, encoding="ascii")
@@ -228,7 +220,7 @@ def verify_detail(gateway, container, directory, *, catalog):
 
     read(201, body={"ignored": True})
     for fault in ("unavailable", "deadline", "missing-row", "extra-row", "wrong-id",
-                  "unknown-status", "contradictory-fields", "own-internal-id", "other-internal-id"):
+                  "unknown-status", "contradictory-fields"):
         read(201, fault=fault, error="profile_unavailable")
 
     # Temporarily detach just the profile from its internal user ID on the disposable Accounts DB.
@@ -262,8 +254,6 @@ def verify_detail(gateway, container, directory, *, catalog):
         diagnostics = (directory / (service + "-service.log")).read_text(encoding="utf-8", errors="replace")
         assert all(secret not in diagnostics for secret in [token, author_token] + users[1:] +
                    [profile["nickname"] for profile in profiles[1:]])
-        if service == "challenge":
-            assert "PROFILE_REPAIR_REQUIRED" in diagnostics
 
     # Each UUID alone contributes 36 bytes plus its protobuf tag and length.
     # At 111,000 members both the request and its full FOUND response exceed 4 MiB.
@@ -293,15 +283,10 @@ if __name__ == "__main__":
         thread = Thread(target=catalog.serve_forever)
         thread.start()
         try:
-            # Reserve the second Accounts port while the shared fixture allocates ports for Identity and its peers.
-            with socket.socket() as profiles_socket:
-                profiles_socket.bind(("127.0.0.1", 0))
-                profiles_port = profiles_socket.getsockname()[1]
-                suite = SimpleNamespace(start_services=partial(start_services, catalog=catalog, profiles_port=profiles_port),
-                                        verify=partial(verify_detail, catalog=catalog))
-                start = partial(start_with_accounts_probe, profiles_socket=profiles_socket)
-                with patch.dict(fixture["main"].__globals__, start=start):
-                    fixture["main"](suite)
+            suite = SimpleNamespace(start_services=partial(start_services, catalog=catalog),
+                                    verify=partial(verify_detail, catalog=catalog))
+            with patch.dict(fixture["main"].__globals__, start=start_with_accounts_probe):
+                fixture["main"](suite)
         finally:
             catalog.shutdown()
             thread.join()

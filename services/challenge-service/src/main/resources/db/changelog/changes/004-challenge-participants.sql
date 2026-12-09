@@ -8,7 +8,7 @@ CREATE TABLE challenge_participants
   joined_at         TIMESTAMPTZ NOT NULL,
   join_sequence     BIGINT      NOT NULL CHECK (join_sequence > 0),
   eliminated_day_id UUID        NULL REFERENCES challenge_days (id) ON DELETE RESTRICT,
-  version           BIGINT      NOT NULL DEFAULT 1 CHECK (version > 0),
+  version           BIGINT      NOT NULL DEFAULT 0 CHECK (version >= 0),
   created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
 

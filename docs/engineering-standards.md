@@ -357,7 +357,7 @@ HTTP-полей не являются контрактом. Старые зап�
 
 Имя класса с `@Entity` образуем от полного имени таблицы в единственном числе в PascalCase и добавляем суффикс `Entity`. Например, таблице `challenge_join_operations` соответствует `ChallengeJoinOperationEntity`.
 
-Для каждого поля, отображаемого на обычную колонку, включая первичный ключ, указываем `@Column(name = "...")` с точным именем из Liquibase. Указываем `nullable`, `unique`, `length` и `updatable`, когда этого требуют схема или правила изменения поля. Для связи используем соответствующую аннотацию JPA, например `@JoinColumn`. [Пример оформления](../services/challenge-service/src/main/java/io/github/returnaction/fitness/challenge/publication/entity/ChallengeCreationOperationEntity.java).
+Для каждого поля, отображаемого на обычную колонку, включая первичный ключ, указываем `@Column(name = "...")` с точным именем из Liquibase. Указываем `nullable`, `unique`, `length` и `updatable`, когда этого требуют схема или правила изменения поля. Для связи используем соответствующую аннотацию JPA, например `@JoinColumn`. [Пример оформления](../services/challenge-service/src/main/java/io/github/returnaction/fitness/challenge/program/entity/ChallengeCreationOperationEntity.java).
 
 ### Описания таблиц и колонок
 

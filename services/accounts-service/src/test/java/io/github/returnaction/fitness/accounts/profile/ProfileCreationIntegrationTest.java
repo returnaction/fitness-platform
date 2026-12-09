@@ -182,13 +182,14 @@ class ProfileCreationIntegrationTest {
     }
 
     @Test
-    void identityClientCreatesCommittedProfileThroughAccountsMtls(@TempDir Path certificateDirectory) throws Exception {
+    void identityClientCreatesCommittedProfileThroughAccountsMtls(@TempDir Path certificateDirectory,
+                                                                 @Autowired PublicProfileGrpcService publicProfiles) throws Exception {
         int port;
         try (ServerSocket socket = new ServerSocket(0)) {
             port = socket.getLocalPort();
         }
         TestMtlsCertificates certificates = TestMtlsCertificates.create(certificateDirectory);
-        SecureGrpcServer server = new SecureGrpcServer(grpcService, "127.0.0.1", port,
+        SecureGrpcServer server = new SecureGrpcServer(grpcService, publicProfiles, "127.0.0.1", port,
                 certificates.serverCertificate().toString(), certificates.serverPrivateKey().toString(),
                 certificates.caCertificate().toString());
         server.start();

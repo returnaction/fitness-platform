@@ -1,5 +1,7 @@
 package io.github.returnaction.fitness.challenge.publication.snapshot;
 
+import io.github.returnaction.fitness.challenge.program.snapshot.TaskSnapshot;
+
 import io.github.returnaction.fitness.challenge.publication.client.catalog.ExerciseCatalogResponse.Category;
 import io.github.returnaction.fitness.challenge.publication.client.catalog.ExerciseCatalogResponse.Exercise;
 import io.github.returnaction.fitness.challenge.publication.client.catalog.ExerciseCatalogResponse.Variation;

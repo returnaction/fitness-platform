@@ -536,8 +536,6 @@ ORDER BY dateexecuted;
 **Роль приложения:** `fitness_challenge_app`
 **Локальный порт:** `8083`
 
-Для локальной разработки используйте PostgreSQL вне Docker на `localhost:5432`.
-
 ### 1. Создать роль приложения
 
 В DBeaver подключитесь к базе `postgres` под администратором и включите
@@ -588,21 +586,85 @@ REVOKE ALL ON SCHEMA public FROM PUBLIC;
 GRANT USAGE, CREATE ON SCHEMA public TO fitness_challenge_app;
 ```
 
-### 4. Проверить подключение под ролью Challenge
+### 4. Настроить сервис
 
-В PowerShell выполните команду и введите пароль роли при запросе:
+После подготовки окружения по инструкции [«Локальный запуск»](../LOCAL-SETUP.md)
+откройте `services/challenge-service/.env` и проверьте указанные строки.
+В `DATABASE_PASSWORD` впишите пароль роли из шага 1.
 
-```powershell
-psql -X -h localhost -p 5432 -U fitness_challenge_app -d fitness_challenge -W -c "SELECT current_database(), current_user, has_schema_privilege(current_user, 'public', 'USAGE') AS can_use, has_schema_privilege(current_user, 'public', 'CREATE') AS can_create;"
+```properties
+DATABASE_URL=jdbc:postgresql://localhost:5432/fitness_challenge
+DATABASE_USERNAME=fitness_challenge_app
+DATABASE_PASSWORD=replace_with_local_password
+SERVER_PORT=8083
 ```
 
-Ожидаемая строка результата:
+### 5. Проверить базу и роль в DBeaver
 
-| current_database | current_user | can_use | can_create |
-| --- | --- | --- | --- |
-| fitness_challenge | fitness_challenge_app | t | t |
+В DBeaver оставайтесь в базе `fitness_challenge`. Выполните каждый блок отдельно.
 
-Эту проверку можно выполнить до запуска Challenge и подключения Liquibase в T2-01.
+Владелец базы должен быть `fitness_challenge_app`.
+
+```sql
+SELECT datname, pg_get_userbyid(datdba) AS owner
+FROM pg_database
+WHERE datname = 'fitness_challenge';
+```
+
+У роли `rolcanlogin` должен быть `true`, остальные три флага — `false`.
+
+```sql
+SELECT rolname, rolcanlogin, rolsuper, rolcreatedb, rolcreaterole
+FROM pg_roles
+WHERE rolname = 'fitness_challenge_app';
+```
+
+Права `can_use` и `can_create` должны быть `true`.
+
+```sql
+SELECT has_schema_privilege(
+         'fitness_challenge_app', 'public', 'USAGE'
+       ) AS can_use,
+       has_schema_privilege(
+         'fitness_challenge_app', 'public', 'CREATE'
+       ) AS can_create;
+```
+
+### 6. Запустить и проверить микросервис
+
+Настройте ключи и сертификаты по [инструкции по окружению](environment-configuration.md)
+и запустите `challenge-service` с профилем `local`. При запуске Liquibase применит
+миграции к `fitness_challenge`, затем Hibernate проверит схему. [Порядок миграций](../services/challenge-service/src/main/resources/db/changelog/db.changelog-master.yaml)
+
+В PowerShell проверьте статус `UP`.
+
+```powershell
+Invoke-RestMethod http://localhost:8083/actuator/health
+```
+
+В DBeaver, в базе `fitness_challenge`, проверьте созданные таблицы.
+
+```sql
+SELECT table_name
+FROM information_schema.tables
+WHERE table_schema = 'public'
+ORDER BY table_name;
+```
+
+Отдельно проверьте историю миграций Liquibase.
+
+```sql
+SELECT id, author, filename, dateexecuted
+FROM public.databasechangelog
+ORDER BY dateexecuted;
+```
+
+<details>
+<summary>Если после ручного сброса локальных таблиц changeset 003 сообщает «function already exists»</summary>
+
+Changeset 003 создаёт функцию PostgreSQL `public.reject_challenge_task_mutation()` и триггер на `challenge_tasks`. При удалении таблицы функция сохраняется. Если вы намеренно очистили таблицы и историю миграций в `fitness_challenge` и повторный запуск остановился на 003 с сообщением «function already exists», удалите оставшуюся функцию командой `DROP FUNCTION IF EXISTS public.reject_challenge_task_mutation();`, зафиксируйте транзакцию и запустите Challenge снова. Это относится только к сброшенной локальной схеме. [SQL changeset 003](../services/challenge-service/src/main/resources/db/changelog/changes/003-create-challenge-tasks.sql)
+
+</details>
 
 ## Правило для следующих сервисов
 

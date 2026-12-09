@@ -3,7 +3,7 @@ spring:
     import:
       - classpath:test-environment.properties
 challenge:
-  recovery:
+  resume-pending-operations:
     cron: "-"
 server:
   port: 0

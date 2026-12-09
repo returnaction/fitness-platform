@@ -19,7 +19,7 @@ CREATE TABLE challenges
   extension_count            INTEGER      NOT NULL DEFAULT 0 CHECK (extension_count = 0),
   extension_interval_seconds BIGINT CHECK (extension_interval_seconds IS NULL),
   next_join_sequence         BIGINT       NOT NULL DEFAULT 1 CHECK (next_join_sequence > 0),
-  version                    BIGINT       NOT NULL DEFAULT 1 CHECK (version > 0),
+  version                    BIGINT       NOT NULL DEFAULT 0 CHECK (version >= 0),
   created_at                 timestamptz  NOT NULL DEFAULT now(),
   updated_at                 timestamptz  NOT NULL DEFAULT now(),
 
@@ -53,6 +53,6 @@ COMMENT ON COLUMN challenges.extension_max_count IS 'Сколько перено
 COMMENT ON COLUMN challenges.extension_count IS 'Сколько раз старт уже переносили. Для челленджей по спецификации 021 всегда 0.';
 COMMENT ON COLUMN challenges.extension_interval_seconds IS 'Длительность одного переноса в секундах. При отключённых переносах остаётся NULL.';
 COMMENT ON COLUMN challenges.next_join_sequence IS 'Следующий порядковый номер для участника. Автор получает номер 1, после публикации счётчик равен 2.';
-COMMENT ON COLUMN challenges.version IS 'Версия строки для проверки конкурентных изменений. Начальное значение — 1.';
+COMMENT ON COLUMN challenges.version IS 'Версия строки для проверки конкурентных изменений. Начальное значение — 0.';
 COMMENT ON COLUMN challenges.created_at IS 'Время создания записи. PostgreSQL заполняет его при вставке.';
 COMMENT ON COLUMN challenges.updated_at IS 'Время последнего изменения. При вставке его задаёт PostgreSQL, при обновлении — Challenge.';

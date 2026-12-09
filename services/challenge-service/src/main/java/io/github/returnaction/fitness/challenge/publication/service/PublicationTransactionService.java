@@ -1,15 +1,15 @@
 package io.github.returnaction.fitness.challenge.publication.service;
 
 import io.github.returnaction.fitness.challenge.publication.dto.CreateChallengeRequest;
-import io.github.returnaction.fitness.challenge.publication.entity.ChallengeCreationOperationEntity;
-import io.github.returnaction.fitness.challenge.publication.entity.ChallengeCreationOperationState;
-import io.github.returnaction.fitness.challenge.publication.entity.ChallengeDayEntity;
-import io.github.returnaction.fitness.challenge.publication.entity.ChallengeEntity;
-import io.github.returnaction.fitness.challenge.publication.entity.ChallengeTaskEntity;
-import io.github.returnaction.fitness.challenge.publication.repository.ChallengeCreationOperationRepository;
-import io.github.returnaction.fitness.challenge.publication.repository.ChallengeParticipantRepository;
-import io.github.returnaction.fitness.challenge.publication.repository.ChallengeRepository;
-import io.github.returnaction.fitness.challenge.publication.snapshot.TaskSnapshot;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeCreationOperationEntity;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeCreationOperationState;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeDayEntity;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeEntity;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeTaskEntity;
+import io.github.returnaction.fitness.challenge.program.repository.ChallengeCreationOperationRepository;
+import io.github.returnaction.fitness.challenge.program.repository.ChallengeParticipantRepository;
+import io.github.returnaction.fitness.challenge.program.repository.ChallengeRepository;
+import io.github.returnaction.fitness.challenge.program.snapshot.TaskSnapshot;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;

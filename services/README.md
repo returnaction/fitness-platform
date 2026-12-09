@@ -1,24 +1,30 @@
-# Services
+# Сервисы платформы
 
-Each directory in this folder is an independent Spring Boot service and a Maven
-module. Services do not share business entities, repositories, or database
-tables. Their source-of-truth interaction schemas are in `../contracts/`.
+Приложение отправляет HTTP-запросы в Gateway. Каждый из пяти сервисов за Gateway работает со своей базой PostgreSQL. Чтобы получить данные другого сервиса или изменить их, сервис вызывает его API. Каждый каталог сервиса — отдельный Maven-модуль.
 
-Current modules:
+## Работающие сервисы
 
-- `identity-service/` — registration, activation, login and session management;
-  requests profile and wallet creation through internal gRPC clients.
-- `accounts-service/` — owns profiles and implements `CreateProfileIfAbsent`.
-- `coins-service/` — owns wallets and implements `CreateWalletIfAbsent`.
-- [exercise-catalog-service](exercise-catalog-service/README.md) — serves active exercise categories,
-  exercises and variations through the authenticated Gateway endpoint `GET /api/v1/exercise-catalog`.
+| Сервис | За что отвечает | Кто его вызывает | Кого он вызывает |
+| --- | --- | --- | --- |
+| [Gateway](gateway-service/README.md) | Принимает запросы приложения, проверяет доступ и направляет запрос в нужный сервис. | Мобильное приложение по HTTP. | По HTTP передаёт запросы в Identity, Accounts, Coins, Exercise Catalog и Challenge. У Identity получает ключи для проверки токена по HTTP и проверяет активность сессии по gRPC. |
+| [Identity](identity-service/README.md) | Регистрирует и активирует пользователей, выдаёт токены и управляет сессиями. | Gateway обращается к Identity для регистрации, входа, обновления токенов, выхода и проверки сессии. | При регистрации запрашивает по gRPC создание профиля в Accounts и кошелька в Coins. |
+| [Accounts](accounts-service/README.md) | Хранит профили пользователей, их никнеймы и публичные ID. | Gateway читает и обновляет профиль игрока по HTTP. Identity запрашивает создание профиля по gRPC. Challenge получает публичные профили участников одним gRPC-запросом для карточки челленджа. | — |
+| [Coins](../system-design/services/coins/README.md) | Ведёт кошельки и баланс, начисляет ежедневную награду, резервирует и возвращает ставки. | Gateway запрашивает кошелёк, статус и получение награды по HTTP. Identity запрашивает создание кошелька по gRPC. Challenge запрашивает резерв или возврат ставки при публикации и вступлении по gRPC. | — |
+| [Exercise Catalog](exercise-catalog-service/README.md) | Хранит категории, упражнения и их варианты. | Gateway получает каталог для приложения по HTTP. Challenge при публикации напрямую читает каталог по HTTP и сохраняет выбранные упражнения в программе. | — |
+| [Challenge](challenge-service/README.md) | Публикует челленджи, показывает список и карточку, обрабатывает вступление и возвращает статус операции. | Gateway передаёт запросы игрока по HTTP. | При публикации читает Exercise Catalog по HTTP. Для карточки получает профили из Accounts по gRPC. Для публикации и вступления обращается в Coins по gRPC. |
 
-Accounts and Coins always start their internal gRPC servers with mandatory mTLS.
-Prepare the certificates using the [local setup instructions](../LOCAL-SETUP.md)
-and configure the paths in each service's `.env`. Missing or invalid TLS
-materials prevent startup. The removed `COINS_GRPC_ENABLED` setting no longer
-disables the server.
+Прочерк означает, что сервис обрабатывает перечисленные запросы без исходящих вызовов в другие сервисы платформы. Пути и тела HTTP-запросов описаны в [OpenAPI](../contracts/openapi), методы gRPC — в [Protobuf-контрактах](../contracts/proto).
 
-Spec 011 renames the internal profile/wallet contracts within v1. Rebuild and
-restart Identity, Accounts and Coins together: old binaries use different gRPC
-method paths and cannot communicate with the renamed APIs.
+## Заготовки сервисов
+
+У этих модулей пока есть только служебные эндпоинты Actuator. Бизнес-вызовов между ними и работающими сервисами пока нет.
+
+- [Video Proof](video-proof-service/README.md) — видеоподтверждения.
+- [Moderation](moderation-service/README.md) — модерация.
+- [Notifications](notifications-service/README.md) — уведомления.
+
+## Локальный запуск
+
+Для внутренних gRPC-вызовов подготовьте сертификаты mTLS и задайте пути к ним в `.env` соответствующих сервисов. Accounts и Coins проверяют свои файлы при запуске. [Подготовка окружения и порядок запуска](../LOCAL-SETUP.md)
+
+В спецификации 011 изменились имена gRPC-методов создания профиля и кошелька. При переходе со старых сборок пересоберите и перезапустите Identity, Accounts и Coins вместе, чтобы клиенты и серверы использовали одинаковые имена методов.

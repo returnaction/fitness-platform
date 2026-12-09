@@ -1,14 +1,14 @@
 package io.github.returnaction.fitness.challenge;
 
-import io.github.returnaction.fitness.challenge.join.entity.ChallengeJoinOperationEntity;
-import io.github.returnaction.fitness.challenge.join.repository.JoinOperationRepository;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeJoinOperationEntity;
+import io.github.returnaction.fitness.challenge.program.repository.JoinOperationRepository;
 import io.github.returnaction.fitness.challenge.join.service.JoinTransactions;
-import io.github.returnaction.fitness.challenge.publication.entity.ChallengeEntity;
-import io.github.returnaction.fitness.challenge.publication.entity.ChallengeStartMode;
-import io.github.returnaction.fitness.challenge.publication.entity.ChallengeStatus;
-import io.github.returnaction.fitness.challenge.publication.entity.ChallengeVisibility;
-import io.github.returnaction.fitness.challenge.publication.repository.ChallengeParticipantRepository;
-import io.github.returnaction.fitness.challenge.publication.repository.ChallengeRepository;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeEntity;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeStartMode;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeStatus;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeVisibility;
+import io.github.returnaction.fitness.challenge.program.repository.ChallengeParticipantRepository;
+import io.github.returnaction.fitness.challenge.program.repository.ChallengeRepository;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -40,7 +40,7 @@ class JoinDeadlineTest {
         when(group.getScheduledStartAt()).thenReturn(deadline);
         when(operations.databaseTime()).thenReturn(deadline);
 
-        new JoinTransactions(operations, challenges, participants).decide(id);
+        new JoinTransactions(operations, challenges, participants).confirmParticipationOrPrepareRelease(id);
 
         var order = inOrder(challenges, operations, operation);
         order.verify(challenges).lockForJoin(groupId);

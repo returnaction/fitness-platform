@@ -1,12 +1,12 @@
 package io.github.returnaction.fitness.challenge.publication.service;
 
 import io.github.returnaction.fitness.challenge.publication.client.coins.CoinReservationClient;
-import io.github.returnaction.fitness.challenge.publication.entity.ChallengeCreationOperationEntity;
-import io.github.returnaction.fitness.challenge.publication.entity.ChallengeCreationOperationState;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeCreationOperationEntity;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeCreationOperationState;
 import io.github.returnaction.fitness.challenge.publication.exception.InvalidCoinsResponseException;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseReason;
 import io.grpc.Status;
-import io.github.returnaction.fitness.challenge.publication.repository.ChallengeCreationOperationRepository;
+import io.github.returnaction.fitness.challenge.program.repository.ChallengeCreationOperationRepository;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;

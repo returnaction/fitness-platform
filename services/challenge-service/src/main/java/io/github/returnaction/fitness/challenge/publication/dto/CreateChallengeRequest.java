@@ -2,9 +2,9 @@ package io.github.returnaction.fitness.challenge.publication.dto;
 
 import tools.jackson.databind.annotation.JsonDeserialize;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import io.github.returnaction.fitness.challenge.publication.entity.ChallengeMode;
-import io.github.returnaction.fitness.challenge.publication.entity.ChallengeStartMode;
-import io.github.returnaction.fitness.challenge.publication.entity.ChallengeVisibility;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeMode;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeStartMode;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeVisibility;
 import jakarta.validation.Valid;
 import org.hibernate.validator.constraints.CodePointLength;
 import jakarta.validation.constraints.Max;

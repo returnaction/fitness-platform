@@ -1,9 +1,9 @@
 package io.github.returnaction.fitness.challenge.publication.validation;
 
 import io.github.returnaction.fitness.challenge.publication.dto.CreateChallengeRequest;
-import io.github.returnaction.fitness.challenge.publication.entity.ChallengeMode;
-import io.github.returnaction.fitness.challenge.publication.entity.ChallengeStartMode;
-import io.github.returnaction.fitness.challenge.publication.entity.ChallengeVisibility;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeMode;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeStartMode;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeVisibility;
 import io.github.returnaction.fitness.challenge.publication.exception.InvalidProgramException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;

@@ -7,7 +7,7 @@
 и три операции Coins: GET `/api/v1/coins/me` по [Spec 017](../../specs/017-coins-wallet-realtime/spec.md),
 GET `/api/v1/coins/daily-reward/status` и POST `/api/v1/coins/daily-reward/claims`.
 Защищённый GET `/api/v1/exercise-catalog` возвращает полный каталог упражнений по [Spec 007](../../specs/007-exercise-catalog-readonly-mvp/spec.md).
-Для Challenge доступны защищённые `POST /api/v1/challenges` и `GET /api/v1/challenge-operations/{operationId}`. Локальный адрес сервиса задаёт `CHALLENGE_HTTP_BASE_URL=http://127.0.0.1:8083`. [Публикация и восстановление](../challenge-service/README.md)
+Через Gateway игрок может опубликовать челлендж, получить список и карточку, вступить в группу и узнать результат своей операции. Все пять маршрутов требуют действующей сессии. Локальный адрес Challenge задаёт `CHALLENGE_HTTP_BASE_URL=http://127.0.0.1:8083`. [Маршруты и ответы Challenge](../challenge-service/README.md#api-для-приложения)
 
 GET/PUT профиля реализованы в Accounts и проверены сквозным сценарием через Gateway
 на временной тестовой среде (Spec 014 T009).

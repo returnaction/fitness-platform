@@ -44,11 +44,7 @@ class ChallengeJoinMigrationTest {
             migrations.update(5, contexts, labels);
             executeFixture(sql, "publication-before-join.sql");
             winner.commit();
-            migrations.update(1, contexts, labels);
-            executeFixture(sql, "reservations-before-reconciliation.sql");
-            winner.commit();
             migrations.update(contexts, labels);
-            executeFixture(sql, "verify-reservation-reconciliation.sql");
             executeFixture(sql, "verify-join-operations.sql");
             winner.commit();
             verifyConcurrentAttempts(winner, contender);

@@ -3,9 +3,9 @@ package io.github.returnaction.fitness.challenge.publication.service;
 import io.github.returnaction.fitness.challenge.publication.dto.CreateChallengeRequest;
 import io.github.returnaction.fitness.challenge.publication.dto.CreateChallengeRequest.Day;
 import io.github.returnaction.fitness.challenge.publication.dto.CreateChallengeRequest.Task;
-import io.github.returnaction.fitness.challenge.publication.entity.ChallengeMode;
-import io.github.returnaction.fitness.challenge.publication.entity.ChallengeStartMode;
-import io.github.returnaction.fitness.challenge.publication.entity.ChallengeVisibility;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeMode;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeStartMode;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeVisibility;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 

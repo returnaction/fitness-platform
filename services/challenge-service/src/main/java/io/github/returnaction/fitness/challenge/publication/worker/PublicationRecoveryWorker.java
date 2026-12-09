@@ -1,6 +1,6 @@
 package io.github.returnaction.fitness.challenge.publication.worker;
 
-import io.github.returnaction.fitness.challenge.publication.repository.ChallengeCreationOperationRepository;
+import io.github.returnaction.fitness.challenge.program.repository.ChallengeCreationOperationRepository;
 import io.github.returnaction.fitness.challenge.publication.service.ChallengePublicationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -31,7 +31,7 @@ public class PublicationRecoveryWorker {
      *   <li>При сбое одной заявки записывает её ID и тип ошибки в журнал и продолжает со следующей.</li>
      * </ol>
      */
-    @Scheduled(cron = "${challenge.recovery.cron}")
+    @Scheduled(cron = "${challenge.resume-pending-operations.cron}")
     public void recover() {
         for (UUID id : operations.dueOperations()) {
             try {

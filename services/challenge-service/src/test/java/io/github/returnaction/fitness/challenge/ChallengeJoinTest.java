@@ -5,9 +5,9 @@ import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.crypto.MACSigner;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
-import io.github.returnaction.fitness.challenge.join.service.ChallengeJoinService;
-import io.github.returnaction.fitness.challenge.discovery.client.PublicProfileClient;
-import io.github.returnaction.fitness.challenge.discovery.dto.ChallengeDetail.Participant;
+import io.github.returnaction.fitness.challenge.join.scheduler.ChallengeJoinRecoveryScheduler;
+import io.github.returnaction.fitness.challenge.discovery.client.AccountsProfileClient;
+import io.github.returnaction.fitness.challenge.discovery.dto.ParticipantProfile;
 import io.github.returnaction.fitness.challenge.publication.client.catalog.ExerciseCatalogClient;
 import io.github.returnaction.fitness.challenge.join.service.JoinTransactions;
 import io.github.returnaction.fitness.challenge.publication.client.coins.CoinReservationClient;
@@ -23,6 +23,7 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.BeforeEach;
@@ -33,6 +34,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -71,11 +73,11 @@ class ChallengeJoinTest {
     }
 
     @Autowired JdbcClient jdbc;
-    @Autowired ChallengeJoinService joins;
+    @Autowired ChallengeJoinRecoveryScheduler recoveryScheduler;
     @Autowired JoinTransactions transactions;
     @Autowired ObjectMapper mapper;
     @MockitoBean CoinReservationClient coins;
-    @MockitoBean PublicProfileClient profiles;
+    @MockitoBean AccountsProfileClient profiles;
     @MockitoBean ExerciseCatalogClient catalog;
     MockMvc mvc;
     final UUID group = UUID.randomUUID();
@@ -126,19 +128,19 @@ class ChallengeJoinTest {
         UUID viewer = UUID.randomUUID();
         UUID authorProfile = UUID.randomUUID();
         UUID playerProfile = UUID.randomUUID();
-        var organizer = new Participant(authorProfile, "Organizer", true);
-        var newcomer = new Participant(playerProfile, "Newcomer", false);
+        ParticipantProfile organizer = new ParticipantProfile(author, authorProfile, "Organizer");
+        ParticipantProfile newcomer = new ParticipantProfile(player, playerProfile, "Newcomer");
         when(coins.reserve(any(), eq(player), eq(group), eq(10L)))
             .thenAnswer(call -> reserved(call.getArgument(0), hold));
         var lookupStarted = new CountDownLatch(1);
         var joined = new CountDownLatch(1);
-        when(profiles.resolve(eq(List.of(author)), eq(author), anyString(), any())).thenAnswer(call -> {
+        when(profiles.fetchParticipantProfiles(eq(List.of(author)), anyString(), any())).thenAnswer(call -> {
             assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
             lookupStarted.countDown();
             assertThat(joined.await(10, TimeUnit.SECONDS)).isTrue();
             return List.of(organizer);
         });
-        when(profiles.resolve(eq(List.of(author, player)), eq(author), anyString(), any()))
+        when(profiles.fetchParticipantProfiles(eq(List.of(author, player)), anyString(), any()))
             .thenReturn(List.of(organizer, newcomer));
         try (var pool = Executors.newSingleThreadExecutor()) {
             var first = pool.submit(() -> mvc.perform(get("/api/v1/challenges/{id}", group)
@@ -161,8 +163,8 @@ class ChallengeJoinTest {
                 .andExpect(jsonPath("$.participants.length()").value(2))
                 .andExpect(jsonPath("$.participants[1].publicProfileId").value(playerProfile.toString()));
         }
-        verify(profiles).resolve(eq(List.of(author)), eq(author), anyString(), any());
-        verify(profiles, times(2)).resolve(eq(List.of(author, player)), eq(author), anyString(), any());
+        verify(profiles).fetchParticipantProfiles(eq(List.of(author)), anyString(), any());
+        verify(profiles, times(2)).fetchParticipantProfiles(eq(List.of(author, player)), anyString(), any());
         verify(coins).reserve(any(), eq(player), eq(group), eq(10L));
         verifyNoMoreInteractions(coins, profiles);
         verifyNoInteractions(catalog);
@@ -173,6 +175,8 @@ class ChallengeJoinTest {
 
     @Test
     void inaccessibleDetailsAreRejectedBeforeProfileLookup() throws Exception {
+        assertThatThrownBy(() -> jdbc.sql("update challenges set visibility='PRIVATE' where id=?")
+            .param(group).update()).isInstanceOf(DataIntegrityViolationException.class);
         jdbc.sql("update challenges set status='FINISHED' where id=?").param(group).update();
         mvc.perform(get("/api/v1/challenges/{id}", group).header("Authorization", bearer(player)))
             .andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value("recruitment_closed"));
@@ -196,7 +200,7 @@ class ChallengeJoinTest {
     private void retry(UUID id) {
         jdbc.sql("update challenge_join_operations set next_attempt_at=clock_timestamp() where id=?")
             .param(id).update();
-        joins.recover();
+        recoveryScheduler.recover();
     }
 
     @Test
@@ -242,9 +246,22 @@ class ChallengeJoinTest {
             ReserveCoinsForParticipationResponse.newBuilder().setJoinOperationId(call.getArgument(0).toString())
                 .setOutcome(ReserveOutcome.INSUFFICIENT_FUNDS).build()).thenAnswer(call -> reserved(call.getArgument(0), hold));
         for (int attempt = 0; attempt < 2; attempt++) {
-            join(player, group, key).andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value("insufficient_coins"));
+            UUID postRequestId = UUID.randomUUID();
+            mvc.perform(post("/api/v1/challenges/{id}/joins", group)
+                    .header("Authorization", bearer(player)).header("Idempotency-Key", key)
+                    .header("X-Request-Id", postRequestId))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("insufficient_coins"))
+                .andExpect(jsonPath("$.error.requestId").value(postRequestId.toString()));
         }
+        UUID operationId = operation(player);
+        UUID readRequestId = UUID.randomUUID();
+        read(player, operationId, readRequestId).andExpect(status().isOk())
+            .andExpect(jsonPath("$.operationId").value(operationId.toString()))
+            .andExpect(jsonPath("$.status").value("FAILED"))
+            .andExpect(jsonPath("$.result").doesNotExist())
+            .andExpect(jsonPath("$.error.code").value("insufficient_coins"))
+            .andExpect(jsonPath("$.error.requestId").value(readRequestId.toString()));
         assertThat(participants()).isOne();
         join(player, group, UUID.randomUUID()).andExpect(status().isOk());
         verify(coins, times(2)).reserve(any(), eq(player), eq(group), eq(10L));
@@ -343,7 +360,7 @@ class ChallengeJoinTest {
         try (var pool = Executors.newSingleThreadExecutor()) {
             var decision = tx.execute(ignored -> {
                 scheduleGroup();
-                var waiting = pool.submit(() -> transactions.decide(id));
+                Future<?> waiting = pool.submit(() -> transactions.confirmParticipationOrPrepareRelease(id));
                 Awaitility.await().pollInSameThread().atMost(Duration.ofSeconds(10)).until(() -> jdbc.sql("""
                     select exists(select 1 from pg_locks where not granted and pg_backend_pid() = any(pg_blocking_pids(pid)))
                         and clock_timestamp() < (select scheduled_start_at from challenges where id=?)
@@ -360,7 +377,7 @@ class ChallengeJoinTest {
         when(coins.release(release, hold, group, ReleaseReason.JOIN_NOT_CONFIRMED)).thenReturn(
             ReleaseReservedCoinsResponse.newBuilder().setOutcome(ReleaseOutcome.RELEASED)
                 .setHoldId(hold.toString()).setReleaseOperationId(release.toString()).build());
-        joins.recover();
+        recoveryScheduler.recover();
         join(player, group, key).andExpect(status().isConflict())
             .andExpect(jsonPath("$.error.code").value("scheduled_start_passed"));
         verify(coins).release(release, hold, group, ReleaseReason.JOIN_NOT_CONFIRMED);
@@ -373,7 +390,7 @@ class ChallengeJoinTest {
         transactions.reserved(id, hold);
         tx.executeWithoutResult(ignored -> {
             scheduleGroup();
-            transactions.decide(id);
+            transactions.confirmParticipationOrPrepareRelease(id);
             awaitDeadline();
         });
         join(player, group, key).andExpect(status().isOk());
@@ -408,7 +425,8 @@ class ChallengeJoinTest {
         transactions.reserved(id, hold);
         try {
             CommitFaultDriver.fault.set(fault);
-            assertThatThrownBy(() -> transactions.decide(id)).isInstanceOf(RuntimeException.class);
+            assertThatThrownBy(() -> transactions.confirmParticipationOrPrepareRelease(id))
+                .isInstanceOf(RuntimeException.class);
             assertThat(CommitFaultDriver.fault.get()).isEqualTo(CommitFaultDriver.Fault.OFFLINE);
         } finally {
             CommitFaultDriver.fault.remove();
@@ -417,7 +435,7 @@ class ChallengeJoinTest {
         assertThat(participants()).isEqualTo(committed ? 2 : 1);
         read(player, id, key).andExpect(status().isOk())
             .andExpect(jsonPath("$.status").value(committed ? "SUCCEEDED" : "PENDING"));
-        joins.recover();
+        recoveryScheduler.recover();
         join(player, group, key).andExpect(status().isOk()).andExpect(jsonPath("$.participationStatus").value("JOINED"));
         assertThat(participants()).isEqualTo(2);
         verifyNoInteractions(coins);
@@ -498,7 +516,7 @@ class ChallengeJoinTest {
         join(player, group, key).andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value(reason));
         UUID id = operation(player);
         assertThat(participants()).isEqualTo(joinedDuringReserve ? 2 : 1);
-        joins.recover();
+        recoveryScheduler.recover();
         if (!joinedDuringReserve) {
             UUID nextKey = UUID.randomUUID();
             join(player, group, nextKey).andExpect(status().isOk())

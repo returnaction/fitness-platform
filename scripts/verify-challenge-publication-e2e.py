@@ -45,6 +45,12 @@ def start_services(container, directory, ports, environment, gateway_env):
                 "CHALLENGE_COINS_GRPC_TRUST_CERTIFICATE": str(directory / "ca.crt"),
                 "CHALLENGE_COINS_GRPC_CERTIFICATE": str(directory / "challenge.crt"),
                 "CHALLENGE_COINS_GRPC_PRIVATE_KEY": str(directory / "challenge.key"),
+                "CHALLENGE_ACCOUNTS_GRPC_HOST": "localhost",
+                "CHALLENGE_ACCOUNTS_GRPC_PORT": str(ports["accounts_grpc"]),
+                "CHALLENGE_ACCOUNTS_GRPC_CERTIFICATE": str(directory / "challenge.crt"),
+                "CHALLENGE_ACCOUNTS_GRPC_PRIVATE_KEY": str(directory / "challenge.key"),
+                "CHALLENGE_ACCOUNTS_GRPC_TRUST_CERTIFICATE": str(directory / "ca.crt"),
+                "CHALLENGE_ACCOUNTS_GRPC_DEADLINE_SECONDS": "3",
             })
         app = service + "-service"
         process = fixture["start"](app, env, directory, directory / "test-driver" if service == "challenge" else None)

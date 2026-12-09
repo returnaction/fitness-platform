@@ -1,10 +1,14 @@
 package io.github.returnaction.fitness.challenge.publication.service;
 
 import io.github.returnaction.fitness.challenge.publication.dto.*;
-import io.github.returnaction.fitness.challenge.publication.entity.*;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeMode;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeStartMode;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeVisibility;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeCreationOperationEntity;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeCreationOperationState;
 import io.github.returnaction.fitness.challenge.publication.exception.*;
 import io.github.returnaction.fitness.challenge.publication.exception.CatalogUnavailableException;
-import io.github.returnaction.fitness.challenge.publication.repository.ChallengeCreationOperationRepository;
+import io.github.returnaction.fitness.challenge.program.repository.ChallengeCreationOperationRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;

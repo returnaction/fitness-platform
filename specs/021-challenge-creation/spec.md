@@ -453,7 +453,7 @@ enum ReleaseOutcome {
 | `extension_max_count`, `extension_count` | integer, integer DEFAULT 0 | В 021 оба значения равны 0: CHECK (extension_max_count = 0 AND extension_count = 0). |
 | `extension_interval_seconds` | bigint NULL | В 021 CHECK (extension_interval_seconds IS NULL). |
 | `next_join_sequence` | bigint DEFAULT 1 | Положительный следующий номер участника. Автор получает номер 1, после финализации счётчик равен 2. |
-| `version` | bigint DEFAULT 1 | Положительная версия строки. |
+| `version` | `BIGINT NOT NULL DEFAULT 0 CHECK (version >= 0)` | Версия строки для защиты от конкурентных изменений. Начинается с нуля. |
 | `created_at`, `updated_at` | timestamptz | Создание и последнее изменение. |
 
 Для mode, start_mode, visibility, status и состояния операции задать CHECK с перечисленными в схеме значениями. Для min_participants и конечного max_participants используется integer: в проекте нет согласованного предела 32 767 участников. Пара next_join_sequence и join_sequence имеет тип bigint, поскольку номера растут и для GROUP с max_participants = NULL. Тип stake_amount соответствует int64 в [команде резервирования Coins](../../system-design/contracts/coins-stake-v1.proto).
@@ -498,7 +498,7 @@ enum ReleaseOutcome {
 | `joined_at` | `TIMESTAMPTZ NOT NULL` | Серверное время подтверждения участия. Для автора его записывает Challenge при финализации публикации. |
 | `join_sequence` | `BIGINT NOT NULL CHECK (join_sequence > 0)` | Порядковый номер вступления. Автор получает номер 1. Ограничение таблицы `UNIQUE (challenge_id, join_sequence)` закрепляет каждый номер за одним участником внутри челленджа. |
 | `eliminated_day_id` | `UUID NULL REFERENCES challenge_days(id) ON DELETE RESTRICT` | День выбытия. При публикации значение `NULL`. При заполнении нужно проверить у выбранного дня и участника совпадение `challenge_id`. |
-| `version` | `BIGINT NOT NULL DEFAULT 1 CHECK (version > 0)` | Версия записи участия для защиты от конкурентных изменений. |
+| `version` | `BIGINT NOT NULL DEFAULT 0 CHECK (version >= 0)` | Версия записи участия для защиты от конкурентных изменений. Начинается с нуля. |
 | `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | Время создания записи. |
 | `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | Время последнего изменения. При обновлении записи новое значение выставляет Challenge. |
 

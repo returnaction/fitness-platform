@@ -1,57 +1,78 @@
 package io.github.returnaction.fitness.challenge.discovery.service;
 
-import io.github.returnaction.fitness.challenge.discovery.client.PublicProfileClient;
+import io.github.returnaction.fitness.challenge.discovery.client.AccountsProfileClient;
 import io.github.returnaction.fitness.challenge.discovery.dto.ChallengeDetail;
+import io.github.returnaction.fitness.challenge.discovery.dto.ParticipantProfile;
+import io.github.returnaction.fitness.challenge.discovery.dto.PublishedChallengeSnapshot;
 import io.github.returnaction.fitness.challenge.discovery.exception.DetailUnavailableException;
 import io.grpc.Deadline;
-import lombok.extern.slf4j.Slf4j;
-import java.util.List;
-import java.util.UUID;
-import java.util.concurrent.TimeUnit;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.BeanCreationException;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.TransactionException;
 
-/** Дополняет снимок челленджа публичными профилями после закрытия транзакции. */
-@Slf4j
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * Дополняет снимок челленджа публичными профилями после закрытия транзакции.
+ */
 @Service
 public class ChallengeDetailService {
-    private final ChallengeDetailSnapshot snapshots;
-    private final ObjectProvider<PublicProfileClient> profiles;
+    private final ChallengeQueryService challengeQueryService;
+    private final AccountsProfileClient accountsProfileGrpcClient;
     private final long timeoutMillis;
 
-    public ChallengeDetailService(ChallengeDetailSnapshot snapshots, ObjectProvider<PublicProfileClient> profiles,
+    public ChallengeDetailService(ChallengeQueryService challengeQueryService,
+                                  AccountsProfileClient accountsProfileGrpcClient,
                                   @Value("${challenge.accounts-grpc.deadline-seconds}") long timeoutSeconds) {
-        this.snapshots = snapshots;
-        this.profiles = profiles;
+        this.challengeQueryService = challengeQueryService;
+        this.accountsProfileGrpcClient = accountsProfileGrpcClient;
         this.timeoutMillis = TimeUnit.SECONDS.toMillis(timeoutSeconds);
     }
 
-    /** Возвращает программу и полный состав в пределах оставшегося времени запроса. */
-    public ChallengeDetail read(UUID id, String requestId, Long gatewayDeadlineMillis) {
-        long budget = gatewayDeadlineMillis == null ? timeoutMillis
-            : Math.min(timeoutMillis, Math.max(0, gatewayDeadlineMillis) - System.currentTimeMillis());
-        Deadline deadline = Deadline.after(budget, TimeUnit.MILLISECONDS);
-        ChallengeDetailSnapshot.Snapshot snapshot;
+    /**
+     * Возвращает программу и полный состав в пределах оставшегося времени запроса.
+     */
+    public ChallengeDetail getChallengeDetail(UUID challengeId, String requestId, Long gatewayDeadlineMillis) {
+        // Шаг 1: задаём срок для запроса профилей, пока ещё не начали читать БД.
+        Deadline deadline = profileDeadline(gatewayDeadlineMillis);
+
+        // Шаг 2: читаем из БД Challenge условия челленджа, программу и ID участников.
+        PublishedChallengeSnapshot challengeSnapshot;
         try {
-            snapshot = snapshots.read(id);
+            challengeSnapshot = challengeQueryService.loadPublishedChallengeSnapshot(challengeId);
         } catch (DataAccessException | TransactionException failure) {
             throw new DetailUnavailableException("service_unavailable");
         }
-        PublicProfileClient client;
-        long started = System.nanoTime();
-        try {
-            client = profiles.getObject();
-        } catch (BeanCreationException unavailable) {
-            log.warn("resolve_profiles request_id={} count={} duration_ms={} outcome=failure reason=CLIENT_CONFIGURATION",
-                requestId, snapshot.memberIds().size(), TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
-            throw new DetailUnavailableException("profile_unavailable");
-        }
-        List<ChallengeDetail.Participant> roster = client.resolve(snapshot.memberIds(), snapshot.creator(),
-            requestId, deadline);
-        return snapshot.withProfiles(roster);
+
+        // Шаг 3: после закрытия транзакции одним запросом получаем в Accounts публичные ID и никнеймы.
+        List<ParticipantProfile> participantProfiles =
+            accountsProfileGrpcClient.fetchParticipantProfiles(challengeSnapshot.memberIds(), requestId, deadline);
+
+        // Шаг 4: собираем карточку и отмечаем создателя в списке участников.
+        return challengeSnapshot.toChallengeDetail(participantProfiles);
+    }
+
+    /**
+     * Задаёт срок, до которого Challenge готов ждать профили участников от Accounts.
+     *
+     * <p>Если Gateway передал свой срок, метод считает, сколько времени осталось,
+     * и выбирает меньшее из двух значений: этот остаток или таймаут вызова Accounts.
+     * Если Gateway не передал срок, используется таймаут вызова Accounts.
+     *
+     * <p>Метод вызывается до чтения карточки из БД. Пока Challenge читает карточку,
+     * время уже идёт. Когда он обратится в Accounts, ждать можно будет только
+     * оставшееся время.
+     *
+     * @param gatewayDeadlineMillis момент, до которого Gateway ждёт ответ,
+     *                              в миллисекундах Unix-времени, или {@code null}
+     * @return крайний срок для gRPC-вызова в Accounts
+     */
+    private Deadline profileDeadline(Long gatewayDeadlineMillis) {
+        long budget = gatewayDeadlineMillis == null ? timeoutMillis
+            : Math.min(timeoutMillis, Math.max(0, gatewayDeadlineMillis) - System.currentTimeMillis());
+        return Deadline.after(budget, TimeUnit.MILLISECONDS);
     }
 }

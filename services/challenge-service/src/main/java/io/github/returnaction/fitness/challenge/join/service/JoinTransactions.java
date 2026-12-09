@@ -1,12 +1,17 @@
 package io.github.returnaction.fitness.challenge.join.service;
 
-import io.github.returnaction.fitness.challenge.join.entity.ChallengeJoinOperationEntity;
+import io.github.returnaction.fitness.challenge.join.dto.JoinAttemptResult;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeJoinOperationEntity;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeJoinOperationEntity.Phase;
 import io.github.returnaction.fitness.challenge.join.exception.JoinRejectedException;
-import io.github.returnaction.fitness.challenge.join.repository.JoinOperationRepository;
-import io.github.returnaction.fitness.challenge.publication.entity.*;
+import io.github.returnaction.fitness.challenge.program.repository.JoinOperationRepository;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeEntity;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeStartMode;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeStatus;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeVisibility;
 import io.github.returnaction.fitness.challenge.publication.exception.IdempotencyKeyConflictException;
-import io.github.returnaction.fitness.challenge.publication.repository.ChallengeParticipantRepository;
-import io.github.returnaction.fitness.challenge.publication.repository.ChallengeRepository;
+import io.github.returnaction.fitness.challenge.program.repository.ChallengeParticipantRepository;
+import io.github.returnaction.fitness.challenge.program.repository.ChallengeRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -14,7 +19,7 @@ import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
-import static io.github.returnaction.fitness.challenge.join.entity.ChallengeJoinOperationEntity.Phase.*;
+import static io.github.returnaction.fitness.challenge.program.entity.ChallengeJoinOperationEntity.Phase.*;
 
 /** Выполняет локальные переходы попытки между обращениями к Coins. */
 @Service
@@ -25,21 +30,21 @@ public class JoinTransactions {
     private final ChallengeRepository challenges;
     private final ChallengeParticipantRepository participants;
 
-    /** Сохранённая операция и признак первой обработки запроса. */
-    public record Registration(ChallengeJoinOperationEntity operation, boolean created) {}
-
     /** Ищет ключ прежде условий набора, включая повтор во время ожидания блокировки. */
-    public Registration register(UUID player, UUID challengeId, UUID key) {
+    public JoinAttemptResult register(UUID player, UUID challengeId, UUID key) {
         Optional<ChallengeJoinOperationEntity> existing = operations.findByUserIdAndIdempotencyKey(player, key);
         if (existing.isPresent()) {
             return replay(existing.get(), challengeId);
         }
-        Optional<ChallengeEntity> challenge = challenges.lockForJoin(challengeId);
+
+        Optional<ChallengeEntity> lockedGroup = challenges.lockForJoin(challengeId);
+        // Пока ждали блокировку, другой запрос мог зарегистрировать этот ключ.
         existing = operations.findByUserIdAndIdempotencyKey(player, key);
         if (existing.isPresent()) {
             return replay(existing.get(), challengeId);
         }
-        ChallengeEntity group = challenge.filter(candidate -> candidate.getVisibility() == ChallengeVisibility.PUBLIC)
+
+        ChallengeEntity group = lockedGroup.filter(candidate -> candidate.getVisibility() == ChallengeVisibility.PUBLIC)
             .orElseThrow(() -> new JoinRejectedException("challenge_not_found"));
         if (operations.hasPending(player, challengeId)) {
             throw new JoinRejectedException("join_in_progress");
@@ -48,36 +53,47 @@ public class JoinTransactions {
         if (reason != null) {
             throw new JoinRejectedException(reason);
         }
+
+        return insertOrReplayAttempt(player, group, key);
+    }
+
+    /** Сохраняет новую попытку. Если другой запрос занял ключ, проверяет челлендж сохранённой попытки. */
+    private JoinAttemptResult insertOrReplayAttempt(UUID player, ChallengeEntity group, UUID key) {
+        UUID challengeId = group.getId();
         int inserted = operations.insert(player, challengeId, key, group.getStakeAmount());
-        ChallengeJoinOperationEntity operation = operations.findByUserIdAndIdempotencyKey(player, key).orElseThrow();
-        return inserted == 1 ? new Registration(operation, true) : replay(operation, challengeId);
+        ChallengeJoinOperationEntity saved = operations.findByUserIdAndIdempotencyKey(player, key).orElseThrow();
+        return inserted == 1 ? new JoinAttemptResult(saved, true) : replay(saved, challengeId);
     }
 
     /** Для прежнего ключа проверяет совпадение челленджа. */
-    static Registration replay(ChallengeJoinOperationEntity existing, UUID requested) {
+    static JoinAttemptResult replay(ChallengeJoinOperationEntity existing, UUID requested) {
         if (!requested.equals(existing.getChallengeId())) {
             throw new IdempotencyKeyConflictException();
         }
-        return new Registration(existing, false);
+        return new JoinAttemptResult(existing, false);
     }
 
     /** Проверяет срок перед первым резервом. Для потерянного ответа повторяет исходную команду. */
-    public Optional<ChallengeJoinOperationEntity> claimRpc(UUID id, ChallengeJoinOperationEntity.Phase expected) {
-        ChallengeJoinOperationEntity operation = operations.lockOperation(id);
+    public Optional<ChallengeJoinOperationEntity> claimRpc(UUID id, Phase expectedPhase) {
+        ChallengeJoinOperationEntity attempt = operations.lockOperation(id);
         Instant now = operations.databaseTime();
-        if (operation.getStatus() != expected || operation.getNextAttemptAt() == null
-                || operation.getNextAttemptAt().isAfter(now)) {
+
+        if (!attempt.isDue(expectedPhase, now)) {
             return Optional.empty();
         }
-        if (operation.reserveNeverStarted()) {
-            ChallengeEntity group = challenges.findById(operation.getChallengeId()).orElseThrow();
-            if (expired(group, now)) {
-                operation.fail("scheduled_start_passed");
-                return Optional.empty();
-            }
+        if (attempt.reserveNeverStarted() && hasScheduledStartPassed(attempt.getChallengeId(), now)) {
+            attempt.fail("scheduled_start_passed");
+            return Optional.empty();
         }
-        operation.scheduleRetry(now.plusSeconds(5));
-        return Optional.of(operation);
+
+        attempt.scheduleRetry(now.plusSeconds(5));
+        return Optional.of(attempt);
+    }
+
+    /** Читает условия челленджа и проверяет срок перед первым резервом. */
+    private boolean hasScheduledStartPassed(UUID challengeId, Instant now) {
+        ChallengeEntity group = challenges.findById(challengeId).orElseThrow();
+        return expired(group, now);
     }
 
     /** Записывает ответ только пока попытка ждёт резерва. */
@@ -106,7 +122,7 @@ public class JoinTransactions {
     }
 
     /** Останавливает автоматические повторы при постоянной ошибке RPC. */
-    public void awaitReview(UUID id, ChallengeJoinOperationEntity.Phase expected) {
+    public void awaitReview(UUID id, Phase expected) {
         ChallengeJoinOperationEntity operation = operations.lockOperation(id);
         if (operation.getStatus() == expected) {
             operation.scheduleRetry(null);
@@ -114,8 +130,8 @@ public class JoinTransactions {
     }
 
     /** Под блокировками попытки и группы фиксирует либо участие, либо команду возврата. */
-    public void decide(UUID id) {
-        ChallengeJoinOperationEntity operation = operations.lockOperation(id);
+    public void confirmParticipationOrPrepareRelease(UUID attemptId) {
+        ChallengeJoinOperationEntity operation = operations.lockOperation(attemptId);
         if (operation.getStatus() != RESERVED) {
             return;
         }

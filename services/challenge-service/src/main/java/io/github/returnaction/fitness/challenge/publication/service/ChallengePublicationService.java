@@ -6,12 +6,12 @@ import io.github.returnaction.fitness.challenge.publication.dto.CreateChallengeR
 import io.github.returnaction.fitness.challenge.publication.dto.OperationResponse;
 import io.github.returnaction.fitness.challenge.publication.dto.PendingChallengeResponse;
 import io.github.returnaction.fitness.challenge.publication.dto.PublicationResult;
-import io.github.returnaction.fitness.challenge.publication.entity.ChallengeCreationOperationEntity;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeCreationOperationEntity;
 import io.github.returnaction.fitness.challenge.publication.exception.InsufficientCoinsException;
 import io.github.returnaction.fitness.challenge.publication.exception.InvalidCoinsResponseException;
 import io.github.returnaction.fitness.challenge.publication.exception.OperationNotFoundException;
 import io.github.returnaction.fitness.challenge.publication.exception.ScheduledStartPassedException;
-import io.github.returnaction.fitness.challenge.publication.repository.ChallengeCreationOperationRepository;
+import io.github.returnaction.fitness.challenge.program.repository.ChallengeCreationOperationRepository;
 import io.github.returnaction.fitness.challenge.shared.web.error.ApiErrorResponse;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseReason;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReserveCoinsForParticipationResponse;
@@ -28,9 +28,9 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 
-import static io.github.returnaction.fitness.challenge.publication.entity.ChallengeCreationOperationState.PENDING_RESERVE;
-import static io.github.returnaction.fitness.challenge.publication.entity.ChallengeCreationOperationState.RELEASING;
-import static io.github.returnaction.fitness.challenge.publication.entity.ChallengeCreationOperationState.RESERVED;
+import static io.github.returnaction.fitness.challenge.program.entity.ChallengeCreationOperationState.PENDING_RESERVE;
+import static io.github.returnaction.fitness.challenge.program.entity.ChallengeCreationOperationState.RELEASING;
+import static io.github.returnaction.fitness.challenge.program.entity.ChallengeCreationOperationState.RESERVED;
 
 /**
  * Ведёт публикацию от заявки автора до создания челленджа. Запрос пользователя начинает публикацию. Если

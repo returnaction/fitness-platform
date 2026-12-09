@@ -36,6 +36,7 @@ public final class ForwardedHeadersFilter implements RequestHttpHeadersFilter {
         if (accessPolicy.publicRequests().matches(request.servletRequest())) {
             forwarded.remove(HttpHeaders.AUTHORIZATION);
         }
+        //TODO здесь надо исправить под конкретный URI
         if (request.method().name().equals("GET") && request.path().matches("/api/v1/challenges/[^/]+")) {
             long remaining = RequestDeadlineFilter.requireDeadline(request.servletRequest()).remainingNanos();
             forwarded.set("X-Request-Deadline-Millis", Long.toString(Instant.now().plusNanos(remaining).toEpochMilli()));

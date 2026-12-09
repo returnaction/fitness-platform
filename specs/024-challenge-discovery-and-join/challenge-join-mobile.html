@@ -82,7 +82,7 @@ function render(){
  root.querySelector('nav').innerHTML=destinations.some(([id])=>id===view)?destinations.map(([id,icon,label])=>'<button data-action="'+id+'" '+(view===id?'aria-current="page"':'')+'><i aria-hidden="true" data-lucide="'+icon+'"></i>'+label+'</button>').join(''):'';
  const person=(name,index)=>'<div class="person"><span class="avatar" aria-hidden="true">'+name[0]+'</span><b>'+name+'</b>'+(index===0?' <small>Организатор</small>':'')+'</div>';
  if(view==='home'){
-  main.innerHTML='<h2>Главная</h2><div class="hero"><small>Доступный баланс</small><h3>◉ '+balance+' монет</h3></div><button class="entry" data-action="list"><b>Найти челлендж　›</b><small>Посмотреть программы и выбрать тренировку</small></button><h3>Сохранённые ссылки</h3><button class="entry" data-card="3">Вечерняя растяжка ›</button><button class="entry" data-card="4">Парная тренировка ›</button>';
+  main.innerHTML='<h2>Главная</h2><div class="hero"><small>Доступный баланс</small><h3>◉ '+balance+' монет</h3></div><button class="entry" data-action="list"><b>Найти челлендж　›</b><small>Посмотреть программы и выбрать тренировку</small></button>';
  }else if(view==='profile'){
   main.innerHTML='<h2>Профиль</h2><h3>Мой кошелёк</h3>'+dl([['Доступно',balance+' монет'],['В резерве',(30-balance)+' монет']]);
  }else if(view==='list'){

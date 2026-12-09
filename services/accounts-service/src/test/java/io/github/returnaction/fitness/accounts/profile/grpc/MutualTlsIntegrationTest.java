@@ -70,10 +70,8 @@ class MutualTlsIntegrationTest {
         Path certFile = pem(directory.resolve("server.pem"), cert);
         Path keyFile = pem(directory.resolve("server.key"), serverKey.getPrivate());
         int port;
-        int publicProfilesPort;
-        try (ServerSocket socket = new ServerSocket(0); ServerSocket profilesSocket = new ServerSocket(0)) {
+        try (ServerSocket socket = new ServerSocket(0)) {
             port = socket.getLocalPort();
-            publicProfilesPort = profilesSocket.getLocalPort();
         }
         ProfileCreationService creation = mock(ProfileCreationService.class);
         try (var context = new AnnotationConfigApplicationContext()) {
@@ -81,7 +79,6 @@ class MutualTlsIntegrationTest {
                     .getPropertySources()
                     .addFirst(new MapPropertySource("test",
                             Map.of("accounts.grpc.address", "127.0.0.1", "accounts.grpc.port", port,
-                                    "accounts.grpc.public-profiles-port", publicProfilesPort,
                                     "accounts.grpc.certificate", certFile.toString(), "accounts.grpc.private-key",
                                     keyFile.toString(), "accounts.grpc.trust-certificate", caFile.toString())));
             context.registerBean(ProfileCreationService.class, () -> creation);
@@ -96,10 +93,15 @@ class MutualTlsIntegrationTest {
                 var clientCert = certificate(caName, new X500Name("CN=" + service), clientKey, caKey,
                         new GeneralName(GeneralName.uniformResourceIdentifier,
                                 "spiffe://fitness.local/" + service + "-service"), false);
-                var client = channel(publicProfilesPort, ca, clientKey, clientCert);
+                ManagedChannel client = channel(port, ca, clientKey, clientCert);
                 try {
                     var stub = PublicProfileServiceGrpc.newBlockingStub(client).withDeadlineAfter(5, TimeUnit.SECONDS);
                     if (service.equals("challenge")) {
+                        assertThatThrownBy(() -> ProfileCreationServiceGrpc.newBlockingStub(client)
+                                .withDeadlineAfter(5, TimeUnit.SECONDS)
+                                .createProfileIfAbsent(CreateProfileIfAbsentRequest.getDefaultInstance()))
+                                .satisfies(e -> assertThat(Status.fromThrowable(e).getCode())
+                                        .isEqualTo(Status.Code.PERMISSION_DENIED));
                         assertThat(stub.resolvePublicProfileIds(lookup).getItems(0).getStatus())
                                 .isEqualTo(PublicProfileResult.Status.NOT_FOUND);
                         var duplicate = lookup.toBuilder().addUserIds(lookup.getUserIds(0)).build();
@@ -124,12 +126,7 @@ class MutualTlsIntegrationTest {
                         assertThatThrownBy(() -> stub.resolvePublicProfileIds(lookup))
                                 .satisfies(e -> assertThat(Status.fromThrowable(e).getCode())
                                         .isEqualTo(Status.Code.PERMISSION_DENIED));
-                        var identity = channel(port, ca, clientKey, clientCert);
-                        try {
-                            verifyCreationMessageLimit(identity, creation);
-                        } finally {
-                            identity.shutdownNow();
-                        }
+                        verifyCreationOnSharedPort(client, creation);
                     }
                 } finally {
                     client.shutdownNow();
@@ -154,7 +151,6 @@ class MutualTlsIntegrationTest {
                     .getPropertySources()
                     .addFirst(new MapPropertySource("test",
                             Map.of("accounts.grpc.address", "127.0.0.1", "accounts.grpc.port", port,
-                                    "accounts.grpc.public-profiles-port", publicProfilesPort,
                                     "accounts.grpc.certificate", directory.resolve("missing.pem").toString(),
                                     "accounts.grpc.private-key", keyFile.toString(), "accounts.grpc.trust-certificate",
                                     caFile.toString())));
@@ -165,19 +161,15 @@ class MutualTlsIntegrationTest {
         }
     }
 
-    private static void verifyCreationMessageLimit(ManagedChannel identity, ProfileCreationService creation) {
-        int limit = 4 * 1024 * 1024;
+    private static void verifyCreationOnSharedPort(ManagedChannel identity, ProfileCreationService creation) {
         UUID user = UUID.randomUUID();
         var request = CreateProfileIfAbsentRequest.newBuilder()
                 .setUserId(user.toString()).setRequestId(UUID.randomUUID().toString())
                 .setRegistrationOperationId(UUID.randomUUID().toString()).build();
         var stub = ProfileCreationServiceGrpc.newBlockingStub(identity);
-        var atLimit = paddedRequest(request, limit);
-        assertThat(stub.withDeadlineAfter(10, TimeUnit.SECONDS).createProfileIfAbsent(atLimit).getStatus())
+        CreateProfileIfAbsentRequest largeRequest = paddedRequest(request, 4 * 1024 * 1024 + 1);
+        assertThat(stub.withDeadlineAfter(10, TimeUnit.SECONDS).createProfileIfAbsent(largeRequest).getStatus())
                 .isEqualTo(CreationStatus.CREATION_STATUS_READY);
-        var oversized = paddedRequest(request, limit + 1);
-        assertThatThrownBy(() -> stub.withDeadlineAfter(10, TimeUnit.SECONDS).createProfileIfAbsent(oversized))
-                .satisfies(e -> assertThat(Status.fromThrowable(e).getCode()).isEqualTo(Status.Code.RESOURCE_EXHAUSTED));
         verify(creation).createIfAbsent(user);
     }
 

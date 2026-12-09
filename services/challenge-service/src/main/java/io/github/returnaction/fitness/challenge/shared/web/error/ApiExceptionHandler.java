@@ -1,5 +1,7 @@
 package io.github.returnaction.fitness.challenge.shared.web.error;
 
+import io.github.returnaction.fitness.challenge.discovery.exception.ChallengeDetailStatusException;
+import io.github.returnaction.fitness.challenge.discovery.exception.ChallengeNotFoundException;
 import io.github.returnaction.fitness.challenge.discovery.exception.DetailUnavailableException;
 import io.github.returnaction.fitness.challenge.join.exception.JoinRejectedException;
 import tools.jackson.core.JacksonException;
@@ -31,6 +33,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.ServletRequestBindingException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import io.github.returnaction.fitness.challenge.publication.exception.InvalidProgramException;
@@ -51,6 +54,17 @@ public class ApiExceptionHandler {
     private final ChallengePublicationService publications;
 
     private static final String NO_STORE = "no-store";
+
+    @ExceptionHandler(ChallengeNotFoundException.class)
+    ResponseEntity<ApiErrorResponse> handleChallengeNotFound(HttpServletRequest request) {
+        return response(HttpStatus.NOT_FOUND, "challenge_not_found", "Челлендж не найден.", List.of(), request);
+    }
+
+    @ExceptionHandler(ChallengeDetailStatusException.class)
+    ResponseEntity<ApiErrorResponse> handleChallengeDetailStatus(HttpServletRequest request) {
+        return response(HttpStatus.CONFLICT, "recruitment_closed",
+            "Карточка недоступна в текущем статусе челленджа.", List.of(), request);
+    }
 
     /** Возвращает код отказа чтения карточки с идентификатором запроса. */
     @ExceptionHandler(DetailUnavailableException.class)
@@ -75,6 +89,7 @@ public class ApiExceptionHandler {
     @ExceptionHandler(
         {
             MethodArgumentTypeMismatchException.class,
+            HandlerMethodValidationException.class,
             ServletRequestBindingException.class
         })
     ResponseEntity<ApiErrorResponse> handleInvalidRequest(HttpServletRequest request) {

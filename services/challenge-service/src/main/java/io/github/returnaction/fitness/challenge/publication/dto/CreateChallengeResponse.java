@@ -1,7 +1,7 @@
 package io.github.returnaction.fitness.challenge.publication.dto;
 
-import io.github.returnaction.fitness.challenge.publication.entity.ChallengeParticipantStatus;
-import io.github.returnaction.fitness.challenge.publication.entity.ChallengeStatus;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeParticipantStatus;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeStatus;
 
 import java.util.UUID;
 

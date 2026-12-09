@@ -1,30 +1,52 @@
 package io.github.returnaction.fitness.challenge.discovery.controller;
 
-import io.github.returnaction.fitness.challenge.discovery.dto.ChallengePage;
-import io.github.returnaction.fitness.challenge.discovery.dto.ChallengePageRequest;
-import io.github.returnaction.fitness.challenge.discovery.service.ChallengeDiscoveryService;
+import io.github.returnaction.fitness.challenge.discovery.dto.ChallengeDetail;
+import io.github.returnaction.fitness.challenge.discovery.dto.ChallengePageResponse;
+import io.github.returnaction.fitness.challenge.discovery.service.ChallengeDetailService;
+import io.github.returnaction.fitness.challenge.discovery.service.ChallengeQueryService;
+import io.github.returnaction.fitness.challenge.shared.web.RequestIdFilter;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.util.MultiValueMap;
-import org.springframework.web.bind.ServletRequestBindingException;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestAttribute;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.UUID;
 
-/** Возвращает список открытых челленджей для игрока из проверенной сессии. */
+/**
+ * Возвращает игроку список доступных челленджей и карточку публичного челленджа.
+ */
 @RestController
+@RequestMapping("/api/v1/challenges")
 @RequiredArgsConstructor
 public class ChallengeDiscoveryController {
 
-    private final ChallengeDiscoveryService discovery;
+    private final ChallengeQueryService queryService;
+    private final ChallengeDetailService details;
 
-    /** Возвращает карточки после переданного курсора в порядке возрастания UUID. */
-    @GetMapping("/api/v1/challenges")
-    public ChallengePage list(@AuthenticationPrincipal UUID player,
-                              @RequestParam MultiValueMap<String, String> parameters)
-            throws ServletRequestBindingException {
-        return discovery.list(player, ChallengePageRequest.parse(parameters));
+    /**
+     * Возвращает карточки после переданного курсора в порядке возрастания UUID.
+     */
+    @GetMapping
+    public ChallengePageResponse list(@AuthenticationPrincipal UUID player,
+                                      @RequestParam(defaultValue = "20") @Min(1) @Max(100) int limit,
+                                      @RequestParam(required = false) UUID cursor) {
+        return queryService.getJoinableChallenges(player, limit, cursor);
+    }
+
+    /**
+     * Читает полную карточку по UUID без изменения участия.
+     */
+    @GetMapping("/{challengeId}")
+    public ChallengeDetail get(@PathVariable UUID challengeId,
+                               @RequestAttribute(RequestIdFilter.REQUEST_ID_ATTRIBUTE) String requestId,
+                               @RequestHeader(value = "X-Request-Deadline-Millis", required = false) Long deadline) {
+        return details.getChallengeDetail(challengeId, requestId, deadline);
     }
 }

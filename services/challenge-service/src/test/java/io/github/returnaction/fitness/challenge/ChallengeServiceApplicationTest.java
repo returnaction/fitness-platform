@@ -7,19 +7,22 @@ import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import io.github.returnaction.fitness.challenge.publication.client.catalog.ExerciseCatalogClient;
 import io.github.returnaction.fitness.challenge.publication.client.catalog.ExerciseCatalogResponse;
+import io.github.returnaction.fitness.challenge.discovery.client.AccountsProfileClient;
 import io.github.returnaction.fitness.challenge.publication.client.coins.CoinReservationClient;
 import io.github.returnaction.fitness.challenge.publication.dto.CreateChallengeRequest;
 import io.github.returnaction.fitness.challenge.publication.dto.PublicationResult;
-import io.github.returnaction.fitness.challenge.publication.entity.*;
-import io.github.returnaction.fitness.challenge.publication.entity.ChallengeCreationOperationEntity;
-import io.github.returnaction.fitness.challenge.publication.entity.ChallengeCreationOperationState;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeMode;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeStartMode;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeVisibility;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeCreationOperationEntity;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeCreationOperationState;
 import io.github.returnaction.fitness.challenge.publication.exception.CatalogForbiddenException;
 import io.github.returnaction.fitness.challenge.publication.exception.CatalogUnauthenticatedException;
 import io.github.returnaction.fitness.challenge.publication.exception.CatalogUnavailableException;
 import io.github.returnaction.fitness.challenge.publication.exception.InvalidCoinsResponseException;
-import io.github.returnaction.fitness.challenge.publication.repository.ChallengeCreationOperationRepository;
+import io.github.returnaction.fitness.challenge.program.repository.ChallengeCreationOperationRepository;
 import io.github.returnaction.fitness.challenge.publication.service.*;
-import io.github.returnaction.fitness.challenge.publication.snapshot.TaskSnapshot;
+import io.github.returnaction.fitness.challenge.program.snapshot.TaskSnapshot;
 import io.github.returnaction.fitness.challenge.publication.worker.PublicationRecoveryWorker;
 import io.github.returnaction.fitness.challenge.shared.web.RequestIdFilter;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseOutcome;
@@ -105,6 +108,9 @@ class ChallengeServiceApplicationTest {
 
     @MockitoBean
     private CoinReservationClient coinReservationClient;
+
+    @MockitoBean
+    private AccountsProfileClient profiles;
 
     @MockitoBean
     private ExerciseCatalogClient catalog;
@@ -251,12 +257,14 @@ class ChallengeServiceApplicationTest {
         assertThat(operations.findById(op.getId()).orElseThrow().getState()).isEqualTo(ChallengeCreationOperationState.SUCCEEDED);
         Map<String, Object> joined = jdbc.sql("""
             SELECT c.status, p.status AS participation, p.join_sequence, p.user_id, d.day_number, t.position,
+                   c.version AS challenge_version, p.version AS participant_version,
                    t.exercise_snapshot->>'instructions' AS instructions, t.target_snapshot->>'unit' AS unit
               FROM challenges c JOIN challenge_participants p ON p.challenge_id=c.id
               JOIN challenge_days d ON d.challenge_id=c.id JOIN challenge_tasks t ON t.challenge_day_id=d.id
              WHERE c.id=?
             """).param(op.getChallengeId()).query().singleRow();
         assertThat(joined).containsEntry("status", "OPEN").containsEntry("participation", "JOINED")
+            .containsEntry("challenge_version", 0L).containsEntry("participant_version", 0L)
             .containsEntry("user_id", op.getCreatorUserId()).containsEntry("join_sequence", 1L)
             .containsEntry("instructions", "Instructions").containsEntry("unit", "REP");
     }
@@ -411,6 +419,8 @@ class ChallengeServiceApplicationTest {
         JsonNode first = discoveryPage(viewer, "");
         assertThat(first.get("items").size()).isEqualTo(20);
         assertThat(first.get("nextCursor")).isEqualTo(first.get("items").get(19).get("challengeId"));
+        assertThat(discoveryPage(viewer, "?limit=&userId=1")).isEqualTo(first);
+        assertThat(discoveryPage(viewer, "?limit=1&limit=2").get("items").size()).isEqualTo(1);
         JsonNode all = discoveryPage(viewer, "?limit=100");
         assertThat(all.get("items").size()).isEqualTo(21);
         assertThat(all.get("nextCursor").isNull()).isTrue();
@@ -424,7 +434,7 @@ class ChallengeServiceApplicationTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"limit=0", "limit=101", "limit=x", "cursor=1-1-1-1-1",
-        "cursor=", "limit=1&limit=2", "userId=1"})
+        "cursor=", "cursor=invalid"})
     void discoveryRejectsInvalidPage(String query) throws Exception {
         mvc().perform(MockMvcRequestBuilders.get("/api/v1/challenges?" + query)
                 .header("Authorization", bearer(UUID.randomUUID())))

@@ -20,7 +20,7 @@ def start_services(container, directory, ports, environment, gateway_env):
         if database == "test_challenge":
             # Resume the worker explicitly after observing the pending operation.
             env["SPRING_APPLICATION_JSON"] = json.dumps({
-                "challenge.recovery.cron": "-", "challenge.coins-grpc.deadline-seconds": 7,
+                "challenge.resume-pending-operations.cron": "-", "challenge.coins-grpc.deadline-seconds": 7,
             })
         return env
 
