@@ -14,21 +14,22 @@ class AppShellScreen extends StatefulWidget {
 class _AppShellScreenState extends State<AppShellScreen> {
   int _selectedIndex = 0;
 
+  void _selectTab(int index) {
+    if (_selectedIndex == index) return;
+    ScaffoldMessenger.of(context).removeCurrentSnackBar();
+    setState(() => _selectedIndex = index);
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     body: switch (_selectedIndex) {
       1 => const ChallengesScreen(),
       2 => const ProfileScreen(),
-      _ => const HomeScreen(),
+      _ => HomeScreen(onFindChallenge: () => _selectTab(1)),
     },
     bottomNavigationBar: NavigationBar(
       selectedIndex: _selectedIndex,
-      onDestinationSelected: (index) {
-        if (_selectedIndex != index) {
-          ScaffoldMessenger.of(context).removeCurrentSnackBar();
-          setState(() => _selectedIndex = index);
-        }
-      },
+      onDestinationSelected: _selectTab,
       destinations: const [
         NavigationDestination(
           icon: Icon(Icons.home_outlined),

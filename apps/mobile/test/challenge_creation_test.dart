@@ -98,6 +98,7 @@ class Api extends IdentityApiClient {
   @override
   Future<Json> get(String path, {required Map<String, String> headers}) async {
     gets.add(path);
+    if (path == '/api/v1/challenges') return {'items': [], 'nextCursor': null};
     if (path == '/api/v1/exercise-catalog') {
       await waitForCatalog;
       if (catalogResponse is Exception) throw catalogResponse;
@@ -703,7 +704,7 @@ void main() {
       await tap('Publish · 26 coins');
       expect(find.text('Published · You have joined'), findsOneWidget);
       expect(api.posts, hasLength(1));
-      expect(api.gets, ['/api/v1/exercise-catalog']);
+      expect(api.gets, ['/api/v1/challenges', '/api/v1/exercise-catalog']);
       await tap('Done');
       expect(find.text('Create challenge'), findsOneWidget);
     },

@@ -5,7 +5,8 @@ import '../coins/daily_reward_controller.dart';
 import '../coins/daily_reward_header.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({super.key, required this.onFindChallenge});
+  final VoidCallback onFindChallenge;
 
   @override
   ConsumerState<HomeScreen> createState() => _HomeScreenState();
@@ -58,6 +59,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             const Padding(
               padding: EdgeInsets.only(top: 8),
               child: Text('Pull down to update your balance.'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.emoji_events_outlined),
+              title: const Text('Find a challenge'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: widget.onFindChallenge,
             ),
           ],
         ),

@@ -16,7 +16,7 @@ void main() {
         dailyRewardRepositoryProvider.overrideWithValue(RewardApi()),
         authControllerProvider.overrideWith(() => TestAuth()),
       ],
-      child: const MaterialApp(home: HomeScreen()),
+      child: MaterialApp(home: HomeScreen(onFindChallenge: () {})),
     ));
     await tester.pumpAndSettle();
 

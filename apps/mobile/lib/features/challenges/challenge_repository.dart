@@ -5,6 +5,7 @@ import '../../core/network/identity_api_error.dart';
 import '../auth/auth_controller.dart';
 import '../auth/auth_repository.dart';
 import 'catalog.dart';
+import 'challenge_page.dart';
 import 'challenge_store.dart';
 
 final challengeRepositoryProvider = Provider(
@@ -21,6 +22,20 @@ class ChallengeRepository {
   final AuthRepository _auth;
   final ChallengeStore _store;
   final _inFlight = <(String, String), Future<Publication>>{};
+
+  Future<ChallengePage> listAvailable({String? cursor}) {
+    final path = Uri(
+      path: '/api/v1/challenges',
+      queryParameters: cursor == null ? null : {'cursor': cursor},
+    ).toString();
+    return _auth.authenticatedRequest((token) async {
+      final json = await _api.get(
+        path,
+        headers: {'Authorization': 'Bearer $token'},
+      );
+      return ChallengePage.fromJson(json);
+    });
+  }
 
   Future<ExerciseCatalog> catalog() => _auth.authenticatedRequest(
     (token) async => ExerciseCatalog(

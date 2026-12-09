@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../auth/auth_controller.dart';
+import 'available_challenges.dart';
 import 'challenge_draft.dart';
 import 'challenge_editor.dart';
 import 'challenge_store.dart';
@@ -142,45 +143,62 @@ class _ChallengesScreenState extends ConsumerState<ChallengesScreen> {
     final draft = data?.draft;
     return Scaffold(
       appBar: AppBar(title: const Text('Challenges')),
-      body: ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
-          if (error != null) ...[
-            Text(error!),
-            TextButton(
-              onPressed: busy ? null : load,
-              child: const Text('Reload'),
-            ),
-          ],
-          if (data == null && error == null) const LinearProgressIndicator(),
-          if (data != null) ...[
-            if (draft != null)
-              ListTile(
-                title: Text(draft.title.isEmpty ? 'Untitled' : draft.title),
-                subtitle: Text('Draft · Days: ${draft.days.length}'),
-                trailing: IconButton(
-                  tooltip: 'Discard draft',
-                  onPressed: busy ? null : () => run(discard),
-                  icon: const Icon(Icons.delete_outline),
-                ),
-              ),
-            FilledButton.icon(
-              onPressed: busy ? null : () => run(edit),
-              icon: Icon(draft == null ? Icons.add : Icons.edit),
-              label: Text(draft == null ? 'Create challenge' : 'Continue'),
-            ),
-            for (final attempt in data.attempts.values.toList().reversed)
-              Card(
-                child: ListTile(
-                  title: Text(attempt.title),
-                  subtitle: Text(
-                    '${attempt.body['stakeAmount']} coins · ${_action(attempt)}',
+      body: CustomScrollView(
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+            sliver: SliverList.list(
+              children: [
+                if (error != null) ...[
+                  Text(error!),
+                  TextButton(
+                    onPressed: busy ? null : load,
+                    child: const Text('Reload'),
                   ),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: busy ? null : () => run(() => showAttempt(attempt)),
-                ),
-              ),
-          ],
+                ],
+                if (data == null && error == null)
+                  const LinearProgressIndicator(),
+                if (data != null) ...[
+                  if (draft != null)
+                    ListTile(
+                      title: Text(
+                        draft.title.isEmpty ? 'Untitled' : draft.title,
+                      ),
+                      subtitle: Text('Draft · Days: ${draft.days.length}'),
+                      trailing: IconButton(
+                        tooltip: 'Discard draft',
+                        onPressed: busy ? null : () => run(discard),
+                        icon: const Icon(Icons.delete_outline),
+                      ),
+                    ),
+                  FilledButton.icon(
+                    onPressed: busy ? null : () => run(edit),
+                    icon: Icon(draft == null ? Icons.add : Icons.edit),
+                    label: Text(
+                      draft == null ? 'Create challenge' : 'Continue',
+                    ),
+                  ),
+                  for (final attempt in data.attempts.values.toList().reversed)
+                    Card(
+                      child: ListTile(
+                        title: Text(attempt.title),
+                        subtitle: Text(
+                          '${attempt.body['stakeAmount']} coins · ${_action(attempt)}',
+                        ),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: busy
+                            ? null
+                            : () => run(() => showAttempt(attempt)),
+                      ),
+                    ),
+                ],
+              ],
+            ),
+          ),
+          const SliverPadding(
+            padding: EdgeInsets.all(20),
+            sliver: AvailableChallenges(),
+          ),
         ],
       ),
     );
