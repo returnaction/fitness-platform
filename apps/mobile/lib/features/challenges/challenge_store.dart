@@ -8,6 +8,7 @@ import '../auth/session_operation_coordinator.dart';
 import '../profile/durable_profile_storage.dart';
 import 'catalog.dart';
 import 'challenge_draft.dart';
+import 'join_attempt.dart';
 
 final challengeStoreProvider = Provider(
   (ref) => ChallengeStore(
@@ -52,11 +53,13 @@ class Publication {
 class ChallengeWorkspace {
   ChallengeDraft? draft;
   final attempts = <String, Publication>{};
+  final joins = <String, JoinAttempt>{};
 
   Json toJson() => {
     'version': 1,
     'draft': draft?.toJson(),
     'attempts': [for (final item in attempts.values) item.toJson()],
+    'joins': [for (final item in joins.values) item.toJson()],
   };
 
   static ChallengeWorkspace decode(String? raw) {
@@ -72,6 +75,10 @@ class ChallengeWorkspace {
     for (final item in json['attempts'] as List) {
       final publication = Publication.fromJson(item as Json);
       workspace.attempts[publication.key] = publication;
+    }
+    for (final item in json['joins'] as List? ?? const []) {
+      final attempt = JoinAttempt.fromJson(item as Json);
+      workspace.joins[attempt.key] = attempt;
     }
     return workspace;
   }
