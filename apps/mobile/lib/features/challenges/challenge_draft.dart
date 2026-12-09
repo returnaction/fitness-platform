@@ -43,6 +43,7 @@ class ProgramTask {
 }
 
 class ChallengeDraft {
+  static const scheduledAtField = 'start.scheduledAt';
   static const maxPlaces = 2147483647;
   ChallengeDraft(this.id);
   final String id;
@@ -57,6 +58,8 @@ class ChallengeDraft {
   List<List<ProgramTask>> days = [[]];
 
   bool get duel => mode == 'HEAD_TO_HEAD';
+  bool needsFutureStart(DateTime now) =>
+      scheduled && !(start?.isAfter(now) ?? false);
   String get format => duel ? 'Duel' : 'Group';
   String get places => duel
       ? '2 participants'
@@ -134,11 +137,8 @@ class ChallengeDraft {
         );
       }
     }
-    if (scheduled && !(start?.isAfter(now) ?? false)) {
-      return (
-        field: 'start.scheduledAt',
-        message: 'Choose a future start time.',
-      );
+    if (needsFutureStart(now)) {
+      return (field: scheduledAtField, message: 'Choose a future start time.');
     }
     return null;
   }

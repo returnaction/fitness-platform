@@ -33,6 +33,7 @@ class _ChallengeEditorState extends ConsumerState<ChallengeEditor> {
   Object? catalogError;
   String? error;
   String? fieldError;
+  int dateValidationAttempt = 0;
   int? taskToCorrect;
   int day = 0, revision = 0;
   bool saveFailed = false, submitting = false;
@@ -81,8 +82,11 @@ class _ChallengeEditorState extends ConsumerState<ChallengeEditor> {
   Future<void> changed() async {
     final version = ++revision;
     setState(() {
-      error = null;
-      fieldError = null;
+      if (fieldError != ChallengeDraft.scheduledAtField ||
+          !draft.needsFutureStart(DateTime.now())) {
+        error = null;
+        fieldError = null;
+      }
     });
     try {
       await ref.read(challengeStoreProvider).save(widget.owner, draft);
@@ -211,7 +215,11 @@ class _ChallengeEditorState extends ConsumerState<ChallengeEditor> {
                   child: const Text('Retry'),
                 ),
               ),
-            if (error != null)
+            if (error != null &&
+                !(step == EditorStep.terms &&
+                    (fieldError == 'title' ||
+                        (draft.scheduled &&
+                            fieldError == ChallengeDraft.scheduledAtField))))
               Text(
                 error!,
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
@@ -238,6 +246,7 @@ class _ChallengeEditorState extends ConsumerState<ChallengeEditor> {
                 ChallengeTerms(
                   draft: draft,
                   fieldError: fieldError,
+                  dateValidationAttempt: dateValidationAttempt,
                   message: error,
                   balance: balance,
                   onChange: changed,
@@ -249,6 +258,9 @@ class _ChallengeEditorState extends ConsumerState<ChallengeEditor> {
                     setState(() {
                       error = problem?.message;
                       fieldError = problem?.field;
+                      if (fieldError == ChallengeDraft.scheduledAtField) {
+                        dateValidationAttempt++;
+                      }
                       if (problem == null) step = EditorStep.program;
                     });
                   },

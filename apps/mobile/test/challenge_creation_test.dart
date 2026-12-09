@@ -141,6 +141,79 @@ ChallengeDraft sample(int days) => ChallengeDraft('draft')
   );
 
 void main() {
+  for (final mode in ['HEAD_TO_HEAD', 'GROUP']) {
+    testWidgets('$mode shows two start choices above the date picker', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(320, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final draft = ChallengeDraft('draft')..mode = mode;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ListView(
+              padding: const EdgeInsets.all(20),
+              children: [
+                StatefulBuilder(
+                  builder: (_, rebuild) => ChallengeTerms(
+                    draft: draft,
+                    onChange: () => rebuild(() {}),
+                    balance: 10,
+                    refreshBalance: () {},
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      final full = find.widgetWithText(OutlinedButton, 'When full');
+      final scheduled = find.widgetWithText(
+        OutlinedButton,
+        'At a scheduled time',
+      );
+      final date = find.text('Choose date and time');
+      Finder checkIn(Finder button) =>
+          find.descendant(of: button, matching: find.byIcon(Icons.check));
+      expect(tester.getSize(full), tester.getSize(scheduled));
+      expect(tester.getRect(full).top, tester.getRect(scheduled).top);
+      expect(
+        tester.getRect(full).right,
+        lessThan(tester.getRect(scheduled).left),
+      );
+      expect(checkIn(full), findsOneWidget);
+      expect(date, findsNothing);
+
+      await tester.tap(scheduled);
+      await tester.pumpAndSettle();
+      expect(checkIn(scheduled), findsOneWidget);
+      expect(checkIn(full), findsNothing);
+      expect(ChallengeDraft.fromJson(draft.toJson()).scheduled, isTrue);
+      final dateButton = find.widgetWithText(
+        OutlinedButton,
+        'Choose date and time',
+      );
+      expect(tester.getRect(dateButton).left, tester.getRect(full).left);
+      expect(tester.getRect(dateButton).right, tester.getRect(scheduled).right);
+      expect(
+        tester.getRect(dateButton).top,
+        greaterThan(tester.getRect(full).bottom),
+      );
+      await tester.tap(date);
+      await tester.pumpAndSettle();
+      expect(find.byType(DatePickerDialog), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      await tester.tap(full);
+      await tester.pumpAndSettle();
+      expect(date, findsNothing);
+      expect(checkIn(full), findsOneWidget);
+      expect(draft.payload()['start']['mode'], 'WHEN_FULL');
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('group places share one row and keep an optional maximum', (
     tester,
   ) async {
@@ -220,6 +293,134 @@ void main() {
     auth = Session();
     repo = ChallengeRepository(api, auth, store);
   });
+
+  for (final mode in ['HEAD_TO_HEAD', 'GROUP']) {
+    testWidgets('$mode shows the missing title error only at Title', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(400, 1000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            challengeRepositoryProvider.overrideWithValue(repo),
+            challengeStoreProvider.overrideWithValue(store),
+            walletRepositoryProvider.overrideWithValue(Wallet()),
+          ],
+          child: MaterialApp(
+            home: ChallengeEditor(
+              owner: 'owner',
+              draft: ChallengeDraft('draft')..mode = mode,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Continue to program'));
+      await tester.pumpAndSettle();
+      final title = find.byKey(const ValueKey('Title'));
+      final hint = find.text('Enter a title of 1–100 characters.');
+      expect(hint, findsOneWidget);
+      expect(find.descendant(of: title, matching: hint), findsOneWidget);
+      await tester.enterText(title, 'Morning run');
+      await tester.pumpAndSettle();
+      expect(hint, findsNothing);
+    });
+
+    testWidgets(
+      '$mode marks the date button until the scheduled time is fixed',
+      (tester) async {
+        final draft = ChallengeDraft('draft')
+          ..title = 'Morning run'
+          ..mode = mode
+          ..scheduled = true;
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              challengeRepositoryProvider.overrideWithValue(repo),
+              challengeStoreProvider.overrideWithValue(store),
+              walletRepositoryProvider.overrideWithValue(Wallet()),
+            ],
+            child: MaterialApp(
+              home: ChallengeEditor(owner: 'owner', draft: draft),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final next = find.widgetWithText(FilledButton, 'Continue to program');
+        final button = find.widgetWithText(
+          OutlinedButton,
+          'Choose date and time',
+        );
+        final hint = find.text('Choose a future start time.');
+        for (var attempt = 0; attempt < 2; attempt++) {
+          await tester.scrollUntilVisible(
+            next,
+            160,
+            scrollable: find.byType(Scrollable).first,
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(next);
+          await tester.pump();
+          await tester.pump();
+          final origin = tester.getCenter(button);
+          await tester.pump(const Duration(milliseconds: 40));
+          expect(tester.getCenter(button).dx, greaterThan(origin.dx));
+          await tester.pumpAndSettle();
+          expect(tester.getCenter(button), origin);
+          expect(hint, findsOneWidget);
+          expect(
+            tester.getRect(hint).top - tester.getRect(button).bottom,
+            closeTo(4, 0.1),
+          );
+          expect(
+            tester
+                .getRect(hint)
+                .overlaps(tester.getRect(find.byType(ListView))),
+            isTrue,
+          );
+          final color = Theme.of(tester.element(button)).colorScheme.error;
+          expect(
+            tester
+                .widget<OutlinedButton>(button)
+                .style
+                ?.side
+                ?.resolve({})
+                ?.color,
+            color,
+          );
+        }
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        expect(hint, findsOneWidget);
+        if (mode == 'GROUP') {
+          await tester.tap(button);
+          await tester.pumpAndSettle();
+          await tester.tap(find.byTooltip('Next month'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('15'));
+          await tester.tap(find.text('OK'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('OK'));
+        } else {
+          await tester.tap(find.text('When full'));
+        }
+        await tester.pumpAndSettle();
+        expect(hint, findsNothing);
+        await tester.scrollUntilVisible(
+          next,
+          160,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(next);
+        await tester.pumpAndSettle();
+        expect(find.text('2 · Program'), findsOneWidget);
+      },
+    );
+  }
 
   test(
     '30 × 10 survives storage; schedule, positions, units and stake match API',

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import 'challenge_draft.dart';
@@ -12,24 +14,62 @@ class ChallengeTerms extends StatefulWidget {
     required this.refreshBalance,
     this.fieldError,
     this.message,
+    this.dateValidationAttempt = 0,
   });
   final ChallengeDraft draft;
   final VoidCallback onChange, refreshBalance;
   final int? balance;
   final String? fieldError, message;
+  final int dateValidationAttempt;
 
   @override
   State<ChallengeTerms> createState() => _ChallengeTermsState();
 }
 
-class _ChallengeTermsState extends State<ChallengeTerms> {
+class _ChallengeTermsState extends State<ChallengeTerms>
+    with SingleTickerProviderStateMixin {
   ChallengeDraft get draft => widget.draft;
   late final amount = TextEditingController(text: draft.stake);
   late final minimum = TextEditingController(text: draft.min);
   late final maximum = TextEditingController(text: draft.max);
+  final dateFieldKey = GlobalKey();
+  late final shake = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 320),
+  );
+  String? get dateError =>
+      draft.scheduled && widget.fieldError == ChallengeDraft.scheduledAtField
+      ? widget.message
+      : null;
+
+  @override
+  void initState() {
+    super.initState();
+    if (dateError != null) revealDateError();
+  }
+
+  @override
+  void didUpdateWidget(ChallengeTerms oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (dateError != null &&
+        widget.dateValidationAttempt != oldWidget.dateValidationAttempt) {
+      revealDateError();
+    }
+  }
+
+  void revealDateError() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || dateError == null) return;
+      final fieldContext = dateFieldKey.currentContext;
+      if (fieldContext == null) return;
+      Scrollable.ensureVisible(fieldContext, alignment: 0.5);
+      if (!MediaQuery.disableAnimationsOf(context)) shake.forward(from: 0);
+    });
+  }
 
   @override
   void dispose() {
+    shake.dispose();
     amount.dispose();
     minimum.dispose();
     maximum.dispose();
@@ -160,30 +200,73 @@ class _ChallengeTermsState extends State<ChallengeTerms> {
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
         ],
-        DropdownButtonFormField<bool>(
-          isExpanded: true,
-          initialValue: draft.scheduled,
-          decoration: const InputDecoration(labelText: 'Start'),
-          items: const [
-            DropdownMenuItem(value: false, child: Text('When full')),
-            DropdownMenuItem(value: true, child: Text('At a scheduled time')),
-          ],
-          onChanged: (v) {
-            draft.scheduled = v!;
-            widget.onChange();
-          },
-        ),
-        if (draft.scheduled)
-          OutlinedButton(
-            onPressed: pickStart,
-            child: Text(
-              draft.start == null
-                  ? 'Choose date and time'
-                  : localStart(draft.start!),
-            ),
-          ),
         const SizedBox(height: 16),
-        if (widget.fieldError == 'start.scheduledAt') Text(widget.message!),
+        Text('Start', style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 8),
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              startButton(false, 'When full'),
+              const SizedBox(width: 8),
+              startButton(true, 'At a scheduled time'),
+            ],
+          ),
+        ),
+        if (draft.scheduled) ...[
+          const SizedBox(height: 8),
+          Column(
+            key: dateFieldKey,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              AnimatedBuilder(
+                animation: shake,
+                builder: (_, child) {
+                  final t = shake.value;
+                  return Transform.translate(
+                    offset: Offset(
+                      dateError == null
+                          ? 0
+                          : 5 * (1 - t) * math.sin(4 * math.pi * t),
+                      0,
+                    ),
+                    child: child,
+                  );
+                },
+                child: OutlinedButton.icon(
+                  style: dateError == null
+                      ? null
+                      : OutlinedButton.styleFrom(
+                          foregroundColor: Theme.of(context).colorScheme.error,
+                          side: BorderSide(
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                        ),
+                  onPressed: pickStart,
+                  icon: const Icon(Icons.calendar_today_outlined, size: 18),
+                  label: Text(
+                    draft.start == null
+                        ? 'Choose date and time'
+                        : localStart(draft.start!),
+                  ),
+                ),
+              ),
+              if (dateError case final message?) ...[
+                const SizedBox(height: 4),
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    message,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ],
+        const SizedBox(height: 16),
         const Text('Stake per participant, coins'),
         QuantityField(
           controller: amount,
@@ -217,6 +300,44 @@ class _ChallengeTermsState extends State<ChallengeTerms> {
         if (coins != null && widget.balance != null && coins > widget.balance!)
           Text('Short by ${coins - widget.balance!} coins.'),
       ],
+    );
+  }
+
+  Widget startButton(bool scheduled, String label) {
+    final selected = draft.scheduled == scheduled;
+    final colors = Theme.of(context).colorScheme;
+    return Expanded(
+      child: Semantics(
+        selected: selected,
+        inMutuallyExclusiveGroup: true,
+        child: OutlinedButton(
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size(0, 52),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+            backgroundColor: selected ? colors.primary : colors.surface,
+            foregroundColor: selected ? colors.onPrimary : colors.onSurface,
+            side: BorderSide(color: selected ? colors.primary : colors.outline),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(8),
+            ),
+          ),
+          onPressed: () {
+            if (selected) return;
+            draft.scheduled = scheduled;
+            widget.onChange();
+          },
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (selected) ...[
+                const Icon(Icons.check, size: 18),
+                const SizedBox(width: 6),
+              ],
+              Flexible(child: Text(label, textAlign: TextAlign.center)),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
