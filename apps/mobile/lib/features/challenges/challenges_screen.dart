@@ -2,24 +2,56 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../auth/auth_controller.dart';
-import 'available_challenges.dart';
+import '../home/wallet_balance.dart';
+import '../home/wallet_repository.dart';
+import 'challenge_list.dart';
+import 'challenge_page.dart';
 import 'challenge_draft.dart';
 import 'challenge_editor.dart';
+import 'challenge_repository.dart';
 import 'challenge_store.dart';
 import 'publication_screen.dart';
 import 'join_screen.dart';
 import 'join_repository.dart';
 
-class ChallengesScreen extends ConsumerStatefulWidget {
+class ChallengesScreen extends ConsumerWidget {
   const ChallengesScreen({super.key});
+
   @override
-  ConsumerState<ChallengesScreen> createState() => _ChallengesScreenState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final auth = ref.watch(authRepositoryProvider);
+    return _SessionChallenges(key: ValueKey((auth, auth.sessionGeneration)));
+  }
 }
 
-class _ChallengesScreenState extends ConsumerState<ChallengesScreen> {
+class _SessionChallenges extends ConsumerStatefulWidget {
+  const _SessionChallenges({super.key});
+  @override
+  ConsumerState<_SessionChallenges> createState() => _ChallengesScreenState();
+}
+
+class _ChallengesScreenState extends ConsumerState<_SessionChallenges> {
   String? owner, error;
   ChallengeWorkspace? workspace;
   bool busy = false;
+  ChallengeSection section = ChallengeSection.find;
+  int refreshVersion = 0;
+  final scroll = ScrollController();
+
+  @override
+  void dispose() {
+    scroll.dispose();
+    super.dispose();
+  }
+
+  void showMyChallenges() {
+    if (!mounted) return;
+    if (scroll.hasClients) scroll.jumpTo(0);
+    setState(() {
+      section = ChallengeSection.mine;
+      refreshVersion++;
+    });
+  }
 
   @override
   void initState() {
@@ -144,9 +176,22 @@ class _ChallengesScreenState extends ConsumerState<ChallengesScreen> {
     final data = workspace;
     final draft = data?.draft;
     final history = ref.watch(joinHistoryProvider).asData?.value;
+    final balance = ref.watch(walletProvider).asData?.value;
     return Scaffold(
-      appBar: AppBar(title: const Text('Challenges')),
+      appBar: AppBar(
+        title: const Text('Challenges'),
+        actions: [
+          if (balance != null)
+            Text('${formatCoins(balance.availableBalance)} coins'),
+          IconButton(
+            tooltip: 'Refresh challenges',
+            icon: const Icon(Icons.refresh),
+            onPressed: () => setState(() => refreshVersion++),
+          ),
+        ],
+      ),
       body: CustomScrollView(
+        controller: scroll,
         slivers: [
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
@@ -207,18 +252,42 @@ class _ChallengesScreenState extends ConsumerState<ChallengesScreen> {
                             builder: (_) => JoinResultScreen(
                               owner: history.owner,
                               initial: attempt,
+                              onMyChallenges: showMyChallenges,
                             ),
                           ),
                         ),
                       ),
                 ],
+                const SizedBox(height: 12),
+                SegmentedButton<ChallengeSection>(
+                  segments: const [
+                    ButtonSegment(
+                      value: ChallengeSection.find,
+                      label: Text('Find'),
+                    ),
+                    ButtonSegment(
+                      value: ChallengeSection.mine,
+                      label: Text('My challenges'),
+                    ),
+                  ],
+                  selected: {section},
+                  onSelectionChanged: (selection) =>
+                      setState(() => section = selection.single),
+                ),
               ],
             ),
           ),
           SliverPadding(
             padding: const EdgeInsets.all(20),
-            sliver: AvailableChallenges(
+            sliver: ChallengeList(
               key: ObjectKey(ref.watch(challengeListRevisionProvider)),
+              section: section,
+              refreshVersion: refreshVersion,
+              publicationRevision: ref.watch(
+                publishedChallengesRevisionProvider,
+              ),
+              onFind: () => setState(() => section = ChallengeSection.find),
+              onMyChallenges: showMyChallenges,
             ),
           ),
         ],

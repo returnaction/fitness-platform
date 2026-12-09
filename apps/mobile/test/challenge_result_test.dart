@@ -15,12 +15,28 @@ import 'challenge_discovery_test.dart' show row, firstId, listPath;
 
 class ResultApi extends JoinApi {
   int listings = 0;
+  final personalRequests = <String>[];
   @override
   Future<Json> get(String path, {required Map<String, String> headers}) async {
     if (path == listPath) {
       listings++;
       return {
         'items': keys.isEmpty ? [row(firstId, 'Morning duel', maximum: 2)] : [],
+        'nextCursor': null,
+      };
+    }
+    if (path == '$listPath/me') {
+      personalRequests.add(path);
+      return {
+        'items': [
+          {
+            ...row(firstId, 'Morning duel', maximum: 2),
+            'joined': 2,
+            'status': 'OPEN',
+            'participationStatus': 'JOINED',
+            'isCreator': false,
+          },
+        ],
         'nextCursor': null,
       };
     }
@@ -78,10 +94,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Available: 20 · Locked: 15 coins'), findsOneWidget);
       expect(find.text('Stake reserved: 10 coins'), findsOneWidget);
-      await tester.tap(find.text('Back to list'));
+      await tester.tap(find.text('My challenges'));
+      await tester.pumpAndSettle();
+      expect(find.text('Duel · 2 of 2 participants'), findsOneWidget);
+      expect(api.personalRequests, ['$listPath/me']);
+      expect(find.text('20 coins'), findsOneWidget);
+      await tester.tap(find.text('Find'));
       await tester.pumpAndSettle();
       expect(find.text('No challenges available.'), findsOneWidget);
-      expect(find.text('20 coins'), findsOneWidget);
       expect(find.text('Morning duel'), findsNothing);
       expect(api.listings, 2);
       expect(api.keys.length, 1);

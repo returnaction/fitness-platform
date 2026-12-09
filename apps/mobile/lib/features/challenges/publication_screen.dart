@@ -70,6 +70,9 @@ class _PublicationScreenState extends ConsumerState<PublicationScreen>
       if (!mounted) return;
       attempt = result;
       if (attempt.failed || attempt.succeeded) ref.invalidate(walletProvider);
+      if (attempt.succeeded) {
+        ref.invalidate(publishedChallengesRevisionProvider);
+      }
       interval = 3;
     } catch (e) {
       if (!mounted) return;

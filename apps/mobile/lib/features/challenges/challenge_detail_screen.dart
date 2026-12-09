@@ -4,13 +4,23 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/network/identity_api_error.dart';
 import '../home/wallet_repository.dart';
 import 'challenge_detail.dart';
+import 'challenge_badge.dart';
+import 'challenge_page.dart';
 import 'challenge_repository.dart';
 import 'join_screen.dart';
 import 'join_repository.dart';
 
 class ChallengeDetailScreen extends ConsumerStatefulWidget {
-  const ChallengeDetailScreen({super.key, required this.id});
+  const ChallengeDetailScreen({
+    super.key,
+    required this.id,
+    this.participation,
+    this.onUnavailable,
+    this.onMyChallenges,
+  });
   final String id;
+  final ParticipationStatus? participation;
+  final VoidCallback? onUnavailable, onMyChallenges;
   @override
   ConsumerState<ChallengeDetailScreen> createState() => _ChallengeDetailState();
 }
@@ -49,26 +59,31 @@ class _ChallengeDetailState extends ConsumerState<ChallengeDetailScreen> {
                 'Recruitment closed',
               _ => null,
             };
-            return Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(message ?? challengeError(error)),
-                  if (message == null)
-                    TextButton(
-                      onPressed: () => setState(() {
-                        _detail = ref
-                            .read(challengeRepositoryProvider)
-                            .detail(widget.id);
-                      }),
-                      child: const Text('Retry'),
-                    )
-                  else
-                    TextButton(
-                      onPressed: () => Navigator.maybePop(context),
-                      child: const Text('Back to list'),
-                    ),
-                ],
+            return PopScope<void>(
+              onPopInvokedWithResult: (popped, _) {
+                if (popped && message != null) widget.onUnavailable?.call();
+              },
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(message ?? challengeError(error)),
+                    if (message == null)
+                      TextButton(
+                        onPressed: () => setState(() {
+                          _detail = ref
+                              .read(challengeRepositoryProvider)
+                              .detail(widget.id);
+                        }),
+                        child: const Text('Retry'),
+                      )
+                    else
+                      TextButton(
+                        onPressed: () => Navigator.maybePop(context),
+                        child: const Text('Back to list'),
+                      ),
+                  ],
+                ),
               ),
             );
           }
@@ -85,19 +100,44 @@ class _ChallengeDetailState extends ConsumerState<ChallengeDetailScreen> {
                 padding: const EdgeInsets.all(16),
                 sliver: SliverList.list(
                   children: [
-                    Text(detail.mode),
                     Text(
                       detail.title,
                       style: Theme.of(context).textTheme.headlineSmall,
                     ),
+                    Text(
+                      widget.participation == null
+                          ? detail.mode
+                          : '${detail.mode} · ${detail.active ? 'In progress' : 'Awaiting start'}',
+                    ),
+                    if (widget.participation != null)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child:
+                            widget.participation ==
+                                ParticipationStatus.eliminated
+                            ? const ChallengeBadge(
+                                'You were eliminated',
+                                error: true,
+                              )
+                            : const Text('You participate'),
+                      ),
                     if (detail.description?.isNotEmpty == true)
                       Text(detail.description!),
                     Text('Start: $when'),
                     Text('Stake: ${detail.stake} coins'),
-                    if (closed != null)
-                      Text(closed)
-                    else
-                      _EntryButton(detail: detail),
+                    if (widget.participation == null)
+                      if (closed != null)
+                        Text(closed)
+                      else
+                        _EntryButton(
+                          detail: detail,
+                          onMyChallenges: widget.onMyChallenges,
+                        ),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Program',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
                     for (final day in detail.days)
                       ExpansionTile(
                         key: PageStorageKey(day.number),
@@ -140,8 +180,9 @@ class _ChallengeDetailState extends ConsumerState<ChallengeDetailScreen> {
 }
 
 class _EntryButton extends ConsumerWidget {
-  const _EntryButton({required this.detail});
+  const _EntryButton({required this.detail, this.onMyChallenges});
   final ChallengeDetail detail;
+  final VoidCallback? onMyChallenges;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -161,8 +202,15 @@ class _EntryButton extends ConsumerWidget {
             context,
             MaterialPageRoute<void>(
               builder: (_) => attempt == null
-                  ? JoinConfirmation(challenge: detail)
-                  : JoinResultScreen(owner: history.owner, initial: attempt),
+                  ? JoinConfirmation(
+                      challenge: detail,
+                      onMyChallenges: onMyChallenges,
+                    )
+                  : JoinResultScreen(
+                      owner: history.owner,
+                      initial: attempt,
+                      onMyChallenges: onMyChallenges,
+                    ),
             ),
           ),
           child: Text(

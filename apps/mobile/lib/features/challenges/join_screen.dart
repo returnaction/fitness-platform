@@ -13,8 +13,13 @@ import 'join_attempt.dart';
 import 'join_repository.dart';
 
 class JoinConfirmation extends ConsumerStatefulWidget {
-  const JoinConfirmation({super.key, required this.challenge});
+  const JoinConfirmation({
+    super.key,
+    required this.challenge,
+    this.onMyChallenges,
+  });
   final ChallengeSummary challenge;
+  final VoidCallback? onMyChallenges;
 
   @override
   ConsumerState<JoinConfirmation> createState() => _ConfirmationState();
@@ -43,10 +48,15 @@ class _ConfirmationState extends ConsumerState<JoinConfirmation> {
           .prepare(owner, widget.challenge);
       if (!mounted || generation != auth.sessionGeneration) return;
       ref.invalidate(joinHistoryProvider);
+      final openMyChallenges = widget.onMyChallenges;
       Navigator.pushReplacement(
         context,
         MaterialPageRoute<void>(
-          builder: (_) => JoinResultScreen(owner: owner, initial: attempt),
+          builder: (_) => JoinResultScreen(
+            owner: owner,
+            initial: attempt,
+            onMyChallenges: openMyChallenges,
+          ),
         ),
       );
     } catch (e) {
@@ -118,9 +128,11 @@ class JoinResultScreen extends ConsumerStatefulWidget {
     super.key,
     required this.owner,
     required this.initial,
+    this.onMyChallenges,
   });
   final String owner;
   final JoinAttempt initial;
+  final VoidCallback? onMyChallenges;
   @override
   ConsumerState<JoinResultScreen> createState() => _JoinResultState();
 }
@@ -253,9 +265,14 @@ class _JoinResultState extends ConsumerState<JoinResultScreen>
               if (!context.mounted) return;
               ref.invalidate(joinHistoryProvider);
             }
+            if (attempt.status == 'SUCCEEDED') widget.onMyChallenges?.call();
             Navigator.popUntil(context, (route) => route.isFirst);
           },
-          child: const Text('Back to list'),
+          child: Text(
+            attempt.status == 'SUCCEEDED' && widget.onMyChallenges != null
+                ? 'My challenges'
+                : 'Back to list',
+          ),
         ),
       ],
     ),

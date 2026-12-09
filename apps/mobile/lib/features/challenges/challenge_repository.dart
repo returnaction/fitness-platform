@@ -9,6 +9,8 @@ import 'challenge_detail.dart';
 import 'challenge_page.dart';
 import 'challenge_store.dart';
 
+final publishedChallengesRevisionProvider = Provider((ref) => Object());
+
 final challengeRepositoryProvider = Provider(
   (ref) => ChallengeRepository(
     ref.watch(identityApiClientProvider),
@@ -24,9 +26,16 @@ class ChallengeRepository {
   final ChallengeStore _store;
   final _inFlight = <(String, String), Future<Publication>>{};
 
-  Future<ChallengePage> listAvailable({String? cursor}) {
+  Future<ChallengePage> listAvailable({String? cursor}) =>
+      _list(ChallengeSection.find, cursor);
+
+  Future<ChallengePage> listMine({String? cursor}) =>
+      _list(ChallengeSection.mine, cursor);
+
+  Future<ChallengePage> _list(ChallengeSection section, String? cursor) {
+    final personal = section == ChallengeSection.mine;
     final path = Uri(
-      path: '/api/v1/challenges',
+      path: personal ? '/api/v1/challenges/me' : '/api/v1/challenges',
       queryParameters: cursor == null ? null : {'cursor': cursor},
     ).toString();
     return _auth.authenticatedRequest((token) async {
@@ -34,7 +43,7 @@ class ChallengeRepository {
         path,
         headers: {'Authorization': 'Bearer $token'},
       );
-      return ChallengePage.fromJson(json);
+      return ChallengePage.fromJson(json, personal: personal);
     });
   }
 
