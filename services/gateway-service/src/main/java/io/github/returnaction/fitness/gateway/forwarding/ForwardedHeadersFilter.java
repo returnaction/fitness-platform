@@ -7,14 +7,13 @@ import java.time.Instant;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.cloud.gateway.server.mvc.filter.HttpHeadersFilter.RequestHttpHeadersFilter;
-import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.function.ServerRequest;
 
 @Component
-@Order(Ordered.LOWEST_PRECEDENCE)
+@Order
 @RequiredArgsConstructor
 public final class ForwardedHeadersFilter implements RequestHttpHeadersFilter {
 
