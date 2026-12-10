@@ -1,15 +1,18 @@
 INSERT INTO challenges (id, creator_user_id, title, mode, status, stake_amount, min_participants,
                         max_participants, duration_days, start_mode, scheduled_start_at, extension_max_count)
-SELECT ('00000000-0000-0000-0000-' || lpad(n::text, 12, '0'))::uuid,
+SELECT ('00000000-0000-0000-0000-' || lpad(to_hex(n), 12, '0'))::uuid,
        '00000000-0000-0000-0000-000000000100', title, 'GROUP', status, 10, 2,
        capacity, 1, CASE WHEN capacity IS NULL THEN 'AT_SCHEDULE' ELSE 'WHEN_FULL' END,
        CASE WHEN capacity IS NULL THEN now() + interval '1 microsecond' END, 0
-FROM (VALUES (1, 'Closed', 'CANCELLED', 3),
+FROM (SELECT * FROM (VALUES (1, 'Closed', 'CANCELLED', 3),
              (2, 'Already joined', 'OPEN', 3),
              (3, 'Full', 'OPEN', 2),
              (4, 'One free place', 'OPEN', 2),
-             (5, 'Closes between pages', 'OPEN', 3),
-             (6, 'Unlimited', 'OPEN', NULL)) AS groups(n, title, status, capacity);
+             (24, 'Closes between pages', 'OPEN', 3),
+             (25, 'Unlimited', 'OPEN', NULL)) AS cases(n, title, status, capacity)
+      UNION ALL
+      SELECT n, 'Page filler ' || n, 'OPEN', 2 FROM generate_series(5, 23) AS n
+) AS groups(n, title, status, capacity);
 
 INSERT INTO challenge_participants (id, challenge_id, user_id, joined_at, join_sequence)
 SELECT gen_random_uuid(), id, creator_user_id, now(), 1 FROM challenges;

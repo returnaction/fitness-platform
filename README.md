@@ -2,13 +2,13 @@
 
 [Локальный запуск на Windows](LOCAL-SETUP.md)
 
-The future fitness platform consists of a Flutter mobile application and Java /
+The fitness platform consists of a Flutter mobile application and Java /
 Spring Boot services. Its architecture and agreed product rules are documented
 in [System Design](system-design/README.md).
 
 ## Repository layout
 
-- `apps/mobile/` — the future Flutter application.
+- [`apps/mobile/`](apps/mobile/README.md) — the Flutter application.
 - [`services/`](services/README.md) — Spring Boot services and their responsibilities.
 - `contracts/` — cross-service Protobuf and event contracts.
 - `docs/` — [engineering standards](docs/engineering-standards.md) and development guidance.

@@ -93,6 +93,11 @@ class RouteValidationTest {
     @Test
     void rejectsInvalidPersonalChallengePagination() throws Exception {
         try (var client = HttpClient.newHttpClient()) {
+            for (String path : List.of("/api/v1/challenges", "/api/v1/challenges/me")) {
+                for (int limit : List.of(1, 19, 101)) {
+                    assertError(client, "GET", path + "?limit=" + limit, "", 400, "invalid_request");
+                }
+            }
             for (String query : List.of("limit=", "limit=0", "limit=101", "limit=two", "limit=1&limit=2",
                     "cursor=", "cursor=invalid", "cursor=1-1-1-1-1", "userId=1",
                     "cursor=00000000-0000-0000-0000-000000000001&cursor=00000000-0000-0000-0000-000000000002")) {

@@ -79,16 +79,16 @@ public final class RouteValidationFilter extends OncePerRequestFilter {
         }
         return !request.getParameterMap().isEmpty() && request.getParameterMap().entrySet().stream()
                 .allMatch(entry -> PAGE_PARAMETERS.contains(entry.getKey()) && entry.getValue().length == 1
-                        && (!personal || validPageValue(entry.getKey(), entry.getValue()[0])));
+                        && validPageValue(entry.getKey(), entry.getValue()[0], personal));
     }
 
-    private static boolean validPageValue(String name, String value) {
+    private static boolean validPageValue(String name, String value, boolean personal) {
         try {
             if (name.equals("limit")) {
                 int limit = Integer.parseInt(value);
-                return limit >= 1 && limit <= 100;
+                return limit >= 20 && limit <= 100;
             }
-            return UUID.fromString(value).toString().equalsIgnoreCase(value);
+            return !personal || UUID.fromString(value).toString().equalsIgnoreCase(value);
         } catch (IllegalArgumentException ex) {
             return false;
         }

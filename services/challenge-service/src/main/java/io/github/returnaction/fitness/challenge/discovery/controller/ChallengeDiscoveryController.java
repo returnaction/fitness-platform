@@ -2,6 +2,7 @@ package io.github.returnaction.fitness.challenge.discovery.controller;
 
 import io.github.returnaction.fitness.challenge.discovery.dto.ChallengeDetail;
 import io.github.returnaction.fitness.challenge.discovery.dto.ChallengePageResponse;
+import io.github.returnaction.fitness.challenge.discovery.dto.MyChallengePageResponse;
 import io.github.returnaction.fitness.challenge.discovery.service.ChallengeDetailService;
 import io.github.returnaction.fitness.challenge.discovery.service.ChallengeQueryService;
 import io.github.returnaction.fitness.challenge.shared.web.RequestIdFilter;
@@ -35,7 +36,7 @@ public class ChallengeDiscoveryController {
      */
     @GetMapping
     public ChallengePageResponse list(@AuthenticationPrincipal UUID player,
-                                      @RequestParam(defaultValue = "20") @Min(1) @Max(100) int limit,
+                                      @RequestParam(defaultValue = "20") @Min(20) @Max(100) int limit,
                                       @RequestParam(required = false) UUID cursor) {
         return queryService.getJoinableChallenges(player, limit, cursor);
     }
@@ -48,5 +49,22 @@ public class ChallengeDiscoveryController {
                                @RequestAttribute(RequestIdFilter.REQUEST_ID_ATTRIBUTE) String requestId,
                                @RequestHeader(value = "X-Request-Deadline-Millis", required = false) Long deadline) {
         return details.getChallengeDetail(challengeId, requestId, deadline);
+    }
+
+    /**
+     * Возвращает текущие челленджи игрока, включая те, которые он создал сам.
+     * Если игрок выбыл, он всё ещё видит челлендж, пока тот идёт.
+     *
+     * @param user ID игрока, который открыл список
+     * @param limit сколько челленджей показать на странице (от 20 до 100, по умолчанию 20)
+     * @param cursor для первой страницы — null, для следующей — nextCursor из предыдущего ответа
+     * @return страница челленджей игрока. На последней странице nextCursor равен null
+     */
+    @GetMapping("/me")
+    public MyChallengePageResponse getMyChallenges(@AuthenticationPrincipal UUID user,
+                                                   @RequestParam(defaultValue = "20") @Min(20) @Max(100) int limit,
+                                                   @RequestParam(required = false) UUID cursor) {
+
+        return queryService.getMyActiveChallenges(user, limit, cursor);
     }
 }

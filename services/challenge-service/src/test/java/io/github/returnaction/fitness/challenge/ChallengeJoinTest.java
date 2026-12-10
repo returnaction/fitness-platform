@@ -182,7 +182,7 @@ class ChallengeJoinTest {
             .andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value("recruitment_closed"));
         mvc.perform(get("/api/v1/challenges/{id}", UUID.randomUUID()).header("Authorization", bearer(player)))
             .andExpect(status().isNotFound()).andExpect(jsonPath("$.error.code").value("challenge_not_found"));
-        mvc.perform(get("/api/v1/challenges/1-1-1-1-1").header("Authorization", bearer(player)))
+        mvc.perform(get("/api/v1/challenges/not-a-uuid").header("Authorization", bearer(player)))
             .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value("invalid_request"));
         verifyNoInteractions(profiles, coins, catalog);
     }
@@ -442,8 +442,8 @@ class ChallengeJoinTest {
     }
 
     @Test
-    void rejectsShortChallengeIdBeforeReserving() throws Exception {
-        mvc.perform(post("/api/v1/challenges/1-1-1-1-1/joins")
+    void rejectsMalformedChallengeIdBeforeReserving() throws Exception {
+        mvc.perform(post("/api/v1/challenges/not-a-uuid/joins")
                 .header("Authorization", bearer(player)).header("Idempotency-Key", key))
             .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value("invalid_request"))
             .andExpect(result -> assertThat(result.getResolvedException()).isInstanceOf(MethodArgumentTypeMismatchException.class));
@@ -453,11 +453,13 @@ class ChallengeJoinTest {
     }
 
     @Test
-    void joinsAndReadsOwnOperationWithUppercasePathIds() throws Exception {
+    void acceptsUppercasePathIdsAndReplaysShortKeyInFullForm() throws Exception {
         when(coins.reserve(any(), eq(player), eq(group), eq(10L)))
             .thenAnswer(call -> reserved(call.getArgument(0), hold));
         mvc.perform(post("/api/v1/challenges/{id}/joins", group.toString().toUpperCase(Locale.ROOT))
-                .header("Authorization", bearer(player)).header("Idempotency-Key", key))
+                .header("Authorization", bearer(player)).header("Idempotency-Key", "1-1-1-1-1"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.challengeId").value(group.toString()));
+        join(player, group, UUID.fromString("00000001-0001-0001-0001-000000000001"))
             .andExpect(status().isOk()).andExpect(jsonPath("$.challengeId").value(group.toString()));
 
         UUID id = operation(player);
@@ -469,16 +471,13 @@ class ChallengeJoinTest {
     }
 
     @Test
-    void rejectsMissingMalformedOrRepeatedKeyBeforeReserving() throws Exception {
-        for (String[] keys : List.of(new String[0], new String[]{"not-a-uuid"}, new String[]{"1-1-1-1-1"},
-                new String[]{key.toString(), UUID.randomUUID().toString()})) {
-            var request = post("/api/v1/challenges/{id}/joins", group).header("Authorization", bearer(player))
-                .contentType("application/json").content("{}");
-            for (String value : keys) {
-                request.header("Idempotency-Key", value);
-            }
-            mvc.perform(request).andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value("invalid_request"));
-        }
+    void rejectsMissingOrMalformedKeyBeforeReserving() throws Exception {
+        var request = post("/api/v1/challenges/{id}/joins", group).header("Authorization", bearer(player))
+            .contentType("application/json").content("{}");
+        mvc.perform(request).andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error.code").value("invalid_request"));
+        mvc.perform(request.header("Idempotency-Key", "not-a-uuid")).andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.error.code").value("invalid_request"));
         assertThat(jdbc.sql("select count(*) from challenge_join_operations where challenge_id=?")
             .param(group).query(Integer.class).single()).isZero();
         verifyNoInteractions(coins);

@@ -4,28 +4,30 @@ import io.github.returnaction.fitness.challenge.discovery.exception.ChallengeDet
 import io.github.returnaction.fitness.challenge.discovery.exception.ChallengeNotFoundException;
 import io.github.returnaction.fitness.challenge.discovery.exception.DetailUnavailableException;
 import io.github.returnaction.fitness.challenge.join.exception.JoinRejectedException;
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.exc.MismatchedInputException;
-import java.util.UUID;
-import org.springframework.security.core.Authentication;
-import io.github.returnaction.fitness.challenge.publication.service.ChallengePublicationService;
-import lombok.RequiredArgsConstructor;
 import io.github.returnaction.fitness.challenge.publication.exception.CatalogForbiddenException;
 import io.github.returnaction.fitness.challenge.publication.exception.CatalogUnauthenticatedException;
 import io.github.returnaction.fitness.challenge.publication.exception.CatalogUnavailableException;
 import io.github.returnaction.fitness.challenge.publication.exception.IdempotencyKeyConflictException;
 import io.github.returnaction.fitness.challenge.publication.exception.InsufficientCoinsException;
+import io.github.returnaction.fitness.challenge.publication.exception.InvalidProgramException;
 import io.github.returnaction.fitness.challenge.publication.exception.OperationNotFoundException;
 import io.github.returnaction.fitness.challenge.publication.exception.ScheduledStartPassedException;
+import io.github.returnaction.fitness.challenge.publication.service.ChallengePublicationService;
 import io.github.returnaction.fitness.challenge.shared.web.RequestIdFilter;
 import jakarta.servlet.http.HttpServletRequest;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.orm.jpa.JpaSystemException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
+import org.springframework.transaction.CannotCreateTransactionException;
+import org.springframework.validation.FieldError;
 import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
@@ -35,11 +37,12 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.exc.MismatchedInputException;
 
-import io.github.returnaction.fitness.challenge.publication.exception.InvalidProgramException;
-import org.springframework.validation.FieldError;
 import java.util.Arrays;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * Превращает ошибки HTTP API Challenge в единый ответ с кодом ошибки и requestId.
@@ -66,14 +69,18 @@ public class ApiExceptionHandler {
             "Карточка недоступна в текущем статусе челленджа.", List.of(), request);
     }
 
-    /** Возвращает код отказа чтения карточки с идентификатором запроса. */
+    /**
+     * Возвращает код отказа чтения карточки с идентификатором запроса.
+     */
     @ExceptionHandler(DetailUnavailableException.class)
     ResponseEntity<ApiErrorResponse> handleDetailUnavailable(DetailUnavailableException failure, HttpServletRequest request) {
         return response(HttpStatus.SERVICE_UNAVAILABLE, failure.getMessage(),
             "Карточка временно недоступна.", List.of(), request);
     }
 
-    /** Возвращает причину отказа во вступлении. */
+    /**
+     * Возвращает причину отказа во вступлении.
+     */
     @ExceptionHandler(JoinRejectedException.class)
     ResponseEntity<ApiErrorResponse> handleJoinRejected(JoinRejectedException exception, HttpServletRequest request) {
         String code = exception.getMessage();
@@ -81,7 +88,33 @@ public class ApiExceptionHandler {
         return response(status, code, JoinRejectedException.description(code), List.of(), request);
     }
 
+    /**
+     * Возвращает 503, если не удалось открыть транзакцию или пропало соединение с БД.
+     */
+    @ExceptionHandler({CannotCreateTransactionException.class, DataAccessResourceFailureException.class})
+    ResponseEntity<ApiErrorResponse> handleDatabaseUnavailable(HttpServletRequest request) {
+
+        return response(
+            HttpStatus.SERVICE_UNAVAILABLE,
+            "service_unavailable",
+            "База данных временно недоступна",
+            List.of(),
+            request);
+    }
+
+    @ExceptionHandler(JpaSystemException.class)
+    ResponseEntity<ApiErrorResponse> handleJpaFailure(JpaSystemException failure, HttpServletRequest request) {
+        // Потеря соединения может сорвать и откат: наружу выходит ошибка завершения транзакции.
+        if (failure.getCause() instanceof org.hibernate.TransactionException
+            && failure.getMostSpecificCause() instanceof java.sql.SQLException sql
+            && (sql.getSQLState() == null || sql.getSQLState().startsWith("08"))) {
+            return handleDatabaseUnavailable(request);
+        }
+        return handleUnexpected(failure, request);
+    }
+
     // Неверный формат запроса, в том числе отсутствующий Idempotency-Key или ключ не в формате UUID.
+
     /**
      * Возвращает HTTP 400, если обязательный заголовок отсутствует или параметр запроса имеет неверный
      * формат.
@@ -108,7 +141,7 @@ public class ApiExceptionHandler {
      */
     @ExceptionHandler(HttpMessageNotReadableException.class)
     ResponseEntity<ApiErrorResponse> handleUnreadable(HttpMessageNotReadableException exception,
-                                                       HttpServletRequest request) {
+                                                      HttpServletRequest request) {
         if (request.getRequestURI().endsWith("/joins") || !(exception.getCause() instanceof MismatchedInputException mismatch)) {
             return handleInvalidRequest(request);
         }
@@ -142,7 +175,7 @@ public class ApiExceptionHandler {
      */
     private boolean hasPreviousPublication(HttpServletRequest request) {
         if (!(request.getUserPrincipal() instanceof Authentication authentication)
-                || !(authentication.getPrincipal() instanceof UUID author)) {
+            || !(authentication.getPrincipal() instanceof UUID author)) {
             return false;
         }
         String header = request.getHeader("Idempotency-Key");
@@ -158,6 +191,7 @@ public class ApiExceptionHandler {
     }
 
     // Тело прочитано, но поля не прошли валидацию. Значения полей и тексты исключений не возвращаем.
+
     /**
      * При ошибках проверки DTO возвращает конфликт для ранее занятого ключа. Для новой заявки формирует
      * список полей, которые нужно исправить.
@@ -217,6 +251,7 @@ public class ApiExceptionHandler {
     }
 
     // Клиент не принимает доступный формат ответа: не пытаемся отправить ему JSON с ошибкой.
+
     /**
      * Возвращает HTTP 406 с пустым телом, если клиент не принимает доступный формат ответа.
      */

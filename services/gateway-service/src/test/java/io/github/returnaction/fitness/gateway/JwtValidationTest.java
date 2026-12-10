@@ -374,7 +374,7 @@ class JwtValidationTest {
 
     @ParameterizedTest
     @CsvSource({
-            "/api/v1/challenges?limit=2&cursor=00000000-0000-0000-0000-000000000001, false",
+            "/api/v1/challenges?limit=20&cursor=00000000-0000-0000-0000-000000000001, false",
             "/api/v1/challenges/me, false",
             "/api/v1/challenges/me?limit=100&cursor=00000000-0000-0000-0000-000000000002, false",
             "/api/v1/challenges/00000000-0000-0000-0000-000000000003, true"})

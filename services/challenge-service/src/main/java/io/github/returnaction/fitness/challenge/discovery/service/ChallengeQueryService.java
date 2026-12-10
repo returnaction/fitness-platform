@@ -3,6 +3,8 @@ package io.github.returnaction.fitness.challenge.discovery.service;
 import io.github.returnaction.fitness.challenge.discovery.dto.ChallengeDetail;
 import io.github.returnaction.fitness.challenge.discovery.dto.ChallengePageResponse;
 import io.github.returnaction.fitness.challenge.discovery.dto.JoinableChallenge;
+import io.github.returnaction.fitness.challenge.discovery.dto.JoinedChallenge;
+import io.github.returnaction.fitness.challenge.discovery.dto.MyChallengePageResponse;
 import io.github.returnaction.fitness.challenge.discovery.dto.PublishedChallengeSnapshot;
 import io.github.returnaction.fitness.challenge.discovery.exception.ChallengeDetailStatusException;
 import io.github.returnaction.fitness.challenge.discovery.exception.ChallengeNotFoundException;
@@ -12,6 +14,8 @@ import io.github.returnaction.fitness.challenge.program.entity.ChallengeTaskEnti
 import io.github.returnaction.fitness.challenge.program.repository.ChallengeParticipantRepository;
 import io.github.returnaction.fitness.challenge.program.repository.ChallengeRepository;
 import io.github.returnaction.fitness.challenge.program.snapshot.TaskSnapshot;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
@@ -111,5 +115,18 @@ public class ChallengeQueryService {
             exercise.instructions(),
             target
         );
+    }
+
+    @Transactional(readOnly = true)
+    public MyChallengePageResponse getMyActiveChallenges(UUID user, @Min(20) @Max(100) int limit, UUID cursor) {
+
+        List<JoinedChallenge> joinedList = challengeRepo.findJoined(user, cursor, Limit.of(limit + 1));
+
+        if (joinedList.size() <= limit) {
+            return new MyChallengePageResponse(joinedList, null);
+        }
+
+        List<JoinedChallenge> items = joinedList.subList(0, limit);
+        return new MyChallengePageResponse(items, items.getLast().challengeId());
     }
 }

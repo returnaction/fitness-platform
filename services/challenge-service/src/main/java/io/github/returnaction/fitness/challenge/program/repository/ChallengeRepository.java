@@ -1,6 +1,7 @@
 package io.github.returnaction.fitness.challenge.program.repository;
 
 import io.github.returnaction.fitness.challenge.discovery.dto.JoinableChallenge;
+import io.github.returnaction.fitness.challenge.discovery.dto.JoinedChallenge;
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeDayEntity;
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeEntity;
 import jakarta.persistence.LockModeType;
@@ -40,14 +41,52 @@ public interface ChallengeRepository extends JpaRepository<ChallengeEntity, UUID
         """)
     List<JoinableChallenge> findJoinable(@Param("player") UUID player, @Param("cursor") UUID cursor, Limit limit);
 
-    /** Читает полную упорядоченную программу, включая дни без заданий. */
+
+    /**
+     * Возвращает челленджи, в которых участвует игрок, включая созданные им самим.
+     * В список попадают публичные челленджи с открытым набором или уже идущие.
+     * Если игрок выбыл, он всё ещё видит челлендж до его завершения.
+     * <p>
+     * В запросе mine — запись самого игрока. Из неё берём его статус.
+     * Через p считаем всех участников того же челленджа, включая автора.
+     * Например, в полной дуэли оба игрока увидят 2 участников.
+     *
+     * @param user   ID игрока, который открыл список
+     * @param cursor ID последнего челленджа с предыдущей страницы или null для первой
+     * @param limit  сколько строк прочитать. Сервис запрашивает на одну больше,
+     *               чтобы узнать, есть ли следующая страница
+     * @return челленджи игрока в порядке возрастания их ID
+     */
+    @Query("""
+        select c.id, c.title, c.mode, c.status, mine.status, c.stakeAmount,
+               count(p), c.maxParticipants, c.startMode, c.scheduledStartAt,
+               case when c.creatorUserId = :user then true else false end
+        from ChallengeParticipantEntity mine
+        join mine.challenge c
+        join ChallengeParticipantEntity p on p.challenge = c
+        where mine.userId = :user
+          and mine.status in (JOINED, ACTIVE, AWAITING_DECISION, ELIMINATED)
+          and c.visibility = PUBLIC
+          and c.status in (OPEN, ACTIVE)
+          and (cast(:cursor as uuid) is null or c.id > :cursor)
+        group by c.id, c.title, c.mode, c.status, mine.status, c.stakeAmount,
+                 c.maxParticipants, c.startMode, c.scheduledStartAt, c.creatorUserId
+        order by c.id
+        """)
+    List<JoinedChallenge> findJoined(@Param("user") UUID user, @Param("cursor") UUID cursor, Limit limit);
+
+    /**
+     * Читает полную упорядоченную программу, включая дни без заданий.
+     */
     @Query("""
         select d from ChallengeDayEntity d left join fetch d.tasks
         where d.challenge.id = :id order by d.dayNumber
         """)
     List<ChallengeDayEntity> findProgram(UUID id);
 
-    /** Сериализует решения о месте и выдачу следующего номера участия. */
+    /**
+     * Сериализует решения о месте и выдачу следующего номера участия.
+     */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select c from ChallengeEntity c where c.id = :id")
     Optional<ChallengeEntity> lockForJoin(UUID id);

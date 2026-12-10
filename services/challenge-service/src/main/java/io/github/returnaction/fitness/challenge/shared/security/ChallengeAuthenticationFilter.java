@@ -34,19 +34,11 @@ public class ChallengeAuthenticationFilter extends OncePerRequestFilter {
     private final SecurityExceptionHandler securityExceptionHandler;
 
     /**
-     * Ограничивает чтение токена маршрутами публикации и проверки операции. Для остальных путей правила
-     * доступа определяет конфигурация Spring Security.
+     * Читает токен на маршрутах API. Доступ к остальным путям определяет SecurityConfiguration.
      */
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) throws ServletException {
-        String path = request.getRequestURI().substring(request.getContextPath().length());
-
-        boolean publication = path.equals("/api/v1/challenges");
-        boolean operation = path.startsWith("/api/v1/challenge-operations/");
-
-        boolean join = path.matches("/api/v1/challenges/[^/]+/joins");
-        boolean detail = "GET".equals(request.getMethod()) && path.matches("/api/v1/challenges/[^/]+");
-        return !publication && !operation && !join && !detail;
+        return !request.getRequestURI().startsWith("/api/v1/");
     }
 
     /**

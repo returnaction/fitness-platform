@@ -24,7 +24,8 @@ java -jar services/challenge-service/target/challenge-service-0.1.1.jar --spring
 | Запрос | Результат |
 | --- | --- |
 | `POST /api/v1/challenges` с UUID в `Idempotency-Key` | `201` с `challengeId`, `OPEN` и `JOINED` после публикации. Пока результат выясняется, `202` с `operationId` и `statusUrl`. |
-| `GET /api/v1/challenges` | Страница `items` с открытым набором и свободными местами. Группы, в которых игрок уже участвует, исключаются. По умолчанию `limit=20`, диапазон 1–100. Для следующей страницы передайте `nextCursor` в параметре `cursor`. |
+| `GET /api/v1/challenges` | Страница `items` с открытым набором и свободными местами. Группы, в которых игрок уже участвует, исключаются. По умолчанию `limit=20`, диапазон 20–100. Для следующей страницы передайте `nextCursor` в параметре `cursor`. |
+| `GET /api/v1/challenges/me` | Страница текущих челленджей игрока. Допустимый `limit` — 20–100, по умолчанию 20. Следующая страница читается по `nextCursor`. |
 | `GET /api/v1/challenges/{challengeId}` | Полная карточка публичной группы в `OPEN` или `ACTIVE`. В ответе программа по дням и участники в порядке вступления с полями `publicProfileId`, `nickname`, `isCreator`. |
 | `POST /api/v1/challenges/{challengeId}/joins` с UUID в `Idempotency-Key` | Тело необязательно. Игрок определяется по сессии, ставка берётся из челленджа. `200` подтверждает участие, `202` возвращает `operationId` и `statusUrl`. При отказе приложение читает `error.code`. |
 | `GET /api/v1/challenge-operations/{operationId}` | Владелец получает `200` со статусом своей публикации или вступления: `PENDING`, `SUCCEEDED` с результатом либо `FAILED` с причиной. Для неизвестной или чужой операции — `404`. |

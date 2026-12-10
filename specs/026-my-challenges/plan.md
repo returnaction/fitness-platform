@@ -2,7 +2,7 @@
 
 > **Спецификация:** [026](spec.md)
 >
-> **Статус:** in-progress
+> **Статус:** implemented
 >
 > **Связанные документы system-design:** [Challenge API](../../system-design/services/challenge/39-challenge-api.md), [модель Challenge](../../system-design/services/challenge/38-challenge-data-model.md).
 
@@ -37,7 +37,7 @@
 
 ## Надёжность и безопасность
 
-В Challenge действующее [правило authenticated()](../../services/challenge-service/src/main/java/io/github/returnaction/fitness/challenge/shared/security/SecurityConfiguration.java) для GET /api/v1/challenges/{challengeId} охватывает и сегмент me. [ChallengeAuthenticationFilter](../../services/challenge-service/src/main/java/io/github/returnaction/fitness/challenge/shared/security/ChallengeAuthenticationFilter.java) уже обрабатывает этот путь. Контроллер использует готовый principal. Проверить маршрут с действительной сессией и без токена через штатную цепочку фильтров.
+В Challenge действующее [правило authenticated()](../../services/challenge-service/src/main/java/io/github/returnaction/fitness/challenge/shared/security/SecurityConfiguration.java) для GET /api/v1/challenges/me указано перед правилом карточки по UUID. [ChallengeAuthenticationFilter](../../services/challenge-service/src/main/java/io/github/returnaction/fitness/challenge/shared/security/ChallengeAuthenticationFilter.java) уже обрабатывает этот путь. Контроллер использует готовый principal. Проверить маршрут с действительной сессией и без токена через штатную цепочку фильтров.
 
 - Применять существующую проверку сессии для каждого GET. При смене аккаунта очистить данные экрана и игнорировать поздние ответы предыдущей сессии.
 - Использовать состояние пагинации отдельно для каждого раздела. При обновлении исключить запоздавшие результаты предыдущей загрузки. Временный сбой допускает повтор того же GET.

@@ -370,20 +370,21 @@ class ChallengeServiceApplicationTest {
         UUID viewer = UUID.fromString("00000000-0000-0000-0000-000000000200");
         assertEmptyPage(discoveryPage(author, ""));
 
-        JsonNode first = discoveryPage(viewer, "?limit=1");
+        JsonNode first = discoveryPage(viewer, "?limit=20");
         String cursor = first.get("nextCursor").asString();
-        assertThat(cursor).isEqualTo(new UUID(0, 4).toString());
-        assertThat(first.get("items")).isEqualTo(mapper.readTree("""
-            [{"challengeId":"00000000-0000-0000-0000-000000000004","title":"One free place","mode":"GROUP",
-              "stakeAmount":10,"joined":1,"maxParticipants":2,"startMode":"WHEN_FULL","scheduledAt":null}]
+        assertThat(cursor).isEqualTo(new UUID(0, 23).toString());
+        assertThat(first.get("items").size()).isEqualTo(20);
+        assertThat(first.get("items").get(0)).isEqualTo(mapper.readTree("""
+            {"challengeId":"00000000-0000-0000-0000-000000000004","title":"One free place","mode":"GROUP",
+              "stakeAmount":10,"joined":1,"maxParticipants":2,"startMode":"WHEN_FULL","scheduledAt":null}
             """));
 
         jdbc.sql("UPDATE challenges SET status = 'CANCELLED' WHERE title = 'Closes between pages'").update();
-        String continuation = "?limit=1&cursor=" + cursor;
+        String continuation = "?limit=20&cursor=" + cursor;
         JsonNode last = discoveryPage(viewer, continuation);
         assertThat(last.get("items").size()).isEqualTo(1);
         JsonNode unlimited = last.get("items").get(0);
-        assertThat(unlimited.get("challengeId").asString()).isEqualTo(new UUID(0, 6).toString());
+        assertThat(unlimited.get("challengeId").asString()).isEqualTo(new UUID(0, 25).toString());
         assertThat(unlimited.get("joined").asInt()).isEqualTo(2);
         assertThat(unlimited.get("maxParticipants").isNull()).isTrue();
         assertThat(unlimited.get("startMode").asString()).isEqualTo("AT_SCHEDULE");
@@ -418,12 +419,29 @@ class ChallengeServiceApplicationTest {
         UUID viewer = UUID.randomUUID();
         JsonNode first = discoveryPage(viewer, "");
         assertThat(first.get("items").size()).isEqualTo(20);
+        assertThat(discoveryPage(viewer, "?cursor=")).isEqualTo(first);
+        assertThat(discoveryPage(viewer, "?cursor=1-1-1-1-1"))
+            .isEqualTo(discoveryPage(viewer, "?cursor=00000001-0001-0001-0001-000000000001"));
         assertThat(first.get("nextCursor")).isEqualTo(first.get("items").get(19).get("challengeId"));
         assertThat(discoveryPage(viewer, "?limit=&userId=1")).isEqualTo(first);
-        assertThat(discoveryPage(viewer, "?limit=1&limit=2").get("items").size()).isEqualTo(1);
+        assertThat(discoveryPage(viewer, "?limit=20&limit=21").get("items").size()).isEqualTo(20);
         JsonNode all = discoveryPage(viewer, "?limit=100");
         assertThat(all.get("items").size()).isEqualTo(21);
         assertThat(all.get("nextCursor").isNull()).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 19, 20, 100, 101})
+    void bothListsEnforcePageSize(int limit) throws Exception {
+        for (String path : List.of("/api/v1/challenges", "/api/v1/challenges/me")) {
+            var response = mvc().perform(MockMvcRequestBuilders.get(path).param("limit", String.valueOf(limit))
+                    .header("Authorization", bearer(UUID.randomUUID())));
+            if (limit >= 20 && limit <= 100) {
+                response.andExpect(status().isOk());
+            } else {
+                response.andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value("invalid_request"));
+            }
+        }
     }
 
     private static void assertEmptyPage(JsonNode page) {
@@ -432,9 +450,71 @@ class ChallengeServiceApplicationTest {
         assertThat(page.get("nextCursor").isNull()).isTrue();
     }
 
+    @Test
+    @Transactional
+    void personalPagesUseMembershipAndKeepTheFullRoster(@Autowired DataSource database,
+                                                         @Autowired JdbcClient jdbc) throws Exception {
+        new ResourceDatabasePopulator(new ClassPathResource("discovery/groups.sql")).execute(database);
+        UUID author = UUID.fromString("00000000-0000-0000-0000-000000000100");
+        UUID member = UUID.fromString("00000000-0000-0000-0000-000000000200");
+        jdbc.sql("UPDATE challenges SET mode='HEAD_TO_HEAD', max_participants=2 WHERE title='Already joined'").update();
+        jdbc.sql("UPDATE challenges SET scheduled_start_at=now() WHERE title='Unlimited'").update();
+
+        JsonNode first = discoveryPage(author, "/me");
+        assertThat(first.get("items").size()).isEqualTo(20);
+        JsonNode duel = first.get("items").get(0);
+        assertThat(duel.get("mode").asString()).isEqualTo("HEAD_TO_HEAD");
+        assertThat(duel.get("isCreator").asBoolean()).isTrue();
+        assertThat(duel.get("joined").asInt()).isEqualTo(2);
+        assertThat(first.get("nextCursor")).isEqualTo(first.get("items").get(19).get("challengeId"));
+        JsonNode last = discoveryPage(author, "/me?cursor=" + first.get("nextCursor").asString());
+        assertThat(last.get("items").size()).isEqualTo(4);
+        assertThat(last.get("items").get(0).get("challengeId").asString()).isEqualTo(new UUID(0, 22).toString());
+        assertThat(last.get("items").get(3).get("maxParticipants").isNull()).isTrue();
+        assertThat(last.get("nextCursor").isNull()).isTrue();
+
+        JsonNode joined = discoveryPage(member, "/me").get("items");
+        assertThat(joined.size()).isOne();
+        assertThat(joined.get(0).get("challengeId")).isEqualTo(duel.get("challengeId"));
+        assertThat(joined.get(0).get("isCreator").asBoolean()).isFalse();
+        assertThat(joined.get(0).get("participationStatus").asString()).isEqualTo("JOINED");
+        assertEmptyPage(discoveryPage(UUID.randomUUID(), "/me"));
+        jdbc.sql("UPDATE challenge_join_operations SET status='FAILED', failure_code='insufficient_coins'").update();
+        assertThat(discoveryPage(member, "/me").get("items")).isEqualTo(joined);
+
+        jdbc.sql("UPDATE challenges SET status='ACTIVE' WHERE title='Unlimited'").update();
+        jdbc.sql("""
+            UPDATE challenge_participants SET status=CASE WHEN user_id=? THEN 'ACTIVE' ELSE 'ELIMINATED' END
+            WHERE challenge_id=?
+            """).param(author).param(new UUID(0, 25)).update();
+        UUID eliminated = jdbc.sql("SELECT user_id FROM challenge_participants WHERE challenge_id=? AND status='ELIMINATED'")
+            .param(new UUID(0, 25)).query(UUID.class).single();
+        String unlimitedPage = "/me?cursor=" + new UUID(0, 24);
+        assertThat(discoveryPage(author, unlimitedPage).get("items").get(0).get("participationStatus").asString())
+            .isEqualTo("ACTIVE");
+        JsonNode eliminatedRow = discoveryPage(eliminated, "/me").get("items").get(0);
+        assertThat(eliminatedRow.get("participationStatus").asString()).isEqualTo("ELIMINATED");
+        assertThat(eliminatedRow.get("joined").asInt()).isEqualTo(2);
+        jdbc.sql("UPDATE challenges SET status='FINISHED' WHERE title='Unlimited'").update();
+        assertEmptyPage(discoveryPage(author, unlimitedPage));
+        assertEmptyPage(discoveryPage(eliminated, "/me"));
+    }
+
+    @Test
+    void personalListRequiresAuthenticationAndReportsDatabaseFailure() throws Exception {
+        String path = "/api/v1/challenges/me";
+        mvc().perform(MockMvcRequestBuilders.get(path)).andExpect(status().isUnauthorized());
+        CommitFaultDriver.fault.set(CommitFaultDriver.Fault.OFFLINE);
+        try {
+            mvc().perform(MockMvcRequestBuilders.get(path).header("Authorization", bearer(UUID.randomUUID())))
+                .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.error.code").value("service_unavailable"));
+        } finally {
+            CommitFaultDriver.fault.remove();
+        }
+    }
+
     @ParameterizedTest
-    @ValueSource(strings = {"limit=0", "limit=101", "limit=x", "cursor=1-1-1-1-1",
-        "cursor=", "cursor=invalid"})
+    @ValueSource(strings = {"limit=0", "limit=101", "limit=x", "cursor=invalid"})
     void discoveryRejectsInvalidPage(String query) throws Exception {
         mvc().perform(MockMvcRequestBuilders.get("/api/v1/challenges?" + query)
                 .header("Authorization", bearer(UUID.randomUUID())))
@@ -546,12 +626,10 @@ class ChallengeServiceApplicationTest {
             .header("Authorization", bearer(failed.getCreatorUserId()));
         mvc.perform(failure).andExpect(MockMvcResultMatchers.status().isOk())
             .andExpect(MockMvcResultMatchers.jsonPath("$.error.code").value("insufficient_coins"));
-        for (String invalidId : List.of("invalid-uuid", "1-1-1-1-1", "1-1-8000-1-1")) {
-            mvc.perform(MockMvcRequestBuilders.get(path + invalidId)
-                    .header("Authorization", bearer(op.getCreatorUserId())))
-                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value("invalid_request"))
-                .andExpect(result -> assertThat(result.getResolvedException()).isInstanceOf(MethodArgumentTypeMismatchException.class));
-        }
+        mvc.perform(MockMvcRequestBuilders.get(path + "invalid-uuid")
+                .header("Authorization", bearer(op.getCreatorUserId())))
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value("invalid_request"))
+            .andExpect(result -> assertThat(result.getResolvedException()).isInstanceOf(MethodArgumentTypeMismatchException.class));
         String previous = null;
         UUID requestId = UUID.randomUUID();
         for (UUID id : List.of(op.getId(), UUID.randomUUID())) {

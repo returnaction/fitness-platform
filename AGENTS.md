@@ -24,7 +24,9 @@ For every new or revised specification, describe each new database table and eac
 
 ### Active specification
 
-Active: [026 — My challenges](specs/026-my-challenges/spec.md) on `53-challenge-drafts-spec`. Status: `in-progress`.
+Active: none.
+
+[Completed specification 026 and Android verification](specs/026-my-challenges/tasks.md#приёмка-10-декабря-2026).
 
 [Completed specification 025 and Android verification](specs/025-mobile-challenge-discovery-and-join/tasks.md#приёмка-t006-на-android-9-декабря-2026).
 

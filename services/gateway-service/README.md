@@ -1,13 +1,13 @@
 # Gateway Service
 
 Реализация [Spec 012](../../specs/012-gateway-refactor/spec.md).
-Настройки валидируются при запуске. Тринадцать операций каталога проксируются после
+Настройки валидируются при запуске. Gateway проксирует запросы после
 загрузки ключей и проверок доступа: пять auth-операций в Identity, GET/PUT
 `/api/v1/accounts/me` в Accounts по [Spec 014](../../specs/014-accounts-profile/spec.md)
 и три операции Coins: GET `/api/v1/coins/me` по [Spec 017](../../specs/017-coins-wallet-realtime/spec.md),
 GET `/api/v1/coins/daily-reward/status` и POST `/api/v1/coins/daily-reward/claims`.
 Защищённый GET `/api/v1/exercise-catalog` возвращает полный каталог упражнений по [Spec 007](../../specs/007-exercise-catalog-readonly-mvp/spec.md).
-Через Gateway игрок может опубликовать челлендж, получить список и карточку, вступить в группу и узнать результат своей операции. Все пять маршрутов требуют действующей сессии. Локальный адрес Challenge задаёт `CHALLENGE_HTTP_BASE_URL=http://127.0.0.1:8083`. [Маршруты и ответы Challenge](../challenge-service/README.md#api-для-приложения)
+Через Gateway игрок может опубликовать челлендж, посмотреть доступные челленджи (`GET /api/v1/challenges`) и свои текущие участия (`GET /api/v1/challenges/me`), открыть карточку, вступить в группу и узнать результат своей операции. Все эти маршруты требуют действующей сессии. Локальный адрес Challenge задаёт `CHALLENGE_HTTP_BASE_URL=http://127.0.0.1:8083`. [Маршруты и ответы Challenge](../challenge-service/README.md#api-для-приложения)
 
 GET/PUT профиля реализованы в Accounts и проверены сквозным сценарием через Gateway
 на временной тестовой среде (Spec 014 T009).
@@ -54,15 +54,11 @@ Management работает только на отдельном loopback-пор
 
 После загрузки повторов и обновления ключей нет; отказ Identity не снимает
 готовность Gateway. Остановка отменяет текущую загрузку/ожидание повтора.
-После готовности каталог допускает POST register/login/refresh/logout/logout-all
-под /api/v1/auth/ и GET/PUT /api/v1/accounts/me, GET /api/v1/coins/me,
-GET /api/v1/coins/daily-reward/status, POST /api/v1/coins/daily-reward/claims и GET /api/v1/exercise-catalog.
-Неизвестный путь даёт 404, неверный метод — 405 с Allow: POST для auth,
-Allow: GET, PUT для профиля, Allow: GET для каталога упражнений, баланса и статуса Coins,
-Allow: POST для claim, наличие query string — 400 (включая пустой вопросительный знак).
+После загрузки ключей доступны маршруты из [OpenAPI Gateway](../../contracts/openapi/gateway-v1.yaml).
+Неизвестный путь даёт 404, неподдерживаемый метод — 405 с допустимыми методами в заголовке `Allow`.
+Оба списка челленджей принимают необязательные параметры `limit` (20–100, по умолчанию 20) и `cursor` (UUID из `nextCursor`). Посторонний или повторный параметр, пустая строка запроса и параметры на остальных маршрутах дают 400.
 OPTIONS не получает исключения для preflight; разрешающие CORS-заголовки отсутствуют.
-Локальная проверка JWT подключена для logout-all, обоих маршрутов профиля,
-каталога упражнений, баланса, статуса и claim Coins: ES256, kid из загруженного
+Для каждого защищённого маршрута Gateway проверяет JWT: ES256, kid из загруженного
 набора, issuer/audience, обязательные UUID/даты и формат roles. Неизвестный kid
 даёт 401 без сетевой загрузки. Публичные операции пропускают JWT decoder.
 После корректного JWT выполняется CheckSession по переиспользуемому mTLS-каналу:

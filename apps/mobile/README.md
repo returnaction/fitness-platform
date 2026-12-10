@@ -1,6 +1,19 @@
 # Fitness App Mobile
 
-Android Flutter client for the Java/Spring auth API through Gateway Service.
+Android Flutter client for the fitness platform. It calls the backend through Gateway Service.
+
+## Challenges
+
+Open **Challenges → Find** to browse challenges accepting players. **My challenges**
+shows current public challenges you created or joined. A full duel stays in your
+list. If you are eliminated while a challenge is running, its row and detail
+screen show **You were eliminated**. Finished challenges disappear from the list
+on refresh.
+
+Each list has its own **Load more** button while another page is available.
+Opening a row shows the program and participants. See the [My challenges
+specification](../../specs/026-my-challenges/spec.md) and [Android acceptance
+results](../../specs/026-my-challenges/tasks.md#приёмка-10-декабря-2026).
 
 ## Backend prerequisites
 
@@ -18,25 +31,12 @@ approved local configuration and referenced secrets from the existing checkout,
 preserving relative paths. Do not overwrite existing configuration or commit
 secrets. Switching branches inside the same checkout normally keeps these files.
 
-Build the four services:
-
-```powershell
-.\mvnw.cmd -pl services/accounts-service,services/coins-service,services/identity-service,services/gateway-service -am package
-```
-
-Run each command in a separate terminal, from the repository root so that
-relative configuration and certificate paths resolve correctly:
-
-```powershell
-java -jar services/accounts-service/target/accounts-service-0.1.0-SNAPSHOT.jar --spring.profiles.active=local
-java -jar services/coins-service/target/coins-service-0.1.0-SNAPSHOT.jar --spring.profiles.active=local
-java -jar services/identity-service/target/identity-service-0.1.0-SNAPSHOT.jar --spring.profiles.active=local
-java -jar services/gateway-service/target/gateway-service-0.1.0-SNAPSHOT.jar --spring.profiles.active=local
-```
-
-Service startup can apply Liquibase migrations to the configured databases;
-use the agreed local test databases. Check Gateway management on the host at
-`http://127.0.0.1:8089/actuator/health`; the app uses API port 8088 only.
+For challenge discovery, creation and participation, start Challenge and
+Exercise Catalog alongside Accounts, Coins, Identity and Gateway. Follow the
+[local setup guide](../../LOCAL-SETUP.md) for the build and startup commands.
+Service startup can apply Liquibase migrations to the configured databases.
+Use the agreed local test databases. The app uses the Gateway API port (8088
+by default). Check Gateway health on its configured management port.
 
 ## Local Android Emulator
 
@@ -136,7 +136,7 @@ APK build, followed by physical SM-S938B / Android 16 scenarios. See
 [Spec 015 verification](../../specs/015-mobile-profile/verification.md) for actual
 results, injected failures and limitations. Automatic formatting is disabled
 per AGENTS.md. Local Gateway management in that run used port 9088; use your
-configured management port rather than assuming the 8089 example above.
+configured management port for health checks.
 
 Spec 015 was closed on 2026-11-14 at the user's request. Known issue outside its
 closing scope: registration can display an error despite creating the account;
