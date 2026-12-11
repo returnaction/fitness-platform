@@ -15,6 +15,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -70,6 +71,13 @@ public class ChallengeDayEntity {
     /** Возвращает опубликованные задания в порядке позиции. */
     public List<ChallengeTaskEntity> getTasks() {
         return List.copyOf(tasks);
+    }
+
+    /** Отсчитывает полные 24 часа на каждый день от общего начала турнира. */
+    void scheduleFromStart(Instant startedAt) {
+        opensAt = startedAt.plus(dayNumber - 1L, ChronoUnit.DAYS);
+        deadlineAt = opensAt.plus(1, ChronoUnit.DAYS);
+        updatedAt = startedAt;
     }
 
     /** Добавляет задание в этот день программы. */

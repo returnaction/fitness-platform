@@ -5,6 +5,7 @@ import io.github.returnaction.fitness.challenge.join.exception.JoinRejectedExcep
 import io.github.returnaction.fitness.challenge.discovery.service.ChallengeQueryService;
 import io.github.returnaction.fitness.challenge.program.repository.JoinOperationRepository;
 import io.github.returnaction.fitness.challenge.join.service.JoinTransactions;
+import io.github.returnaction.fitness.challenge.start.service.ChallengeStartService;
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeEntity;
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeVisibility;
 import io.github.returnaction.fitness.challenge.program.repository.ChallengeParticipantRepository;
@@ -43,7 +44,8 @@ class JoinVisibilityTest {
         when(group.getVisibility()).thenReturn(ChallengeVisibility.PRIVATE);
         when(operations.hasPending(player, groupId)).thenReturn(true);
 
-        var transactions = new JoinTransactions(operations, challenges, mock(ChallengeParticipantRepository.class));
+        var transactions = new JoinTransactions(operations, challenges, mock(ChallengeParticipantRepository.class),
+            mock(ChallengeStartService.class));
         var failure = assertThrows(JoinRejectedException.class, () -> transactions.register(player, groupId, newKey));
         assertEquals("challenge_not_found", failure.getMessage());
     }

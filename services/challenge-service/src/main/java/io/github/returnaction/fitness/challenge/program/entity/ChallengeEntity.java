@@ -145,6 +145,23 @@ public class ChallengeEntity {
         return day;
     }
 
+    /** Фиксирует фактическое начало и назначает сроки сохранённым дням программы. */
+    public void start(Instant now) {
+        if (status != ChallengeStatus.OPEN || days.size() != durationDays) {
+            throw new IllegalStateException("Expected an open challenge with a complete program");
+        }
+        for (int i = 0; i < days.size(); i++) {
+            ChallengeDayEntity day = days.get(i);
+            if (day.getDayNumber() != i + 1) {
+                throw new IllegalStateException("Expected consecutive program days starting at 1");
+            }
+            day.scheduleFromStart(now);
+        }
+        status = ChallengeStatus.ACTIVE;
+        startedAt = now;
+        updatedAt = now;
+    }
+
     /** Создаёт участие автора с первым номером вступления в опубликованный челлендж. */
     public ChallengeParticipantEntity createAuthorParticipation(Instant now) {
         return new ChallengeParticipantEntity(this, creatorUserId, 1L, now);

@@ -12,6 +12,7 @@ import io.github.returnaction.fitness.challenge.program.entity.ChallengeVisibili
 import io.github.returnaction.fitness.challenge.publication.exception.IdempotencyKeyConflictException;
 import io.github.returnaction.fitness.challenge.program.repository.ChallengeParticipantRepository;
 import io.github.returnaction.fitness.challenge.program.repository.ChallengeRepository;
+import io.github.returnaction.fitness.challenge.start.service.ChallengeStartService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,14 +24,15 @@ import static io.github.returnaction.fitness.challenge.program.entity.ChallengeJ
 
 /** Выполняет локальные переходы попытки между обращениями к Coins. */
 @Service
-@Transactional
 @RequiredArgsConstructor
 public class JoinTransactions {
     private final JoinOperationRepository operations;
     private final ChallengeRepository challenges;
     private final ChallengeParticipantRepository participants;
+    private final ChallengeStartService startService;
 
     /** Ищет ключ прежде условий набора, включая повтор во время ожидания блокировки. */
+    @Transactional
     public JoinAttemptResult register(UUID player, UUID challengeId, UUID key) {
         Optional<ChallengeJoinOperationEntity> existing = operations.findByUserIdAndIdempotencyKey(player, key);
         if (existing.isPresent()) {
@@ -49,7 +51,7 @@ public class JoinTransactions {
         if (operations.hasPending(player, challengeId)) {
             throw new JoinRejectedException("join_in_progress");
         }
-        String reason = rejection(group, player, operations.databaseTime());
+        String reason = rejection(group, player, operations.databaseTime(), "recruitment_closed");
         if (reason != null) {
             throw new JoinRejectedException(reason);
         }
@@ -74,6 +76,7 @@ public class JoinTransactions {
     }
 
     /** Проверяет срок перед первым резервом. Для потерянного ответа повторяет исходную команду. */
+    @Transactional
     public Optional<ChallengeJoinOperationEntity> claimRpc(UUID id, Phase expectedPhase) {
         ChallengeJoinOperationEntity attempt = operations.lockOperation(id);
         Instant now = operations.databaseTime();
@@ -97,6 +100,7 @@ public class JoinTransactions {
     }
 
     /** Записывает ответ только пока попытка ждёт резерва. */
+    @Transactional
     public void reserved(UUID id, UUID hold) {
         ChallengeJoinOperationEntity operation = operations.lockOperation(id);
         if (operation.getStatus() == PENDING_RESERVE) {
@@ -105,6 +109,7 @@ public class JoinTransactions {
     }
 
     /** Сохраняет окончательный отказ Coins для последующих повторов ключа. */
+    @Transactional
     public void insufficientFunds(UUID id) {
         ChallengeJoinOperationEntity operation = operations.lockOperation(id);
         if (operation.getStatus() == PENDING_RESERVE) {
@@ -113,6 +118,7 @@ public class JoinTransactions {
     }
 
     /** Coins подтвердил резерв другой команды. Сохраняет отказ с учётом уже записанного участия. */
+    @Transactional
     public void rejectConflictingReservation(UUID id) {
         ChallengeJoinOperationEntity operation = operations.lockOperation(id);
         if (operation.getStatus() == PENDING_RESERVE) {
@@ -122,6 +128,7 @@ public class JoinTransactions {
     }
 
     /** Останавливает автоматические повторы при постоянной ошибке RPC. */
+    @Transactional
     public void awaitReview(UUID id, Phase expected) {
         ChallengeJoinOperationEntity operation = operations.lockOperation(id);
         if (operation.getStatus() == expected) {
@@ -130,6 +137,7 @@ public class JoinTransactions {
     }
 
     /** Под блокировками попытки и группы фиксирует либо участие, либо команду возврата. */
+    @Transactional
     public void confirmParticipationOrPrepareRelease(UUID attemptId) {
         ChallengeJoinOperationEntity operation = operations.lockOperation(attemptId);
         if (operation.getStatus() != RESERVED) {
@@ -137,17 +145,21 @@ public class JoinTransactions {
         }
         ChallengeEntity group = challenges.lockForJoin(operation.getChallengeId()).orElseThrow();
         Instant checkedAt = operations.databaseTime();
-        String reason = rejection(group, operation.getUserId(), checkedAt);
+        // Если последнее место уже запустило турнир, эта попытка должна вернуть свой резерв.
+        String closedReason = group.getStatus() == ChallengeStatus.ACTIVE && group.getStartMode() == ChallengeStartMode.WHEN_FULL
+            ? "challenge_full" : "recruitment_closed";
+        String reason = rejection(group, operation.getUserId(), checkedAt, closedReason);
         if (reason != null) {
             operation.release(reason, checkedAt);
         } else {
             participants.save(group.join(operation.getUserId(), checkedAt));
             operation.confirm();
+            startService.startWhenFull(group, checkedAt);
         }
     }
 
     /** Проверяет доступность набора для конкретного игрока в момент проверки. */
-    private String rejection(ChallengeEntity group, UUID player, Instant now) {
+    private String rejection(ChallengeEntity group, UUID player, Instant now, String closedReason) {
         if (group.getVisibility() != ChallengeVisibility.PUBLIC) {
             return "challenge_not_found";
         }
@@ -155,7 +167,7 @@ public class JoinTransactions {
             return "already_joined";
         }
         if (group.getStatus() != ChallengeStatus.OPEN) {
-            return "recruitment_closed";
+            return closedReason;
         }
         if (expired(group, now)) {
             return "scheduled_start_passed";
@@ -173,6 +185,7 @@ public class JoinTransactions {
     }
 
     /** После подтверждения Coins завершает ранее начатый возврат. */
+    @Transactional
     public void released(UUID id) {
         ChallengeJoinOperationEntity operation = operations.lockOperation(id);
         if (operation.getStatus() == RELEASING) {

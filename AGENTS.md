@@ -83,6 +83,8 @@ server does not make separate servers fault tolerant.
 
 ## How to Work
 
+- If a project check requires Docker and Docker Desktop is stopped, start it
+  without asking the user. Wait until `docker info` succeeds, then run the check.
 - Before changing deployment files or preparing a release, read
   [the deployment guide](deployment/README.md). Follow its existing-service
   and new-service checklists, and update it when the deployment mechanism changes.

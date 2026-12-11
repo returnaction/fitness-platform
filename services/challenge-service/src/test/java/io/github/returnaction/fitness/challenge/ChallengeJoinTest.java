@@ -10,12 +10,15 @@ import io.github.returnaction.fitness.challenge.discovery.client.AccountsProfile
 import io.github.returnaction.fitness.challenge.discovery.dto.ParticipantProfile;
 import io.github.returnaction.fitness.challenge.publication.client.catalog.ExerciseCatalogClient;
 import io.github.returnaction.fitness.challenge.join.service.JoinTransactions;
+import io.github.returnaction.fitness.challenge.program.repository.ChallengeRepository;
+import io.github.returnaction.fitness.challenge.start.service.ChallengeStartService;
 import io.github.returnaction.fitness.challenge.publication.client.coins.CoinReservationClient;
 import io.github.returnaction.fitness.challenge.shared.web.RequestIdFilter;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.*;
 import io.grpc.Status;
 import jakarta.servlet.Filter;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -43,6 +46,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.WebApplicationContext;
@@ -93,8 +97,12 @@ class ChallengeJoinTest {
         jdbc.sql("""
             insert into challenges (id, creator_user_id, title, mode, stake_amount, min_participants,
                 max_participants, duration_days, start_mode, extension_max_count, next_join_sequence)
-            values (?, ?, 'Join test', 'GROUP', 10, 2, 2, 1, 'WHEN_FULL', 0, 2)
+            values (?, ?, 'Join test', 'GROUP', 10, 2, 2, 3, 'WHEN_FULL', 0, 2)
             """).param(group).param(author).update();
+        jdbc.sql("""
+            insert into challenge_days (id, challenge_id, day_number)
+            select gen_random_uuid(), ?, n from generate_series(1,3) as n
+            """).param(group).update();
         jdbc.sql("""
             insert into challenge_participants (id, challenge_id, user_id, joined_at, join_sequence)
             values (gen_random_uuid(), ?, ?, now(), 1)
@@ -270,11 +278,20 @@ class ChallengeJoinTest {
 
     @Test
     void twoReservedPlayersRaceForLastSeatAndLoserRecoversLostReleaseReply() throws Exception {
+        jdbc.sql("update challenges set mode='HEAD_TO_HEAD', stake_amount=100 where id=?").param(group).update();
+        jdbc.sql("""
+            insert into challenge_tasks (id, challenge_day_id, position, exercise_id, variation_id, target_value,
+                                         target_snapshot, exercise_snapshot)
+            select gen_random_uuid(), id, 1, 1, 1, 10, '{"metric":"REPETITIONS","value":10,"unit":"REP"}',
+                   '{"schemaVersion":1,"exerciseId":1,"variationId":1,"exerciseName":"Squat","variationName":"Classic"}'
+            from challenge_days where challenge_id=?
+            """).param(group).update();
+        var program = taskDays();
         UUID other = UUID.randomUUID();
         UUID otherKey = UUID.randomUUID();
         var bothReserved = new CyclicBarrier(2);
         var holds = Map.of(player, hold, other, UUID.randomUUID());
-        when(coins.reserve(any(), any(), eq(group), eq(10L))).thenAnswer(call -> {
+        when(coins.reserve(any(), any(), eq(group), eq(100L))).thenAnswer(call -> {
             bothReserved.await(15, TimeUnit.SECONDS);
             return reserved(call.getArgument(0), holds.get(call.<UUID>getArgument(1)));
         });
@@ -289,6 +306,21 @@ class ChallengeJoinTest {
                 .containsExactlyInAnyOrder(200, 202);
             UUID loser = first.get() == 202 ? player : other;
             UUID winner = loser.equals(player) ? other : player;
+            Instant start = assertStarted(2);
+            assertThat(taskDays()).hasSize(3).isEqualTo(program);
+            assertThat(jdbc.sql("""
+                select sum(c.stake_amount) from challenge_participants p join challenges c on c.id=p.challenge_id
+                where c.id=? and p.status='ACTIVE'
+                """).param(group).query(Long.class).single()).isEqualTo(200);
+            assertThat(jdbc.sql("select status from challenge_join_operations where id=?")
+                .param(operation(winner)).query(String.class).single()).isEqualTo("CONFIRMED");
+            for (UUID member : List.of(author, winner)) {
+                mvc.perform(get("/api/v1/challenges/me").header("Authorization", bearer(member)))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].status").value("ACTIVE"))
+                    .andExpect(jsonPath("$.items[0].participationStatus").value("ACTIVE"));
+            }
+            join(UUID.randomUUID(), group, UUID.randomUUID()).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("recruitment_closed"));
             assertThat(jdbc.sql("select user_id from challenge_participants where challenge_id=?")
                 .param(group).query(UUID.class).list()).containsExactlyInAnyOrder(author, winner);
             UUID id = operation(loser);
@@ -296,6 +328,8 @@ class ChallengeJoinTest {
                 .param(id).query(UUID.class).single();
             read(loser, id, key).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PENDING"))
                 .andExpect(jsonPath("$.error").doesNotExist());
+            join(loser, group, loser.equals(player) ? key : otherKey).andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.operationId").value(id.toString()));
             retry(id);
             read(loser, id, key).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("FAILED"))
                 .andExpect(jsonPath("$.error.code").value("challenge_full"));
@@ -306,10 +340,84 @@ class ChallengeJoinTest {
                 .andExpect(jsonPath("$.participationStatus").value("JOINED"));
             assertThat(participants()).isEqualTo(2);
             verify(coins, times(2)).release(release, holds.get(loser), group, ReleaseReason.JOIN_NOT_CONFIRMED);
-            verify(coins).reserve(operation(winner), winner, group, 10);
-            verify(coins).reserve(id, loser, group, 10);
+            assertThat(assertStarted(2)).isEqualTo(start);
+            verify(coins).reserve(operation(winner), winner, group, 100);
+            verify(coins).reserve(id, loser, group, 100);
             verifyNoMoreInteractions(coins);
         }
+    }
+
+    private List<Map<String, Object>> taskDays() {
+        return jdbc.sql("""
+            select t.id, t.challenge_day_id from challenge_tasks t join challenge_days d on d.id=t.challenge_day_id
+            where d.challenge_id=? order by d.day_number, t.position
+            """).param(group).query().listOfRows();
+    }
+
+    private Instant assertStarted(int size) {
+        Instant start = jdbc.sql("select started_at from challenges where id=? and status='ACTIVE'")
+            .param(group).query(java.sql.Timestamp.class).single().toInstant();
+        assertThat(jdbc.sql("select status from challenge_participants where challenge_id=?")
+            .param(group).query(String.class).list()).hasSize(size).containsOnly("ACTIVE");
+        assertThat(jdbc.sql("""
+            select d.day_number from challenge_days d join challenges c on c.id=d.challenge_id
+            where c.id=? and d.opens_at=c.started_at + (d.day_number-1) * interval '24 hours'
+              and d.deadline_at=d.opens_at + interval '24 hours' order by d.day_number
+            """).param(group).query(Integer.class).list()).containsExactly(1, 2, 3);
+        return start;
+    }
+
+    private void assertWaiting(int size) {
+        assertThat(jdbc.sql("select status='OPEN' and started_at is null from challenges where id=?")
+            .param(group).query(Boolean.class).single()).isTrue();
+        assertThat(jdbc.sql("select status from challenge_participants where challenge_id=?")
+            .param(group).query(String.class).list()).hasSize(size).containsOnly("JOINED");
+        assertThat(jdbc.sql("select count(*) from challenge_days where challenge_id=? and opens_at is null and deadline_at is null")
+            .param(group).query(Integer.class).single()).isEqualTo(3);
+    }
+
+    @Test
+    void startRequiresCallerTransaction(@Autowired ChallengeRepository challenges,
+                                        @Autowired ChallengeStartService startService) {
+        var challenge = challenges.findById(group).orElseThrow();
+        assertThatThrownBy(() -> startService.startWhenFull(challenge, Instant.now()))
+            .isInstanceOf(IllegalTransactionStateException.class);
+        assertWaiting(1);
+    }
+
+    @Test
+    void startsFullChallengeOnlyOnce(@Autowired TransactionTemplate tx,
+                                     @Autowired ChallengeRepository challenges,
+                                     @Autowired ChallengeStartService startService) {
+        jdbc.sql("""
+            insert into challenge_participants (id, challenge_id, user_id, joined_at, join_sequence)
+            values (gen_random_uuid(), ?, ?, now(), 2)
+            """).param(group).param(player).update();
+        Instant now = Instant.parse("2026-12-11T16:05:00Z");
+        tx.executeWithoutResult(ignored -> startService.startWhenFull(challenges.lockForJoin(group).orElseThrow(), now));
+        assertThat(assertStarted(2)).isEqualTo(now);
+        tx.executeWithoutResult(ignored -> startService.startWhenFull(challenges.lockForJoin(group).orElseThrow(),
+            now.plusSeconds(60)));
+        assertThat(assertStarted(2)).isEqualTo(now);
+        verifyNoInteractions(coins);
+    }
+
+    @Test
+    void groupWaitsPastMinimumAndStartsWithSixthConfirmedMember() throws Exception {
+        jdbc.sql("update challenges set min_participants=3, max_participants=6 where id=?").param(group).update();
+        when(coins.reserve(any(), any(), eq(group), eq(10L)))
+            .thenAnswer(call -> reserved(call.getArgument(0), UUID.randomUUID()));
+        for (int size = 2; size <= 6; size++) {
+            UUID member = UUID.randomUUID();
+            join(member, group, UUID.randomUUID()).andExpect(status().isOk())
+                .andExpect(jsonPath("$.participationStatus").value("JOINED"));
+            verify(coins).reserve(operation(member), member, group, 10);
+            if (size < 6) {
+                assertWaiting(size);
+            }
+        }
+        assertStarted(6);
+        verifyNoMoreInteractions(coins);
     }
 
     @Test
@@ -393,6 +501,7 @@ class ChallengeJoinTest {
             transactions.confirmParticipationOrPrepareRelease(id);
             awaitDeadline();
         });
+        assertWaiting(2);
         join(player, group, key).andExpect(status().isOk());
         assertThat(jdbc.sql("""
             select p.joined_at < c.scheduled_start_at from challenge_participants p join challenges c on c.id=p.challenge_id
@@ -432,12 +541,22 @@ class ChallengeJoinTest {
             CommitFaultDriver.fault.remove();
         }
         boolean committed = fault == CommitFaultDriver.Fault.AFTER_COMMIT;
-        assertThat(participants()).isEqualTo(committed ? 2 : 1);
+        Instant initialStart = null;
+        if (committed) {
+            initialStart = assertStarted(2);
+        } else {
+            assertWaiting(1);
+            assertThat(jdbc.sql("select status from challenge_join_operations where id=?")
+                .param(id).query(String.class).single()).isEqualTo("RESERVED");
+        }
         read(player, id, key).andExpect(status().isOk())
             .andExpect(jsonPath("$.status").value(committed ? "SUCCEEDED" : "PENDING"));
         recoveryScheduler.recover();
         join(player, group, key).andExpect(status().isOk()).andExpect(jsonPath("$.participationStatus").value("JOINED"));
-        assertThat(participants()).isEqualTo(2);
+        Instant recoveredStart = assertStarted(2);
+        if (committed) {
+            assertThat(recoveredStart).isEqualTo(initialStart);
+        }
         verifyNoInteractions(coins);
     }
 
