@@ -17,6 +17,7 @@ import io.github.returnaction.fitness.challenge.shared.web.RequestIdFilter;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.*;
 import io.grpc.Status;
 import jakarta.servlet.Filter;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -25,6 +26,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -77,8 +79,10 @@ class ChallengeJoinTest {
     }
 
     @Autowired JdbcClient jdbc;
+    @Autowired Clock clock;
     @Autowired ChallengeJoinRecoveryScheduler recoveryScheduler;
     @Autowired JoinTransactions transactions;
+    @Autowired ChallengeStartService startService;
     @Autowired ObjectMapper mapper;
     @MockitoBean CoinReservationClient coins;
     @MockitoBean AccountsProfileClient profiles;
@@ -377,8 +381,7 @@ class ChallengeJoinTest {
     }
 
     @Test
-    void startRequiresCallerTransaction(@Autowired ChallengeRepository challenges,
-                                        @Autowired ChallengeStartService startService) {
+    void startRequiresCallerTransaction(@Autowired ChallengeRepository challenges) {
         var challenge = challenges.findById(group).orElseThrow();
         assertThatThrownBy(() -> startService.startWhenFull(challenge, Instant.now()))
             .isInstanceOf(IllegalTransactionStateException.class);
@@ -387,16 +390,15 @@ class ChallengeJoinTest {
 
     @Test
     void startsFullChallengeOnlyOnce(@Autowired TransactionTemplate tx,
-                                     @Autowired ChallengeRepository challenges,
-                                     @Autowired ChallengeStartService startService) {
+                                     @Autowired ChallengeRepository challenges) {
         jdbc.sql("""
             insert into challenge_participants (id, challenge_id, user_id, joined_at, join_sequence)
             values (gen_random_uuid(), ?, ?, now(), 2)
             """).param(group).param(player).update();
         Instant now = Instant.parse("2026-12-11T16:05:00Z");
-        tx.executeWithoutResult(ignored -> startService.startWhenFull(challenges.lockForJoin(group).orElseThrow(), now));
+        tx.executeWithoutResult(ignored -> startService.startWhenFull(challenges.lockById(group).orElseThrow(), now));
         assertThat(assertStarted(2)).isEqualTo(now);
-        tx.executeWithoutResult(ignored -> startService.startWhenFull(challenges.lockForJoin(group).orElseThrow(),
+        tx.executeWithoutResult(ignored -> startService.startWhenFull(challenges.lockById(group).orElseThrow(),
             now.plusSeconds(60)));
         assertThat(assertStarted(2)).isEqualTo(now);
         verifyNoInteractions(coins);
@@ -448,17 +450,17 @@ class ChallengeJoinTest {
         }
     }
 
-    private void scheduleGroup() {
+    private Instant scheduleGroup() {
+        Instant deadline = clock.instant().plusSeconds(3).truncatedTo(java.time.temporal.ChronoUnit.MICROS);
         jdbc.sql("""
-            update challenges set start_mode='AT_SCHEDULE', scheduled_start_at=clock_timestamp() + interval '3 seconds'
+            update challenges set start_mode='AT_SCHEDULE', scheduled_start_at=?
             where id=?
-            """).param(group).update();
+            """).param(java.sql.Timestamp.from(deadline)).param(group).update();
+        return deadline;
     }
 
-    private void awaitDeadline() {
-        Awaitility.await().pollInSameThread().atMost(Duration.ofSeconds(10)).until(() -> jdbc.sql("""
-            select clock_timestamp() >= scheduled_start_at from challenges where id=?
-            """).param(group).query(Boolean.class).single());
+    private void awaitDeadline(Instant deadline) {
+        Awaitility.await().pollInSameThread().atMost(Duration.ofSeconds(10)).until(() -> !clock.instant().isBefore(deadline));
     }
 
     @Test
@@ -467,19 +469,23 @@ class ChallengeJoinTest {
         transactions.reserved(id, hold);
         try (var pool = Executors.newSingleThreadExecutor()) {
             var decision = tx.execute(ignored -> {
-                scheduleGroup();
+                Instant deadline = scheduleGroup();
                 Future<?> waiting = pool.submit(() -> transactions.confirmParticipationOrPrepareRelease(id));
                 Awaitility.await().pollInSameThread().atMost(Duration.ofSeconds(10)).until(() -> jdbc.sql("""
                     select exists(select 1 from pg_locks where not granted and pg_backend_pid() = any(pg_blocking_pids(pid)))
-                        and clock_timestamp() < (select scheduled_start_at from challenges where id=?)
-                    """).param(group).query(Boolean.class).single());
-                awaitDeadline();
+                    """).query(Boolean.class).single());
+                assertThat(clock.instant()).isBefore(deadline);
+                awaitDeadline(deadline);
                 return waiting;
             });
             decision.get(15, TimeUnit.SECONDS);
         }
         assertThat(participants()).isOne();
         read(player, id, key).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PENDING"));
+        startService.startOrCancelChallenge(group);
+        assertThat(jdbc.sql("""
+            select user_id from challenge_participants where challenge_id=? and refund_status='PENDING'
+            """).param(group).query(UUID.class).list()).containsExactly(author);
         UUID release = jdbc.sql("select release_operation_id from challenge_join_operations where id=?")
             .param(id).query(UUID.class).single();
         when(coins.release(release, hold, group, ReleaseReason.JOIN_NOT_CONFIRMED)).thenReturn(
@@ -496,12 +502,20 @@ class ChallengeJoinTest {
     void timelySeatDecisionCommitsAfterDeadline(@Autowired TransactionTemplate tx) throws Exception {
         UUID id = transactions.register(player, group, key).operation().getId();
         transactions.reserved(id, hold);
-        tx.executeWithoutResult(ignored -> {
-            scheduleGroup();
-            transactions.confirmParticipationOrPrepareRelease(id);
-            awaitDeadline();
-        });
-        assertWaiting(2);
+        try (ExecutorService pool = Executors.newSingleThreadExecutor()) {
+            Future<?> start = tx.execute(ignored -> {
+                Instant deadline = scheduleGroup();
+                transactions.confirmParticipationOrPrepareRelease(id);
+                awaitDeadline(deadline);
+                Future<?> waiting = pool.submit(() -> startService.startOrCancelChallenge(group));
+                Awaitility.await().pollInSameThread().atMost(Duration.ofSeconds(10)).until(() -> jdbc.sql("""
+                    select exists(select 1 from pg_locks where not granted and pg_backend_pid() = any(pg_blocking_pids(pid)))
+                    """).query(Boolean.class).single());
+                return waiting;
+            });
+            start.get(15, TimeUnit.SECONDS);
+        }
+        assertStarted(2);
         join(player, group, key).andExpect(status().isOk());
         assertThat(jdbc.sql("""
             select p.joined_at < c.scheduled_start_at from challenge_participants p join challenges c on c.id=p.challenge_id

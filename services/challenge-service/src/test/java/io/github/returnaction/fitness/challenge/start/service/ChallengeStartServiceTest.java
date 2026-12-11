@@ -1,0 +1,226 @@
+package io.github.returnaction.fitness.challenge.start.service;
+
+import io.github.returnaction.fitness.challenge.discovery.client.AccountsProfileClient;
+import io.github.returnaction.fitness.challenge.program.entity.CancellationReason;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeEntity;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeMode;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeParticipantEntity;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeParticipantStatus;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeStartMode;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeStatus;
+import io.github.returnaction.fitness.challenge.program.entity.RefundStatus;
+import io.github.returnaction.fitness.challenge.program.repository.ChallengeParticipantRepository;
+import io.github.returnaction.fitness.challenge.program.repository.ChallengeRepository;
+import io.github.returnaction.fitness.challenge.publication.client.catalog.ExerciseCatalogClient;
+import io.github.returnaction.fitness.challenge.publication.client.coins.CoinReservationClient;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Comparator;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+@Testcontainers
+@SpringBootTest
+@ActiveProfiles("test")
+class ChallengeStartServiceTest {
+    private static final Instant NOW = Instant.parse("2026-12-11T19:05:00Z");
+    @Container
+    static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
+
+    @DynamicPropertySource
+    static void database(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", postgres::getJdbcUrl);
+        registry.add("spring.datasource.username", postgres::getUsername);
+        registry.add("spring.datasource.password", postgres::getPassword);
+    }
+
+    @Autowired ChallengeStartService service;
+    @Autowired ChallengeRepository challenges;
+    @Autowired ChallengeParticipantRepository participants;
+    @Autowired TransactionTemplate tx;
+    @Autowired JdbcClient jdbc;
+    @MockitoBean Clock clock;
+    @MockitoBean CoinReservationClient coins;
+    @MockitoBean AccountsProfileClient profiles;
+    @MockitoBean ExerciseCatalogClient catalog;
+    private final UUID author = UUID.randomUUID();
+
+    @BeforeEach
+    void setApplicationTime() {
+        when(clock.instant()).thenReturn(NOW);
+    }
+
+    @AfterEach
+    void noExternalCalls() {
+        verifyNoInteractions(coins, profiles, catalog);
+    }
+
+    @Test
+    void fullScheduledGroupWaitsUntilDeadline() {
+        UUID id = create(ChallengeMode.GROUP, 2, 3, 3, NOW.plusSeconds(600));
+        service.startOrCancelChallenge(id);
+        assertOpenWithoutRefunds(id, 3);
+    }
+
+    @Test
+    void scheduledDecisionSkipsWhenFullAndMissingChallenges() {
+        UUID id = create(ChallengeMode.GROUP, 2, 2, 2, null);
+        service.startOrCancelChallenge(UUID.randomUUID());
+        service.startOrCancelChallenge(id);
+        assertOpenWithoutRefunds(id, 2);
+    }
+
+    @Test
+    void lateGroupStartsAtApplicationTimeWithNoUpperLimit() {
+        Instant scheduledAt = NOW.minus(Duration.ofMinutes(5));
+        UUID id = create(ChallengeMode.GROUP, 3, null, 3, scheduledAt);
+        service.startOrCancelChallenge(id);
+        ChallengeEntity started = challenges.findById(id).orElseThrow();
+        assertThat(started.getStatus()).isEqualTo(ChallengeStatus.ACTIVE);
+        assertThat(started.getCancellationReason()).isNull();
+        assertThat(started.getScheduledStartAt()).isEqualTo(scheduledAt);
+        assertThat(started.getStartedAt()).isEqualTo(NOW);
+        assertThat(jdbc.sql("""
+            select day_number from challenge_days where challenge_id=?
+            and opens_at = ?::timestamptz + (day_number - 1) * interval '24 hours'
+            and deadline_at = opens_at + interval '24 hours' order by day_number
+            """).param(id).param(java.sql.Timestamp.from(started.getStartedAt())).query(Integer.class).list())
+            .containsExactly(1, 2);
+        assertThat(members(id)).hasSize(3).allSatisfy(member -> {
+            assertThat(member.getStatus()).isEqualTo(ChallengeParticipantStatus.ACTIVE);
+            assertThat(member.getRefundStatus()).isNull();
+        });
+        service.startOrCancelChallenge(id);
+        assertThat(challenges.findById(id).orElseThrow().getStartedAt()).isEqualTo(started.getStartedAt());
+    }
+
+    @Test
+    void cancelsGroupAndAssignsOneRefundPerMemberIncludingAuthor() {
+        UUID id = create(ChallengeMode.GROUP, 3, 6, 2, NOW.minusSeconds(1));
+        long originalVersion = challenges.findById(id).orElseThrow().getVersion();
+        List<UUID> users = members(id).stream().map(ChallengeParticipantEntity::getUserId).toList();
+        assertThat(users).contains(author);
+        service.startOrCancelChallenge(id);
+        ChallengeEntity cancelled = challenges.findById(id).orElseThrow();
+        assertThat(cancelled.getStatus()).isEqualTo(ChallengeStatus.CANCELLED);
+        assertThat(cancelled.getCancellationReason()).isEqualTo(CancellationReason.INSUFFICIENT_PARTICIPANTS);
+        assertThat(cancelled.getStartedAt()).isNull();
+        assertThat(cancelled.getVersion()).isEqualTo(originalVersion + 1);
+        assertDaysWithoutDates(id);
+        List<ChallengeParticipantEntity> after = members(id);
+        assertThat(after).extracting(ChallengeParticipantEntity::getUserId).containsExactlyInAnyOrderElementsOf(users);
+        assertThat(after).allSatisfy(member -> {
+            assertThat(member.getStatus()).isEqualTo(ChallengeParticipantStatus.JOINED);
+            assertThat(member.getRefundStatus()).isEqualTo(RefundStatus.PENDING);
+            assertThat(member.getRefundNextAttemptAt()).isEqualTo(cancelled.getUpdatedAt());
+            assertThat(member.getUpdatedAt()).isEqualTo(cancelled.getUpdatedAt());
+            assertThat(member.getVersion()).isEqualTo(1L);
+        });
+        List<UUID> commands = after.stream().map(ChallengeParticipantEntity::getRefundOperationId).toList();
+        assertThat(commands).hasSize(2).doesNotContainNull().doesNotHaveDuplicates();
+        service.startOrCancelChallenge(id);
+        List<ChallengeParticipantEntity> repeated = members(id);
+        assertThat(repeated).extracting(ChallengeParticipantEntity::getRefundOperationId).containsExactlyElementsOf(commands);
+        assertThat(repeated).allSatisfy(member -> {
+            assertThat(member.getVersion()).isEqualTo(1L);
+            assertThat(member.getRefundNextAttemptAt()).isEqualTo(cancelled.getUpdatedAt());
+        });
+        assertThat(challenges.findById(id).orElseThrow().getVersion()).isEqualTo(cancelled.getVersion());
+    }
+
+    @Test
+    void duelRequiresBothParticipantsAtExactDeadline() {
+        UUID alone = create(ChallengeMode.HEAD_TO_HEAD, 2, 2, 1, NOW);
+        UUID full = create(ChallengeMode.HEAD_TO_HEAD, 2, 2, 2, NOW);
+        service.startOrCancelChallenge(alone);
+        assertThat(challenges.findById(alone).orElseThrow().getStatus()).isEqualTo(ChallengeStatus.CANCELLED);
+        assertThat(members(alone)).singleElement().satisfies(member -> {
+            assertThat(member.getUserId()).isEqualTo(author);
+            assertThat(member.getRefundStatus()).isEqualTo(RefundStatus.PENDING);
+        });
+        assertOpenWithoutRefunds(full, 2);
+        service.startOrCancelChallenge(full);
+        assertThat(challenges.findById(full).orElseThrow().getStatus()).isEqualTo(ChallengeStatus.ACTIVE);
+    }
+
+    @Test
+    void refundWriteFailureRollsBackCancellation() {
+        UUID id = create(ChallengeMode.GROUP, 3, 6, 2, NOW.minusSeconds(1));
+        // Сбой UPDATE в тестовой БД после записи отмены и до фиксации возвратов.
+        jdbc.sql("alter table challenge_participants add constraint test_refund_failure "
+            + "check (challenge_id <> '" + id + "' or refund_status is null) not valid").update();
+        try {
+            assertThatThrownBy(() -> service.startOrCancelChallenge(id)).isInstanceOf(DataIntegrityViolationException.class);
+            assertOpenWithoutRefunds(id, 2);
+        } finally {
+            jdbc.sql("alter table challenge_participants drop constraint test_refund_failure").update();
+        }
+        service.startOrCancelChallenge(id);
+        assertThat(members(id)).extracting(ChallengeParticipantEntity::getRefundStatus).containsOnly(RefundStatus.PENDING);
+    }
+
+    private UUID create(ChallengeMode mode, int min, Integer max, int joined, Instant scheduledAt) {
+        UUID id = UUID.randomUUID();
+        tx.executeWithoutResult(ignored -> {
+            Instant createdAt = scheduledAt != null && scheduledAt.isBefore(NOW) ? scheduledAt.minusSeconds(60) : NOW;
+            ChallengeEntity challenge = new ChallengeEntity(id, author, "Тест старта", null, mode, 100,
+                min, max, (short) 2, scheduledAt == null ? ChallengeStartMode.WHEN_FULL : ChallengeStartMode.AT_SCHEDULE,
+                scheduledAt, createdAt);
+            challenge.addDay((short) 1, createdAt);
+            challenge.addDay((short) 2, createdAt);
+            challenges.save(challenge);
+            participants.save(challenge.createAuthorParticipation(createdAt));
+            for (int i = 1; i < joined; i++) {
+                participants.save(challenge.join(UUID.randomUUID(), createdAt));
+            }
+        });
+        return id;
+    }
+
+    private List<ChallengeParticipantEntity> members(UUID id) {
+        List<UUID> ids = jdbc.sql("select id from challenge_participants where challenge_id=?")
+            .param(id).query(UUID.class).list();
+        return participants.findAllById(ids).stream()
+            .sorted(Comparator.comparing(ChallengeParticipantEntity::getJoinSequence)).toList();
+    }
+
+    private void assertOpenWithoutRefunds(UUID id, int count) {
+        ChallengeEntity challenge = challenges.findById(id).orElseThrow();
+        assertThat(challenge.getStatus()).isEqualTo(ChallengeStatus.OPEN);
+        assertThat(challenge.getCancellationReason()).isNull();
+        assertThat(challenge.getStartedAt()).isNull();
+        assertThat(members(id)).hasSize(count).allSatisfy(member -> {
+            assertThat(member.getStatus()).isEqualTo(ChallengeParticipantStatus.JOINED);
+            assertThat(member.getRefundOperationId()).isNull();
+            assertThat(member.getRefundNextAttemptAt()).isNull();
+            assertThat(member.getRefundStatus()).isNull();
+        });
+        assertDaysWithoutDates(id);
+    }
+
+    private void assertDaysWithoutDates(UUID id) {
+        assertThat(jdbc.sql("select count(*) from challenge_days where challenge_id=? and opens_at is null and deadline_at is null")
+            .param(id).query(Integer.class).single()).isEqualTo(2);
+    }
+}

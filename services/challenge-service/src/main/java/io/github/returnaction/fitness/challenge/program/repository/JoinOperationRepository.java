@@ -3,7 +3,6 @@ package io.github.returnaction.fitness.challenge.program.repository;
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeJoinOperationEntity;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.*;
-import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -38,7 +37,4 @@ public interface JoinOperationRepository extends JpaRepository<ChallengeJoinOper
         """, nativeQuery = true)
     List<UUID> dueOperations();
 
-    /** Возвращает текущее время PostgreSQL, включая время ожидания блокировок. */
-    @Query(value = "select clock_timestamp()", nativeQuery = true)
-    Instant databaseTime();
 }

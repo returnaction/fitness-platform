@@ -11,15 +11,6 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 public class ChallengeServiceApplication {
 
     /**
-     * Задаёт для публикации системные часы UTC. По ним сервис проверяет время старта и рассчитывает время
-     * следующей попытки.
-     */
-    @org.springframework.context.annotation.Bean
-    java.time.Clock publicationClock() {
-        return java.time.Clock.systemUTC();
-    }
-
-    /**
      * Запускает приложение Spring Boot с переданными параметрами.
      */
     public static void main(String[] args) {

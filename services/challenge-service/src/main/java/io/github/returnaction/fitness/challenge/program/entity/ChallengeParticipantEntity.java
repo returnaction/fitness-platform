@@ -42,6 +42,16 @@ public class ChallengeParticipantEntity {
     @Column(name = "status", nullable = false, length = 32)
     private ChallengeParticipantStatus status;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "refund_status", length = 16)
+    private RefundStatus refundStatus;
+
+    @Column(name = "refund_operation_id")
+    private UUID refundOperationId;
+
+    @Column(name = "refund_next_attempt_at")
+    private Instant refundNextAttemptAt;
+
     @Column(name = "joined_at", nullable = false)
     private Instant joinedAt;
 

@@ -16,6 +16,7 @@ import io.github.returnaction.fitness.challenge.start.service.ChallengeStartServ
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -30,6 +31,7 @@ public class JoinTransactions {
     private final ChallengeRepository challenges;
     private final ChallengeParticipantRepository participants;
     private final ChallengeStartService startService;
+    private final Clock clock;
 
     /** Ищет ключ прежде условий набора, включая повтор во время ожидания блокировки. */
     @Transactional
@@ -39,7 +41,7 @@ public class JoinTransactions {
             return replay(existing.get(), challengeId);
         }
 
-        Optional<ChallengeEntity> lockedGroup = challenges.lockForJoin(challengeId);
+        Optional<ChallengeEntity> lockedGroup = challenges.lockById(challengeId);
         // Пока ждали блокировку, другой запрос мог зарегистрировать этот ключ.
         existing = operations.findByUserIdAndIdempotencyKey(player, key);
         if (existing.isPresent()) {
@@ -51,7 +53,7 @@ public class JoinTransactions {
         if (operations.hasPending(player, challengeId)) {
             throw new JoinRejectedException("join_in_progress");
         }
-        String reason = rejection(group, player, operations.databaseTime(), "recruitment_closed");
+        String reason = rejection(group, player, clock.instant(), "recruitment_closed");
         if (reason != null) {
             throw new JoinRejectedException(reason);
         }
@@ -79,7 +81,7 @@ public class JoinTransactions {
     @Transactional
     public Optional<ChallengeJoinOperationEntity> claimRpc(UUID id, Phase expectedPhase) {
         ChallengeJoinOperationEntity attempt = operations.lockOperation(id);
-        Instant now = operations.databaseTime();
+        Instant now = clock.instant();
 
         if (!attempt.isDue(expectedPhase, now)) {
             return Optional.empty();
@@ -104,7 +106,7 @@ public class JoinTransactions {
     public void reserved(UUID id, UUID hold) {
         ChallengeJoinOperationEntity operation = operations.lockOperation(id);
         if (operation.getStatus() == PENDING_RESERVE) {
-            operation.reserved(hold, operations.databaseTime());
+            operation.reserved(hold, clock.instant());
         }
     }
 
@@ -143,8 +145,8 @@ public class JoinTransactions {
         if (operation.getStatus() != RESERVED) {
             return;
         }
-        ChallengeEntity group = challenges.lockForJoin(operation.getChallengeId()).orElseThrow();
-        Instant checkedAt = operations.databaseTime();
+        ChallengeEntity group = challenges.lockById(operation.getChallengeId()).orElseThrow();
+        Instant checkedAt = clock.instant();
         // Если последнее место уже запустило турнир, эта попытка должна вернуть свой резерв.
         String closedReason = group.getStatus() == ChallengeStatus.ACTIVE && group.getStartMode() == ChallengeStartMode.WHEN_FULL
             ? "challenge_full" : "recruitment_closed";

@@ -85,11 +85,9 @@ public interface ChallengeRepository extends JpaRepository<ChallengeEntity, UUID
     List<ChallengeDayEntity> findProgram(UUID id);
 
     /**
-     * Сериализует решения о месте и выдачу следующего номера участия.
+     * Блокирует турнир на время подтверждения места или решения о старте.
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select c from ChallengeEntity c where c.id = :id")
-    Optional<ChallengeEntity> lockForJoin(UUID id);
-
-
+    Optional<ChallengeEntity> lockById(UUID id);
 }

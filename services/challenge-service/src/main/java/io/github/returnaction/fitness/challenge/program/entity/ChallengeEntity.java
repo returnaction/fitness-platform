@@ -56,6 +56,10 @@ public class ChallengeEntity {
     private ChallengeStatus status;
 
     @Enumerated(EnumType.STRING)
+    @Column(name = "cancellation_reason", length = 64)
+    private CancellationReason cancellationReason;
+
+    @Enumerated(EnumType.STRING)
     @Column(name = "visibility", nullable = false, length = 32)
     private ChallengeVisibility visibility;
 
@@ -159,6 +163,13 @@ public class ChallengeEntity {
         }
         status = ChallengeStatus.ACTIVE;
         startedAt = now;
+        updatedAt = now;
+    }
+
+    /** Отменяет набор, если к назначенному сроку не набралось достаточно участников. */
+    public void cancelForInsufficientParticipants(Instant now) {
+        status = ChallengeStatus.CANCELLED;
+        cancellationReason = CancellationReason.INSUFFICIENT_PARTICIPANTS;
         updatedAt = now;
     }
 

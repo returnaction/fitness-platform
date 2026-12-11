@@ -10,6 +10,7 @@ import io.github.returnaction.fitness.challenge.program.entity.ChallengeEntity;
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeVisibility;
 import io.github.returnaction.fitness.challenge.program.repository.ChallengeParticipantRepository;
 import io.github.returnaction.fitness.challenge.program.repository.ChallengeRepository;
+import java.time.Clock;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -40,12 +41,12 @@ class JoinVisibilityTest {
         UUID groupId = UUID.randomUUID();
         UUID player = UUID.randomUUID();
         UUID newKey = UUID.randomUUID();
-        when(challenges.lockForJoin(groupId)).thenReturn(Optional.of(group));
+        when(challenges.lockById(groupId)).thenReturn(Optional.of(group));
         when(group.getVisibility()).thenReturn(ChallengeVisibility.PRIVATE);
         when(operations.hasPending(player, groupId)).thenReturn(true);
 
         var transactions = new JoinTransactions(operations, challenges, mock(ChallengeParticipantRepository.class),
-            mock(ChallengeStartService.class));
+            mock(ChallengeStartService.class), Clock.systemUTC());
         var failure = assertThrows(JoinRejectedException.class, () -> transactions.register(player, groupId, newKey));
         assertEquals("challenge_not_found", failure.getMessage());
     }

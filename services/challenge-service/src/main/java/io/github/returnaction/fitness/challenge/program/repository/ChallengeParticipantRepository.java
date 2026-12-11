@@ -38,4 +38,14 @@ public interface ChallengeParticipantRepository extends JpaRepository<ChallengeP
         where p.challenge.id = :id and p.status = JOINED
         """)
     void markJoinedParticipantsActive(UUID id, Instant now);
+
+    /** Назначает каждому участнику свой возврат, сохраняя уже выданные UUID. */
+    @Modifying(flushAutomatically = true)
+    @Query(value = """
+        update challenge_participants
+        set refund_status = 'PENDING', refund_operation_id = gen_random_uuid(),
+            refund_next_attempt_at = :now, updated_at = :now, version = version + 1
+        where challenge_id = :challengeId and status = 'JOINED' and refund_status is null
+        """, nativeQuery = true)
+    void scheduleParticipantRefunds(UUID challengeId, Instant now);
 }
