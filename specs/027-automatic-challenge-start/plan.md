@@ -86,22 +86,24 @@
 
 UUID создаётся отдельно для каждой строки, в том числе при пакетном UPDATE. Если запись возвратов завершилась ошибкой, транзакция откатывается вместе с отменой турнира. Между этими UPDATE нет RPC.
 
-**Транзакция 2 — захват в Challenge.** Пример запроса с именованными параметрами. Каждая пода берёт столько записей, сколько успеет отправить до срока повтора. Ставить срок по времени БД с запасом на обработку порции. Если срок истечёт раньше, повтор защищён тем же UUID.
+**Транзакция 2 — захват в Challenge.** Пример запроса с именованными параметрами. Каждая пода берёт столько записей, сколько успеет отправить до срока повтора. Срок повтора включает запас на обработку порции. Если срок истечёт раньше, повтор защищён тем же UUID.
+
+Размер порции задаёт обязательная переменная `CHALLENGE_REFUND_BATCH_SIZE`. В примере окружения указано 5. Срок следующей попытки отодвигается на `размер порции × (дедлайн RPC Coins + 2 секунды)`. Запас учитывает чтение резерва и запись результата для каждого участника. При дедлайне 3 секунды получается 25 секунд на порцию. При каждом захвате Challenge один раз получает `now` из своего `Clock`, прибавляет срок обработки порции и передаёт `now` и `nextAttemptAt` в SQL.
 
 ```sql
 WITH due AS (
     SELECT id
     FROM challenge_participants
     WHERE refund_status = 'PENDING'
-      AND refund_next_attempt_at <= clock_timestamp()
+      AND refund_next_attempt_at <= :now
     ORDER BY refund_next_attempt_at, id
-    LIMIT :batch_size
+    LIMIT :batchSize
     FOR UPDATE SKIP LOCKED
 )
 UPDATE challenge_participants AS p
-SET refund_next_attempt_at = clock_timestamp() + :lease_interval,
+SET refund_next_attempt_at = :nextAttemptAt,
     version = p.version + 1,
-    updated_at = clock_timestamp()
+    updated_at = :now
 FROM due
 WHERE p.id = due.id
 RETURNING p.id, p.user_id, p.challenge_id, p.refund_operation_id, p.version;

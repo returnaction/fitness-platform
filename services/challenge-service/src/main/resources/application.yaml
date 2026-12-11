@@ -51,6 +51,7 @@ challenge:
     deadline-seconds: ${CHALLENGE_ACCOUNTS_GRPC_DEADLINE_SECONDS}
   catalog:
     base-url: ${CHALLENGE_CATALOG_BASE_URL}
-  # Как часто проверять, пора ли продолжить вступление или публикацию.
   resume-pending-operations:
-    cron: "*/5 * * * * *"
+    cron: ${CHALLENGE_RESUME_PENDING_OPERATIONS_CRON}
+  refunds:
+    batch-size: ${CHALLENGE_REFUND_BATCH_SIZE}

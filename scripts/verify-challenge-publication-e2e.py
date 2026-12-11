@@ -42,6 +42,8 @@ def start_services(container, directory, ports, environment, gateway_env):
                 "CHALLENGE_COINS_GRPC_HOST": "localhost",
                 "CHALLENGE_COINS_GRPC_PORT": str(proxy_port),
                 "CHALLENGE_COINS_GRPC_DEADLINE_SECONDS": "2",
+                "CHALLENGE_RESUME_PENDING_OPERATIONS_CRON": "*/5 * * * * *",
+                "CHALLENGE_REFUND_BATCH_SIZE": "5",
                 "CHALLENGE_COINS_GRPC_TRUST_CERTIFICATE": str(directory / "ca.crt"),
                 "CHALLENGE_COINS_GRPC_CERTIFICATE": str(directory / "challenge.crt"),
                 "CHALLENGE_COINS_GRPC_PRIVATE_KEY": str(directory / "challenge.key"),
