@@ -8,6 +8,8 @@
 
 После появления расписания из 027 добавить личное чтение всех текущих заданий и третью вкладку раздела Challenges. Выбрать участника и день на сервере. Использовать сохранённые снимки заданий. Flutter показывает подробности из того же ответа.
 
+В [разделе Challenges](../../apps/mobile/lib/features/challenges/challenges_screen.dart) явно выбрать содержимое по вкладке. Для Find и My Challenges сохранить существующий [ChallengeList](../../apps/mobile/lib/features/challenges/challenge_list.dart). Для My Tasks использовать собственную модель ответа и отдельный список заданий. Не передавать третью вкладку в развилку `listMine()` / `listAvailable()`. Успешный GET заменяет группы и задания целиком, без накопления страниц.
+
 ## Затрагиваемые границы
 
 | Область | Изменение | Владелец |
@@ -35,7 +37,7 @@
 | Flutter → Gateway → Challenge | HTTP GET | [Новая операция, поля и ошибки](spec.md#api-и-контракты) | Дополнение v1. Прежние клиенты используют прежние операции. |
 | Flutter → Gateway → Challenge при открытии всей программы | HTTP GET | Действующая карточка по challengeId | Без изменений. |
 
-При реализации расширить [Challenge OpenAPI](../../contracts/openapi/challenge-v1.yaml), [Gateway OpenAPI](../../contracts/openapi/gateway-v1.yaml) и [каталог маршрутов](../../services/gateway-service/src/main/java/io/github/returnaction/fitness/gateway/routing/GatewayRouteCatalog.java). Распознавать точный путь `/me/tasks`. Для выдачи заданий не нужны обращения к Accounts, Catalog, Coins или Video Proof, новые gRPC и события.
+При реализации расширить [Challenge OpenAPI](../../contracts/openapi/challenge-v1.yaml), [Gateway OpenAPI](../../contracts/openapi/gateway-v1.yaml) и [каталог маршрутов](../../services/gateway-service/src/main/java/io/github/returnaction/fitness/gateway/routing/GatewayRouteCatalog.java). В каталоге зарегистрировать `GET /api/v1/challenges/me/tasks` с `UpstreamId.CHALLENGE` и `AUTHENTICATED`, добавить путь в `x-gateway-policy.protected-paths`. В [SecurityConfiguration Challenge](../../services/challenge-service/src/main/java/io/github/returnaction/fitness/challenge/shared/security/SecurityConfiguration.java) добавить точный GET с `.authenticated()` до `anyRequest().denyAll()`. Существующие исключения Gateway для параметров двух постраничных списков не распространять на My Tasks. Для выдачи заданий не нужны обращения к Accounts, Catalog, Coins или Video Proof, новые gRPC и события.
 
 ## Надёжность и безопасность
 
