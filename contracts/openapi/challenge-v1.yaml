@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: Fitness Challenge API
-  version: 1.3.0
-  description: Публикация (021), поиск, карточка и вступление (024), текущие челленджи игрока (026).
+  version: 1.4.0
+  description: Публикация (021), поиск, карточка и вступление (024), личный список (026), автоматический старт и отмена при недоборе (027).
 servers:
   - url: http://127.0.0.1:8088
     description: Local Gateway
@@ -225,6 +225,8 @@ paths:
         Challenge определяет игрока по проверенной Gateway сессии. В список входят публичные челленджи
         в OPEN или ACTIVE с подтверждённым участием этого игрока, включая челленджи организатора.
         Полный состав, истёкший срок набора и выбывание игрока сохраняют челлендж в списке, пока он идёт.
+        При старте турнир и участие получают ACTIVE. При отмене по недобору подтверждённые участники,
+        включая автора, продолжают видеть турнир и состояние возврата своей ставки даже после возврата.
         После FINISHED челлендж исчезает из текущих у всех участников.
         Каждая страница учитывает актуальное состояние и отсортирована по UUID челленджа по возрастанию.
         Повторное чтение безопасно для участия и кошелька. Idempotency-Key не требуется.
@@ -240,7 +242,7 @@ paths:
           schema: {type: string, format: uuid}
       responses:
         '200':
-          description: Страница текущих челленджей, по одной строке на челлендж.
+          description: По одной строке на челлендж игрока, включая отменённые по недобору.
           content:
             application/json:
               schema:
@@ -268,7 +270,26 @@ paths:
                         scheduledAt: null
                         isCreator: false
                     nextCursor: null
+                creatorRefunded:
+                  summary: Ане уже вернули ставку за созданный ею турнир
+                  value:
+                    items:
+                      - challengeId: be265a65-a7ac-4494-9327-6ee1fb71dd27
+                        title: Вечерняя группа
+                        mode: GROUP
+                        status: CANCELLED
+                        participationStatus: JOINED
+                        stakeAmount: 100
+                        joined: 2
+                        maxParticipants: 6
+                        startMode: AT_SCHEDULE
+                        scheduledAt: '2026-12-11T16:00:00Z'
+                        isCreator: true
+                        insufficientParticipantsAtStart: true
+                        myRefundStatus: REFUNDED
+                    nextCursor: null
                 empty:
+                  summary: У постороннего игрока без других участий список пуст
                   value: {items: [], nextCursor: null}
         '400':
           description: invalid_request — пустое или недопустимое значение параметра, повторный или неизвестный параметр.
@@ -293,22 +314,76 @@ components:
         operationId: getChallengeDetail
         tags: [Challenge]
         summary: Карточка публичного челленджа с программой и полным составом
-        description: Один снимок публичного челленджа в статусе OPEN или ACTIVE. После старта и при заполнении группы та же ссылка возвращает актуальную карточку. Чтение доступно до вступления. Состав в порядке join_sequence. GET не резервирует место или монеты.
+        description: |
+          Карточка публичного челленджа в OPEN и ACTIVE доступна до и после вступления.
+          После отмены по недобору её видят только подтверждённые участники, включая автора.
+          Каждый видит состояние возврата своей ставки и сохраняет доступ после возврата.
+          Состав приведён в порядке join_sequence. GET не резервирует место или монеты.
         security: [{BearerAccess: []}]
         parameters:
           - {in: path, name: challengeId, required: true, schema: {type: string, format: uuid}}
         responses:
           '200':
-            description: Полная карточка. joined равен длине participants, ровно один isCreator равен true.
+            description: |
+              Полная карточка. joined равен длине participants, ровно один isCreator равен true.
+              При автоматическом старте opensAt первого дня даёт фактическое начало, deadlineAt каждого дня — его срок.
+              У прежних ACTIVE даты могут быть null. При отмене дни не открываются.
             content:
-              application/json: {schema: {$ref: '#/components/schemas/ChallengeDetail'}}
+              application/json:
+                schema: {$ref: '#/components/schemas/ChallengeDetail'}
+                examples:
+                  participantPending:
+                    summary: Боря видит ту же группу и ещё ждёт подтверждения своего возврата
+                    value:
+                      challengeId: be265a65-a7ac-4494-9327-6ee1fb71dd27
+                      title: Вечерняя группа
+                      description: null
+                      mode: GROUP
+                      status: CANCELLED
+                      stakeAmount: 100
+                      minParticipants: 3
+                      maxParticipants: 6
+                      joined: 2
+                      startMode: AT_SCHEDULE
+                      scheduledAt: '2026-12-11T16:00:00Z'
+                      insufficientParticipantsAtStart: true
+                      myRefundStatus: PENDING
+                      days:
+                        - dayNumber: 1
+                          opensAt: null
+                          deadlineAt: null
+                          tasks:
+                            - taskId: 4e840873-a8d2-4856-84e6-c77e811f6ac3
+                              position: 1
+                              exerciseId: 1
+                              variationId: 1
+                              exerciseName: Приседания
+                              variationName: Классические
+                              description: Приседания с собственным весом.
+                              instructions: Выполните десять повторений.
+                              target: {metric: REPETITIONS, value: 10, unit: REP}
+                      participants:
+                        - {publicProfileId: 97bafe5e-2fe7-4e31-bb49-bbd59d554db7, nickname: Аня, isCreator: true}
+                        - {publicProfileId: d83f2b48-5462-4032-81af-2b2e820ece96, nickname: Боря, isCreator: false}
           '400': {$ref: '#/components/responses/InvalidInput'}
           '401': {$ref: '#/paths/~1api~1v1~1challenges/post/responses/401'}
           '404': {$ref: '#/components/pathItems/ChallengeJoins/post/responses/404'}
           '409':
-            description: recruitment_closed — состояние публичного челленджа вне OPEN и ACTIVE.
+            description: |
+              recruitment_closed при статусе вне OPEN и ACTIVE. Исключение — подтверждённый участник
+              отменённого по недобору турнира получает 200. При неизвестной причине отмены исключение не действует.
             content:
-              application/json: {schema: {$ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'}}
+              application/json:
+                schema: {$ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'}
+                examples:
+                  nonParticipant:
+                    summary: Посторонний игрок открывает отменённую группу
+                    value:
+                      error:
+                        code: recruitment_closed
+                        message: Карточка недоступна в текущем статусе челленджа.
+                        details: []
+                        requestId: fe5cd5fd-401b-4d11-8261-e04b51e04237
           '503':
             description: profile_unavailable при сбое Accounts или отсутствии профиля. service_unavailable при отказе чтения Challenge. Ответ целиком можно запросить повторно.
             content:
@@ -420,13 +495,38 @@ components:
     BearerAccess:
       $ref: './identity-auth-v1.yaml#/components/securitySchemes/BearerAccess'
   schemas:
+    ChallengeReadStatus:
+      type: object
+      required: [status]
+      properties:
+        status: {type: string, enum: [OPEN, ACTIVE, CANCELLED]}
+        insufficientParticipantsAtStart:
+          type: boolean
+          description: Турнир отменён из-за недобора к назначенному сроку.
+        myRefundStatus:
+          type: string
+          enum: [PENDING, REFUNDED]
+          description: PENDING до подтверждения возврата личной ставки, REFUNDED после его сохранения в Challenge. Сумма указана в stakeAmount.
+      if: {properties: {status: {const: CANCELLED}}}
+      then:
+        required: [insufficientParticipantsAtStart, myRefundStatus]
+        properties:
+          insufficientParticipantsAtStart: {const: true}
+          startMode: {const: AT_SCHEDULE}
+          scheduledAt: {type: string, format: date-time}
+      else:
+        properties:
+          insufficientParticipantsAtStart: {const: false}
+        not: {required: [myRefundStatus]}
     MyChallenge:
       allOf:
         - {$ref: '#/components/schemas/JoinableChallenge'}
+        - {$ref: '#/components/schemas/ChallengeReadStatus'}
+        - if: {properties: {status: {const: CANCELLED}}}
+          then: {properties: {participationStatus: {const: JOINED}}}
         - type: object
-          required: [status, participationStatus, isCreator]
+          required: [participationStatus, isCreator]
           properties:
-            status: {type: string, enum: [OPEN, ACTIVE]}
             participationStatus:
               type: string
               enum: [JOINED, ACTIVE, AWAITING_DECISION, ELIMINATED]
@@ -439,11 +539,19 @@ components:
     ChallengeDetail:
       allOf:
         - {$ref: '#/components/schemas/JoinableChallenge'}
+        - {$ref: '#/components/schemas/ChallengeReadStatus'}
+        - if: {properties: {status: {const: CANCELLED}}}
+          then:
+            properties:
+              days:
+                items:
+                  properties:
+                    opensAt: {type: 'null'}
+                    deadlineAt: {type: 'null'}
         - type: object
-          required: [description, status, minParticipants, days, participants]
+          required: [description, minParticipants, days, participants]
           properties:
             description: {type: [string, 'null']}
-            status: {type: string, enum: [OPEN, ACTIVE]}
             minParticipants: {type: integer, minimum: 2}
             days:
               type: array
