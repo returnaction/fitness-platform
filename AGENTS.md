@@ -24,7 +24,8 @@ For every new or revised specification, describe each new database table and eac
 
 ### Active specification
 
-Active: none.
+Active: [027 — Automatic challenge start](specs/027-automatic-challenge-start/spec.md) on `53-challenge-drafts-spec`. Status: `approved`.
+Follow the [implementation plan](specs/027-automatic-challenge-start/plan.md) and complete the [tasks](specs/027-automatic-challenge-start/tasks.md) in order, starting with T001.
 
 [Completed specification 026 and Android verification](specs/026-my-challenges/tasks.md#приёмка-10-декабря-2026).
 
