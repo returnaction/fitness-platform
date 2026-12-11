@@ -19,7 +19,7 @@
 
 ## Реализация
 
-- [ ] **T002. Подготовить схему Challenge.** Зависит от согласованных правил хранения в 027.
+- [x] **T002. Подготовить схему Challenge.** Зависит от согласованных правил хранения в 027.
   - В исходном changeset 001 добавить в определение `challenges` nullable-поле `cancellation_reason VARCHAR(64)`. Значение `INSUFFICIENT_PARTICIPANTS` допускается при `CANCELLED`. У отмены с неизвестной причиной поле остаётся пустым. [001-create-challenges.sql](../../services/challenge-service/src/main/resources/db/changelog/changes/001-create-challenges.sql)
   - В исходном changeset 004 добавить в определение `challenge_participants` nullable-поля `refund_status VARCHAR(16)`, `refund_operation_id UUID`, `refund_next_attempt_at TIMESTAMPTZ`. Ограничением `CHECK` разрешить четыре сочетания из таблицы ниже, с явными проверками на NULL. Уже имеющиеся `version` и `updated_at` использовать при записи. Успешные операции публикации и вступления остаются источником `hold_id`. [004-challenge-participants.sql](../../services/challenge-service/src/main/resources/db/changelog/changes/004-challenge-participants.sql)
   - Для новой служебной таблицы `shedlock` создать отдельный changeset и подключить его в `db.changelog-master.yaml`. Подключить совместимый JDBC-провайдер ShedLock с зафиксированной версией. Поиск кандидатов и возвратов реализовать без дополнительных индексов. Не вводить `CREATE INDEX` или новое ограничение `UNIQUE` на UUID возврата. У новой таблицы PostgreSQL автоматически создаст индекс для обязательного первичного ключа `shedlock.name`. [Схема ShedLock](spec.md#новая-служебная-таблица-shedlock)
@@ -31,6 +31,10 @@
   | `PENDING` | UUID, созданный один раз для возврата этой ставки | Время по БД | Возврат назначили либо ожидаем повтор |
   | `REFUNDED` | Тот же UUID | NULL | Challenge получил и проверил подтверждение Coins |
   | `REVIEW` | Тот же UUID | NULL | Обнаружено противоречие, автоматические повторы остановлены |
+
+  Проверено 11 декабря 2026 на отдельном временном PostgreSQL 17.5. Liquibase применил все семь changeset с нуля. [Проверка схемы](../../services/challenge-service/src/test/resources/migration/verify-automatic-start.sql) подтвердила пустую очередь при вставке обычного участника и все 20 сочетаний статуса, UUID и срока. В трёх затронутых таблицах сохранились только индексы их первичных ключей и двух прежних ограничений уникальности участия. Два независимых JDBC-провайдера ShedLock 7.12.0 с временем БД последовательно получили одну блокировку, пока первый её удерживал, второй получил отказ.
+
+  Сборка через Maven Wrapper и пять тестов Challenge прошли. После запуска Docker Desktop 11 декабря 2026 через Maven Wrapper повторно выполнены [тест новой схемы](../../services/challenge-service/src/test/java/io/github/returnaction/fitness/challenge/AutomaticStartSchemaTest.java) и [тест миграции вступления](../../services/challenge-service/src/test/java/io/github/returnaction/fitness/challenge/ChallengeJoinMigrationTest.java). Для каждого теста Testcontainers 2.0.5 запустил отдельный PostgreSQL из образа `postgres:17-alpine`. Оба теста прошли без ошибок и пропусков. БД стенда не изменялась.
 
 - [ ] **T003. Реализовать общий переход в `ACTIVE` и вызывать его при последнем вступлении `WHEN_FULL`.** Основа — схема T002 и действующий процесс вступления.
   - Общий шаг старта работает в транзакции вызывающего кода с уже заблокированным турниром. Ему нужны подтверждённый состав и фактическое время, поэтому его можно вызвать и для турнира без новой операции вступления. Первый вызывающий код — [подтверждение места](../../services/challenge-service/src/main/java/io/github/returnaction/fitness/challenge/join/service/JoinTransactions.java). Под обычной блокировкой строки турнира перепроверить публичный `OPEN`, условие старта и состав `JOINED`. При подсчёте учесть только что сохранённое место. Автор занимает первое место. Для `WHEN_FULL` нужен весь конечный максимум.

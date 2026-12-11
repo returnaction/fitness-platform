@@ -1,0 +1,10 @@
+databaseChangeLog:
+  - changeSet:
+      id: 007-create-shedlock
+      author: returnaction
+      dbms: postgresql
+      changes:
+        - sqlFile:
+            path: 007-create-shedlock.sql
+            relativeToChangelogFile: true
+            stripComments: false

@@ -17,3 +17,6 @@ databaseChangeLog:
   - include:
       file: changes/006-create-challenge-join-operations.yaml
       relativeToChangelogFile: true
+  - include:
+      file: changes/007-create-shedlock.yaml
+      relativeToChangelogFile: true

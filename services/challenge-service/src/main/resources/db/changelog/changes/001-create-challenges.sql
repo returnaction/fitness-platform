@@ -7,6 +7,8 @@ CREATE TABLE challenges
   mode                       VARCHAR(32)  NOT NULL CHECK (mode IN ('HEAD_TO_HEAD', 'GROUP')),
   status                     VARCHAR(32)  NOT NULL DEFAULT 'OPEN'
     CHECK (status IN ('OPEN', 'ACTIVE', 'AWAITING_RESULTS', 'FINISHED', 'CANCELLED')),
+  cancellation_reason        VARCHAR(64)
+    CHECK (cancellation_reason IS NULL OR (status = 'CANCELLED' AND cancellation_reason = 'INSUFFICIENT_PARTICIPANTS')),
   visibility                 VARCHAR(32)  NOT NULL DEFAULT 'PUBLIC' CHECK (visibility = 'PUBLIC'),
   stake_amount               BIGINT       NOT NULL CHECK (stake_amount > 0),
   min_participants           INTEGER      NOT NULL CHECK (min_participants >= 2),
@@ -42,6 +44,7 @@ COMMENT ON COLUMN challenges.description IS 'Необязательное опи
 COMMENT ON COLUMN challenges.mode IS 'Формат соревнования: дуэль (HEAD_TO_HEAD) или группа (GROUP).';
 COMMENT ON COLUMN challenges.status IS 'Стадия жизненного цикла. Публикация открывает набор участников (OPEN). Далее возможны ACTIVE (идёт), AWAITING_RESULTS (ожидает результатов), FINISHED или CANCELLED.';
 COMMENT ON COLUMN challenges.visibility IS 'Видимость опубликованного челленджа. В спецификации 021 доступна только публичная публикация.';
+COMMENT ON COLUMN challenges.cancellation_reason IS 'Причина отмены. При недоборе указывается INSUFFICIENT_PARTICIPANTS. При неизвестной причине остаётся NULL.';
 COMMENT ON COLUMN challenges.stake_amount IS 'Ставка одного участника в монетах. При публикации Coins резервирует эту сумму у автора.';
 COMMENT ON COLUMN challenges.min_participants IS 'Минимальное число участников для старта, включая автора.';
 COMMENT ON COLUMN challenges.max_participants IS 'Число мест, включая место автора. NULL означает отсутствие верхнего предела.';
