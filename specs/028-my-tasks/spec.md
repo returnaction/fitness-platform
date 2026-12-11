@@ -74,9 +74,20 @@
 | `serverTime` | Момент в UTC (строка date-time), на который Challenge выбрал текущие задания. Один для всех турниров в ответе. Flutter использует его вместе с ближайшим `deadlineAt`, чтобы запланировать обновление. |
 | `items` | Массив турниров. Пустая выдача содержит `items: []`. |
 | `items[].challengeId`, `title` | UUID турнира и его название. |
-| `items[].scheduleStatus`, `currentDay` | Предлагаются `AVAILABLE` с объектом дня либо `UNAVAILABLE` с null для некорректного расписания. Турнир с корректно истёкшим последним днём опускается. |
+| `items[].scheduleStatus`, `currentDay` | Допустимы ровно два сочетания. При `AVAILABLE` обязателен объект `currentDay`. При `UNAVAILABLE` для некорректного расписания поле `currentDay` обязательно и равно `null`. Открытый день без упражнений имеет `AVAILABLE` и `currentDay.tasks = []`. Турнир с корректно истёкшим последним днём опускается. |
 | `currentDay.dayNumber`, `opensAt`, `deadlineAt`, `tasks` | Целый номер от 1, две строки UTC date-time и упорядоченный массив заданий. |
 | Элемент `tasks` | Тот же формат, что у задания публичной карточки: `taskId` (UUID), `position`, `exerciseId`, `variationId` (целые), `exerciseName`, `variationName`, `description`, `instructions` (строки), `target` с `metric`, `value` и `unit`. Для повторений — REPETITIONS / REP, для времени — DURATION / SECOND. |
+
+**DTO успешного ответа.** Challenge формирует один `MyTasksResponse`. Его получает через Gateway вкладка My Tasks во Flutter в виде JSON для авторизованного игрока. Вложенные объекты передаются в том же ответе.
+
+| Тип Java | Что представляет | Поля |
+| --- | --- | --- |
+| `MyTasksResponse` | Вся выдача игрока | `Instant serverTime`, `List<ChallengeTasks> items` |
+| `ChallengeTasks` | Одна группа заданий одного турнира | `UUID challengeId`, `String title`, `ScheduleStatus scheduleStatus`, `CurrentDay currentDay` |
+| `CurrentDay` | Открытый день турнира | `int dayNumber`, `Instant opensAt`, `Instant deadlineAt`, `List<PublishedTask> tasks` |
+| `PublishedTask` | Один пункт опубликованной программы | Поля элемента `tasks` из таблицы выше, включая `taskId` и `target`. Формат общий с публичной карточкой. |
+
+`ScheduleStatus` — перечисление с двумя значениями. Правило сочетания статуса и дня относится к каждому элементу `items` отдельно. Экран подробностей использует выбранный `PublishedTask`, название и идентификатор его турнира, номер и срок его дня из уже полученного ответа.
 
 Пример пустого результата: `{"serverTime":"2026-12-11T17:00:00Z","items":[]}`. В сценарии Бори в `items` две группы, а всего в них три задания. Каждая группа содержит собственный challengeId. Подробности открываются по taskId из той же выдачи. Для всей программы используется действующий `GET /api/v1/challenges/{challengeId}`.
 
