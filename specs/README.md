@@ -64,6 +64,8 @@ specs/
 
 ## Текущий статус
 
+[028 — Мои задания](028-my-tasks/spec.md) — `approved`. Следующая после 027. [Макет My Tasks](028-my-tasks/my-tasks.html) · [План](028-my-tasks/plan.md) · [Задачи](028-my-tasks/tasks.md). Реализация не начата.
+
 [027 — Автоматический старт челленджа](027-automatic-challenge-start/spec.md) — `approved`. Согласованы старт, отмена при недоборе, возврат ставок и отображение отменённых турниров в «Моих».
 
 [026 — Мои челленджи](026-my-challenges/spec.md) — `implemented`. [Проверка Challenge и приёмка на Samsung](026-my-challenges/tasks.md#приёмка-10-декабря-2026).
