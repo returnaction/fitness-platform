@@ -11,13 +11,29 @@
 
 ## Реализация
 
-- [ ] **T002. Прочитать задания в Challenge.** [Java-код по файлам](#t002-код-чтения-my-tasks). Реализовать [путь от контроллера до репозитория и обратно](plan.md#путь-запроса-в-challenge-service). В `MyTasksService` один раз получить `clock.instant()` и передать это значение в `findMyTasks` и в ответ. Выполнить один SELECT с интерфейсом `MyTaskRow` без `select new`, в `@Transactional(readOnly = true)`. Не вводить `databaseTime()`, отдельный `ChallengeSchedule` или повышенную изоляцию. Собрать группы по UUID и переиспользовать `PublishedTaskMapper` в публичной карточке без изменения её JSON.
+- [ ] **T002. Разрешить новый GET в Gateway и Challenge.** Зарегистрировать `GET /api/v1/challenges/me/tasks` как `AUTHENTICATED` в Gateway и в `x-gateway-policy.protected-paths` контракта. В Spring Security самого `challenge-service` добавить `.requestMatchers(HttpMethod.GET, "/api/v1/challenges/me/tasks").authenticated()` перед `.anyRequest().denyAll()`. Проверить сопоставление маршрута, требование действительной сессии и отказ Gateway при лишних `userId`, `limit` или `cursor`. Прежние GET списка и карточки оставляют свои правила.
+
+При выполнении T002 добавить элемент рядом с маршрутом `/me` в `services/gateway-service/src/main/java/io/github/returnaction/fitness/gateway/routing/GatewayRouteCatalog.java`.
+
+```java
+new GatewayRoute(GET, "/api/v1/challenges/me/tasks", UpstreamId.CHALLENGE, AUTHENTICATED),
+```
+
+В `shared/security/SecurityConfiguration.java` сервиса Challenge добавить правило в цепочку перед общим запретом.
+
+```java
+.requestMatchers(HttpMethod.GET, "/api/v1/challenges/me/tasks").authenticated()
+```
+
+- [ ] **T003. Прочитать задания в Challenge.** [Java-код по файлам](#t003-код-чтения-my-tasks). Реализовать [путь от контроллера до репозитория и обратно](plan.md#путь-запроса-в-challenge-service). В `MyTasksService` один раз получить `clock.instant()` и передать это значение в `findMyTasks` и в ответ. Выполнить один SELECT с интерфейсом `MyTaskRow` без `select new`, в `@Transactional(readOnly = true)`. Не вводить `databaseTime()`, отдельный `ChallengeSchedule` или повышенную изоляцию. Собрать группы по UUID и переиспользовать `PublishedTaskMapper` в публичной карточке без изменения её JSON.
   - [ ] На PostgreSQL подтвердить один SQL SELECT для двух турниров Бори, без дополнительных чтений при сборке DTO. Чужие задания и задания выбывшего участника не возвращаются.
   - [ ] С `Clock.fixed(...)` проверить выдачу непосредственно до 19:05 и ровно в 19:05. Проверить `serverTime` и при пустом списке.
   - [ ] Различить открытый день без упражнений, некорректное расписание у одного из турниров и завершение последнего дня. Повторный GET ничего не записывает.
-### T002. Код чтения My Tasks
+  - [ ] После подключения обработчика проверить успешный GET через Gateway и Spring Security на данных игрока (HTTP 200).
 
-Ниже приведён согласованный вариант для реализации. Корень путей — `services/challenge-service/src/main/java/io/github/returnaction/fitness/challenge/`. Для новых файлов приведены классы целиком, для существующих — изменения внутри класса. До выполнения T002 этот раздел остаётся проектом кода.
+### T003. Код чтения My Tasks
+
+Ниже приведён согласованный вариант для реализации. Корень путей — `services/challenge-service/src/main/java/io/github/returnaction/fitness/challenge/`. Для новых файлов приведены классы целиком, для существующих — изменения внутри класса. До выполнения T003 этот раздел остаётся проектом кода.
 
 **Пример Бори.** Контроллер получает UUID из сессии. Сервис запрашивает расписания дуэли и группы на один момент. Репозиторий возвращает строки, сервис собирает две группы с тремя заданиями, Spring отдаёт JSON. Порядок чтения кода — контроллер, сервис, запрос, преобразование в ответ.
 
@@ -364,20 +380,6 @@ List<ChallengeDetail.Day> days = challengeRepo.findProgram(challengeId).stream()
     .toList();
 ```
 
-
-- [ ] **T003. Разрешить новый GET в Gateway и Challenge.** Зарегистрировать `GET /api/v1/challenges/me/tasks` как `AUTHENTICATED` в Gateway и в `x-gateway-policy.protected-paths` контракта. В Spring Security самого `challenge-service` добавить `.requestMatchers(HttpMethod.GET, "/api/v1/challenges/me/tasks").authenticated()` перед `.anyRequest().denyAll()`. Проверить успешное чтение через оба слоя, 401 без действительной сессии и 400 для лишнего `userId`, `limit` или `cursor`. Прежние GET списка и карточки оставляют свои правила.
-
-При выполнении T003 добавить элемент рядом с маршрутом `/me` в `services/gateway-service/src/main/java/io/github/returnaction/fitness/gateway/routing/GatewayRouteCatalog.java`.
-
-```java
-new GatewayRoute(GET, "/api/v1/challenges/me/tasks", UpstreamId.CHALLENGE, AUTHENTICATED),
-```
-
-В `shared/security/SecurityConfiguration.java` сервиса Challenge добавить правило в цепочку перед общим запретом.
-
-```java
-.requestMatchers(HttpMethod.GET, "/api/v1/challenges/me/tasks").authenticated()
-```
 
 - [ ] **T004. Добавить My Tasks во Flutter.** В существующем [разделе Challenges](../../apps/mobile/lib/features/challenges/challenges_screen.dart) добавить третий вариант вкладки и отдельное содержимое для My Tasks. Оставить ChallengeList и его пагинацию для Find и My Challenges. Проверить, что My Tasks вызывает только GET заданий и успешный ответ заменяет прошлую выдачу. В примере Бори одним чтением показать два турнира и три упражнения. Различать пустой результат и ошибку. Проверить жест «потянуть вниз» на экране без строк. Если Боря в 19:00 остался на пустой вкладке, старт группы в 19:05 не запускает новый GET. После жеста выполняется один GET и появляются задания. Push и периодический опрос для обнаружения новых турниров не реализовывать. При смене аккаунта сбрасывать выдачу.
 - [ ] **T005. Открыть подробности по taskId.** Показать турнир, день, инструкцию, цель, местный срок и Start task. Сохранить переход к полной программе и возврат. Обновлять данные на известной границе показанного задания и после возврата из фона. Нажатие Start task показывает только локальную подсказку «Начать выполнение пока нельзя». Проверить отсутствие сетевого вызова. Создание сессии, попытки, камеру, загрузку и серверный маршрут старта не реализовывать.
