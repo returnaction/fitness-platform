@@ -23,9 +23,9 @@
 | `discovery/controller/ChallengeDiscoveryController.java` | Добавить обработчик `/me/tasks`. Получить UUID игрока через `@AuthenticationPrincipal` и передать его в `MyTasksService.getMyTasks(playerId)`. |
 | `discovery/service/MyTasksService.java` | Внедрить [существующий бин Clock](../../services/challenge-service/src/main/java/io/github/returnaction/fitness/challenge/ChallengeServiceApplication.java). Один раз получить `serverTime = clock.instant()`, вызвать репозиторий и сгруппировать строки по `challengeId`. Выбор открытого дня, проверка границ и сборка групп остаются в методах сервиса. Отдельный класс `ChallengeSchedule` не вводится. |
 | `discovery/repository/MyTasksRepository.java` | Один метод `findMyTasks(playerId, serverTime)` возвращает `List<MyTaskRow>`. JPQL выбирает поля с псевдонимами для геттеров интерфейса, без выражения `select new`. |
-| `discovery/repository/projection/MyTaskRow.java` | Интерфейс-проекция для результата запроса. Поля группы — `challengeId`, `title`, `startedAt`, `durationDays`. Поля дня — `dayId`, `dayNumber`, `opensAt`, `deadlineAt`. Поле `task` содержит выбранную `ChallengeTaskEntity` или `null`. Проекция остаётся внутри сервиса. |
+| `discovery/repository/projection/MyTaskRow.java` | Интерфейс-проекция для результата запроса. Поля группы — `challengeId`, `title`, `startedAt`, `durationDays`. Поля дня — `dayNumber`, `opensAt`, `deadlineAt`. Поле `task` содержит опубликованную `ChallengeTaskEntity` открытого дня. Проекция остаётся внутри сервиса. |
 | `discovery/mapper/PublishedTaskMapper.java` и `discovery/dto/PublishedTask.java` | Преобразовать снимки упражнения и цели в один формат опубликованного задания. Существующие `discovery/service/ChallengeQueryService.java` и `discovery/dto/ChallengeDetail.java` используют тот же формат без изменения JSON публичной карточки. |
-| `discovery/dto/MyTasksResponse.java` | Вернуть `serverTime` и группы `items`. Вложенные типы — `ChallengeTasks`, `CurrentDay`, `ScheduleStatus`. [Поля ответа](spec.md#api-и-контракты). |
+| `discovery/dto/MyTasksResponse.java` | Вернуть `serverTime` и группы `items`. Вложенные типы — `ChallengeTasks` и `CurrentDay`. [Поля ответа](spec.md#api-и-контракты). |
 
 ## Затрагиваемые границы
 
@@ -48,8 +48,8 @@
 Миграций и записей в БД нет. Для всего ответа нужен один SELECT в `@Transactional(readOnly = true)` со штатным уровнем изоляции PostgreSQL `READ COMMITTED`. Один оператор видит согласованное состояние участвующих строк. Явный `REPEATABLE_READ`, метод `databaseTime()` и отдельное SQL-чтение часов для этого GET не нужны.
 
 1. Начать с участия вызывающего игрока. Оставить турниры `ACTIVE` с участием `ACTIVE` или `AWAITING_DECISION`. Полный состав не загружать.
-2. Присоединить дни через `left join c.days d`. Присоединить упражнения через `left join d.tasks t on d.opensAt <= :serverTime and d.deadlineAt > :serverTime`. Условие в `ON` сохраняет группу без дат и открытый день без упражнений. Для будущих дней читаются даты, тексты заданий не загружаются. Возвращать упражнения в порядке `position`. Сборка DTO не должна вызывать дополнительные SELECT.
-3. В сервисе сверить сохранённые границы открытого дня с `startedAt` и номером дня по 027. Открытый день без упражнений даёт `AVAILABLE` и пустой массив. Отсутствие нужных границ или пересечение двух открытых дней даёт `UNAVAILABLE` только у этого турнира. Корректно истёкший последний день исключает группу. Для каждой группы использовать тот же `serverTime`, что и в запросе.
+2. Соединить дни и задания через `join c.days d` и `join d.tasks t`. Выбрать строки по условию `d.opensAt <= :serverTime and :serverTime < d.deadlineAt`. Исключить турнир, если у него одновременно открыт другой день, в том числе день без упражнений. Одна строка соответствует одному заданию. Порядок выборки — срок, UUID турнира, позиция задания.
+3. Сверить границы дня с фактическим стартом по 027. Сгруппировать прошедшие проверку задания по UUID турнира с сохранением порядка. У каждой группы есть `currentDay` с непустым `tasks`. Если подходящих заданий нет, вернуть `items: []`.
 
 ## Контракты и взаимодействия
 
@@ -66,7 +66,7 @@
 
 ## Проверка
 
-С `Clock.fixed(...)` проверить выдачу непосредственно перед 19:05 и ровно в 19:05, включая значение `serverTime` в пустом ответе. На PostgreSQL проверить число SQL SELECT при сборке всего ответа и строки `left join` без задания. Интеграционный тест с PostgreSQL проверяет состав ответа на двух игроков и двух турнирах. Через Gateway проверить маршрутизацию, авторизацию, пустой ответ и ошибки. Во Flutter проверить смену вкладки, одинаковые названия с разными целями, кнопку, возврат, устаревшие данные и обновление. Сверить путь игрока вручную с [макетом](my-tasks.html).
+С `Clock.fixed(...)` проверить выдачу непосредственно перед 19:05 и ровно в 19:05, включая значение `serverTime` в пустом ответе. На PostgreSQL проверить число SQL SELECT при сборке всего ответа и состав результата для открытого дня без заданий, некорректного расписания и истёкшего последнего дня. Интеграционный тест с PostgreSQL проверяет состав ответа на двух игроков и двух турнирах. Через Gateway проверить маршрутизацию, авторизацию, пустой ответ и ошибки. Во Flutter проверить смену вкладки, одинаковые названия с разными целями, кнопку, возврат, устаревшие данные и обновление. Сверить путь игрока вручную с [макетом](my-tasks.html).
 
 ## Риски и решения
 

@@ -7,7 +7,7 @@
 ## Подготовка
 
 - [x] Согласован [макет](my-tasks.html) с третьей вкладкой и границей Start task.
-- [ ] **T001. Закрепить контракт.** После 027 сверить доступные поля со схемой дней. Добавить в OpenAPI одну операцию из [spec.md](spec.md#api-и-контракты), примеры двух турниров, пустого результата, недоступного расписания и ошибки.
+- [ ] **T001. Закрепить контракт.** После 027 сверить доступные поля со схемой дней. Добавить в OpenAPI одну операцию из [spec.md](spec.md#api-и-контракты), примеры двух турниров, пустого результата и ошибки. Обязательный `currentDay` каждой группы содержит `tasks` с `minItems: 1`.
 
 ## Реализация
 
@@ -28,7 +28,7 @@ new GatewayRoute(GET, "/api/v1/challenges/me/tasks", UpstreamId.CHALLENGE, AUTHE
 - [ ] **T003. Прочитать задания в Challenge.** [Java-код по файлам](#t003-код-чтения-my-tasks). Реализовать [путь от контроллера до репозитория и обратно](plan.md#путь-запроса-в-challenge-service). В `MyTasksService` один раз получить `clock.instant()` и передать это значение в `findMyTasks` и в ответ. Выполнить один SELECT с интерфейсом `MyTaskRow` без `select new`, в `@Transactional(readOnly = true)`. Не вводить `databaseTime()`, отдельный `ChallengeSchedule` или повышенную изоляцию. Собрать группы по UUID и переиспользовать `PublishedTaskMapper` в публичной карточке без изменения её JSON.
   - [ ] На PostgreSQL подтвердить один SQL SELECT для двух турниров Бори, без дополнительных чтений при сборке DTO. Чужие задания и задания выбывшего участника не возвращаются.
   - [ ] С `Clock.fixed(...)` проверить выдачу непосредственно до 19:05 и ровно в 19:05. Проверить `serverTime` и при пустом списке.
-  - [ ] Различить открытый день без упражнений, некорректное расписание у одного из турниров и завершение последнего дня. Повторный GET ничего не записывает.
+  - [ ] Проверить, что день без упражнений, отсутствующие или противоречивые даты и истёкший турнир исключают соответствующую группу. При пересечении двух дней проверить также случай, когда у одного дня нет упражнений. Вторая корректная группа остаётся в выдаче. Если доступных заданий нет ни в одном турнире, вернуть `items: []`.
   - [ ] После подключения обработчика проверить успешный GET через Gateway и Spring Security на данных игрока (HTTP 200).
 
 ### T003. Код чтения My Tasks
@@ -74,11 +74,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -86,10 +84,6 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class MyTasksService {
-
-    private static final Comparator<ChallengeTasks> BY_DEADLINE_THEN_ID =
-        Comparator.comparing(MyTasksService::deadline, Comparator.nullsLast(Comparator.naturalOrder()))
-            .thenComparing(group -> group.challengeId().toString());
 
     private final Clock clock;
     private final MyTasksRepository repository;
@@ -102,55 +96,27 @@ public class MyTasksService {
         List<MyTaskRow> rows = repository.findMyTasks(playerId, serverTime);
 
         Map<UUID, List<MyTaskRow>> rowsByChallenge = rows.stream()
-            .collect(Collectors.groupingBy(MyTaskRow::getChallengeId));
+            .collect(Collectors.groupingBy(MyTaskRow::getChallengeId, LinkedHashMap::new, Collectors.toList()));
 
         List<ChallengeTasks> items = rowsByChallenge.values().stream()
-            .map(group -> toChallengeTasks(group, serverTime))
-            .flatMap(Optional::stream)
-            .sorted(BY_DEADLINE_THEN_ID)
+            .filter(group -> hasExpectedWindow(group.getFirst()))
+            .map(this::toChallengeTasks)
             .toList();
 
         return new MyTasksResponse(serverTime, items);
     }
 
-    /** Пустой Optional означает, что последний день корректно завершился. */
-    private Optional<ChallengeTasks> toChallengeTasks(List<MyTaskRow> rows, Instant serverTime) {
-        MyTaskRow challenge = rows.getFirst();
-        List<MyTaskRow> openRows = rows.stream()
-            .filter(row -> isOpenAt(row, serverTime))
-            .toList();
-
-        if (openRows.isEmpty() && hasFinished(challenge, rows, serverTime)) {
-            return Optional.empty();
-        }
-        if (openRows.isEmpty()) {
-            return unavailable(challenge);
-        }
-
-        MyTaskRow day = openRows.getFirst();
-        boolean overlappingDays = openRows.stream()
-            .anyMatch(row -> !day.getDayId().equals(row.getDayId()));
-        if (overlappingDays || !hasExpectedWindow(day)) {
-            return unavailable(challenge);
-        }
-
-        List<PublishedTask> tasks = openRows.stream()
+    /** Запрос вернул для группы один открытый день и по одной строке на задание. */
+    private ChallengeTasks toChallengeTasks(List<MyTaskRow> rows) {
+        MyTaskRow first = rows.getFirst();
+        List<PublishedTask> tasks = rows.stream()
             .map(MyTaskRow::getTask)
-            .filter(Objects::nonNull)
             .map(taskMapper::toPublishedTask)
             .toList();
 
-        CurrentDay currentDay = new CurrentDay(
-            day.getDayNumber(), day.getOpensAt(), day.getDeadlineAt(), tasks);
-        return Optional.of(ChallengeTasks.available(
-            challenge.getChallengeId(), challenge.getTitle(), currentDay));
-    }
-
-    /** В момент срока уже начинается следующий день, если он есть в программе. */
-    private static boolean isOpenAt(MyTaskRow row, Instant time) {
-        return row.getDayId() != null
-            && row.getOpensAt() != null && !time.isBefore(row.getOpensAt())
-            && row.getDeadlineAt() != null && time.isBefore(row.getDeadlineAt());
+        CurrentDay day = new CurrentDay(
+            first.getDayNumber(), first.getOpensAt(), first.getDeadlineAt(), tasks);
+        return new ChallengeTasks(first.getChallengeId(), first.getTitle(), day);
     }
 
     /** Проверяет записанные границы дня по фактическому старту из 027. */
@@ -164,24 +130,6 @@ public class MyTasksService {
             && open.plus(Duration.ofDays(1)).equals(day.getDeadlineAt());
     }
 
-    /** При отсутствии открытых дней JOIN возвращает по одной строке на день программы. */
-    private static boolean hasFinished(MyTaskRow challenge, List<MyTaskRow> rows, Instant time) {
-        if (challenge.getStartedAt() == null) {
-            return false;
-        }
-        Instant end = challenge.getStartedAt().plus(Duration.ofDays(challenge.getDurationDays()));
-        return !time.isBefore(end)
-            && rows.size() == challenge.getDurationDays()
-            && rows.stream().allMatch(MyTasksService::hasExpectedWindow);
-    }
-
-    private static Optional<ChallengeTasks> unavailable(MyTaskRow challenge) {
-        return Optional.of(ChallengeTasks.unavailable(challenge.getChallengeId(), challenge.getTitle()));
-    }
-
-    private static Instant deadline(ChallengeTasks group) {
-        return group.currentDay() == null ? null : group.currentDay().deadlineAt();
-    }
 }
 ```
 
@@ -207,28 +155,34 @@ public interface MyTasksRepository extends Repository<ChallengeEntity, UUID> {
                c.title        as title,
                c.startedAt    as startedAt,
                c.durationDays as durationDays,
-               d.id           as dayId,
                d.dayNumber    as dayNumber,
                d.opensAt      as opensAt,
                d.deadlineAt   as deadlineAt,
                t              as task
           from ChallengeParticipantEntity p
           join p.challenge c
-          left join c.days d
-          left join d.tasks t
-                 on d.opensAt <= :serverTime
-                and d.deadlineAt > :serverTime
+          join c.days d
+          join d.tasks t
          where p.userId = :playerId
            and p.status in (ACTIVE, AWAITING_DECISION)
            and c.status = ACTIVE
-         order by c.id, d.dayNumber, t.position
+           and d.opensAt <= :serverTime
+           and :serverTime < d.deadlineAt
+           and not exists (
+               select other.id from ChallengeDayEntity other
+                where other.challenge = c
+                  and other.id <> d.id
+                  and other.opensAt <= :serverTime
+                  and :serverTime < other.deadlineAt
+           )
+         order by d.deadlineAt, c.id, t.position
         """)
     List<MyTaskRow> findMyTasks(@Param("playerId") UUID playerId,
                                 @Param("serverTime") Instant serverTime);
 }
 ```
 
-Условие времени стоит в `ON`. Благодаря этому сохраняются строки дней без упражнений и группы без расписания. Для будущих дней придут даты, а в поле `task` будет `null`. При сборке ответа mapper читает только поля полученной сущности, не обращаясь к её ленивым связям.
+Каждая строка представляет доступное по времени задание участника. Проверка `not exists` исключает неоднозначное расписание, если в тот же момент открыт второй день. `LinkedHashMap` сохраняет порядок турниров из SQL. При сборке ответа mapper читает поля выбранного задания.
 
 #### `discovery/repository/projection/MyTaskRow.java`
 
@@ -239,14 +193,13 @@ import io.github.returnaction.fitness.challenge.program.entity.ChallengeTaskEnti
 import java.time.Instant;
 import java.util.UUID;
 
-/** Строка результата JPQL. При LEFT JOIN поля отсутствующего дня или задания могут быть null. */
+/** Одно опубликованное задание и сведения об открытом дне его турнира. */
 public interface MyTaskRow {
 
     UUID getChallengeId();
     String getTitle();
     Instant getStartedAt();
     Short getDurationDays();
-    UUID getDayId();
     Short getDayNumber();
     Instant getOpensAt();
     Instant getDeadlineAt();
@@ -326,16 +279,10 @@ public record MyTasksResponse(Instant serverTime, List<ChallengeTasks> items) {
         items = List.copyOf(items);
     }
 
-    /** Группа одного турнира. Поле currentDay обязательно в JSON, включая значение null. */
-    public record ChallengeTasks(UUID challengeId, String title,
-                                 ScheduleStatus scheduleStatus, CurrentDay currentDay) {
-
-        public static ChallengeTasks available(UUID challengeId, String title, CurrentDay day) {
-            return new ChallengeTasks(challengeId, title, ScheduleStatus.AVAILABLE, Objects.requireNonNull(day));
-        }
-
-        public static ChallengeTasks unavailable(UUID challengeId, String title) {
-            return new ChallengeTasks(challengeId, title, ScheduleStatus.UNAVAILABLE, null);
+    /** Турнир с доступными сейчас заданиями игрока. */
+    public record ChallengeTasks(UUID challengeId, String title, CurrentDay currentDay) {
+        public ChallengeTasks {
+            Objects.requireNonNull(currentDay);
         }
     }
 
@@ -343,11 +290,10 @@ public record MyTasksResponse(Instant serverTime, List<ChallengeTasks> items) {
     public record CurrentDay(int dayNumber, Instant opensAt, Instant deadlineAt, List<PublishedTask> tasks) {
         public CurrentDay {
             tasks = List.copyOf(tasks);
+            if (tasks.isEmpty()) {
+                throw new IllegalArgumentException("Для текущего дня требуется хотя бы одно задание");
+            }
         }
-    }
-
-    public enum ScheduleStatus {
-        AVAILABLE, UNAVAILABLE
     }
 }
 ```
