@@ -84,7 +84,7 @@ Java / Spring.
   и [scheduler](../services/challenge/61-challenge-lifecycle-scheduler.md)
   нужно сверить поля черновика и публикации, start/отмену, обработку задержанных
   видео, апелляций и конечного результата.
-- В [HTTP API](../services/challenge/39-challenge-api.md#6-прочитать-challenge-и-расписание)
+- В [HTTP API](../services/challenge/39-challenge-api.md#challenge-schedule-design)
   добавлены проекты деталей, расписания, списка участников и итогового ответа;
   каталог исходов согласован с Coins. Остаются внешний список победителей,
   ротация ключей и единый порядок блокировок для всех гонок.
