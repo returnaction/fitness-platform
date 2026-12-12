@@ -62,7 +62,7 @@ def mutation_checks(task, output, env, baseline):
     """Only a failing assertion of the designated, previously green test can kill a mutant."""
     killed = {}
     with tempfile.TemporaryDirectory(prefix="takt-mut-") as temp:
-        sandbox = Path(temp)
+        sandbox = Path(temp).resolve(strict=True)
         for name, path in files():
             if name.startswith(("services/", "contracts/", ".mvn/")) or name in ("pom.xml", "mvnw", "mvnw.cmd"):
                 dest = sandbox / name

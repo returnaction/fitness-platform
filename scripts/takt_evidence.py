@@ -108,7 +108,7 @@ def test_proof(proof, suite, result):
     name = proof["file"]
     path = (ROOT / name).resolve(strict=True)
     pattern = r"services/[\w-]+/src/test/java/[\w/.-]+\.java" if suite == "maven" else r"apps/mobile/test/[\w/.-]+\.dart"
-    if not path.is_relative_to(ROOT) or not re.fullmatch(pattern, name) or ".." in name:
+    if not path.is_relative_to(ROOT.resolve(strict=True)) or not re.fullmatch(pattern, name) or ".." in name:
         raise ValueError(f"Expected {suite} test source: {name}")
     source = path.read_text(encoding="utf-8")
     if suite == "maven":
