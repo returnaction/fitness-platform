@@ -7,7 +7,18 @@
 ## Подготовка
 
 - [x] Согласован [макет](my-tasks.html) с третьей вкладкой и границей Start task.
-- [ ] **T001. Закрепить контракт.** После 027 сверить доступные поля со схемой дней. Добавить в OpenAPI одну операцию из [spec.md](spec.md#api-и-контракты), примеры двух турниров, пустого результата и ошибки. Обязательный `currentDay` каждой группы содержит `tasks` с `minItems: 1`.
+- [ ] **T001. Закрепить контракт.** После 027 сверить доступные поля со схемой дней. Добавить в OpenAPI одну операцию из [spec.md](spec.md#api-и-контракты), примеры двух турниров, пустого результата и ошибки. Обязательный `currentDay` каждой группы содержит `tasks` с `minItems: 1`. Вынести ответное задание карточки в `components/schemas/PublishedTask` и сослаться на него из обоих GET. Сохранить ограничения существующей карточки и отдельную входную схему `Task` публикации.
+
+Пример поля `currentDay.tasks` в My Tasks после выделения общей схемы в `challenge-v1.yaml`.
+
+```yaml
+tasks:
+  type: array
+  minItems: 1
+  maxItems: 10
+  items:
+    $ref: '#/components/schemas/PublishedTask'
+```
 
 ## Реализация
 
@@ -25,17 +36,18 @@ new GatewayRoute(GET, "/api/v1/challenges/me/tasks", UpstreamId.CHALLENGE, AUTHE
 .requestMatchers(HttpMethod.GET, "/api/v1/challenges/me/tasks").authenticated()
 ```
 
-- [ ] **T003. Прочитать задания в Challenge.** [Java-код по файлам](#t003-код-чтения-my-tasks). Реализовать [путь от контроллера до репозитория и обратно](plan.md#путь-запроса-в-challenge-service). В `MyTasksService` один раз получить `clock.instant()` и передать это значение в `findMyTasks` и в ответ. Выполнить один SELECT с интерфейсом `MyTaskRow` без `select new`, в `@Transactional(readOnly = true)`. Не вводить `databaseTime()`, отдельный `ChallengeSchedule` или повышенную изоляцию. Собрать группы по UUID и переиспользовать `PublishedTaskMapper` в публичной карточке без изменения её JSON.
+- [ ] **T003. Прочитать задания в Challenge.** [Java-код по файлам](#t003-код-чтения-my-tasks). Реализовать [путь от контроллера до репозитория и обратно](plan.md#путь-запроса-в-challenge-service). В `MyTasksService` один раз получить `clock.instant()` и передать это значение в `findCurrentTasks(playerId, now)` и в ответ. Выполнить один SELECT с интерфейсом `MyTaskRow` без `select new`, в `@Transactional(readOnly = true)`. Не вводить `databaseTime()`, отдельный `ChallengeSchedule` или повышенную изоляцию. Собрать группы по UUID и переиспользовать `PublishedTaskReader` в публичной карточке без изменения её JSON.
   - [ ] На PostgreSQL подтвердить один SQL SELECT для двух турниров Бори, без дополнительных чтений при сборке DTO. Чужие задания и задания выбывшего участника не возвращаются.
-  - [ ] С `Clock.fixed(...)` проверить выдачу непосредственно до 19:05 и ровно в 19:05. Проверить `serverTime` и при пустом списке.
-  - [ ] Проверить, что день без упражнений, отсутствующие или противоречивые даты и истёкший турнир исключают соответствующую группу. При пересечении двух дней проверить также случай, когда у одного дня нет упражнений. Вторая корректная группа остаётся в выдаче. Если доступных заданий нет ни в одном турнире, вернуть `items: []`.
+  - [ ] Подготовить данные по 027 с участием `ACTIVE` и последовательными интервалами ровно по 24 часа. Зафиксировать `Clock` и проверить время непосредственно перед 19:05 и ровно в 19:05. Проверить `AWAITING_DECISION` и `serverTime` при пустой выдаче.
+  - [ ] Проверить, что день без упражнений, отсутствующая граница и истёкший последний день исключают соответствующую группу. Если заданий нет ни в одном турнире, вернуть `items: []`.
+  - [ ] Сверить JSON одного задания в карточке и в My Tasks. Отдельно проверить `PublishedTaskReader` на двух снимках с разными целями. Ожидается цель из `target_snapshot`.
   - [ ] После подключения обработчика проверить успешный GET через Gateway и Spring Security на данных игрока (HTTP 200).
 
 ### T003. Код чтения My Tasks
 
 Ниже приведён согласованный вариант для реализации. Корень путей — `services/challenge-service/src/main/java/io/github/returnaction/fitness/challenge/`. Для новых файлов приведены классы целиком, для существующих — изменения внутри класса. До выполнения T003 этот раздел остаётся проектом кода.
 
-**Пример Бори.** Контроллер получает UUID из сессии. Сервис запрашивает расписания дуэли и группы на один момент. Репозиторий возвращает строки, сервис собирает две группы с тремя заданиями, Spring отдаёт JSON. Порядок чтения кода — контроллер, сервис, запрос, преобразование в ответ.
+**Пример Бори.** Контроллер получает UUID из сессии. Сервис запрашивает открытые задания дуэли и группы на один момент. Репозиторий возвращает строки, сервис собирает две группы с тремя заданиями, Spring отдаёт JSON. Порядок чтения кода — контроллер, сервис, запрос, преобразование в ответ.
 
 #### `discovery/controller/ChallengeDiscoveryController.java`
 
@@ -65,20 +77,19 @@ import io.github.returnaction.fitness.challenge.discovery.dto.MyTasksResponse;
 import io.github.returnaction.fitness.challenge.discovery.dto.MyTasksResponse.ChallengeTasks;
 import io.github.returnaction.fitness.challenge.discovery.dto.MyTasksResponse.CurrentDay;
 import io.github.returnaction.fitness.challenge.discovery.dto.PublishedTask;
-import io.github.returnaction.fitness.challenge.discovery.mapper.PublishedTaskMapper;
 import io.github.returnaction.fitness.challenge.discovery.repository.MyTasksRepository;
 import io.github.returnaction.fitness.challenge.discovery.repository.projection.MyTaskRow;
+
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
 /** Читает личную выдачу одного игрока на один момент серверного времени. */
 @Service
@@ -86,50 +97,54 @@ import java.util.stream.Collectors;
 public class MyTasksService {
 
     private final Clock clock;
-    private final MyTasksRepository repository;
-    private final PublishedTaskMapper taskMapper;
+    private final MyTasksRepository myTasksRepository;
+    private final PublishedTaskReader taskReader;
 
-    /** Для всего ответа выполняется один вызов часов и один SELECT. */
+    /** Возвращает задания активных турниров игрока на один момент времени. */
     @Transactional(readOnly = true)
     public MyTasksResponse getMyTasks(UUID playerId) {
-        Instant serverTime = clock.instant();
-        List<MyTaskRow> rows = repository.findMyTasks(playerId, serverTime);
+        Instant now = clock.instant();
+        List<MyTaskRow> tasks = myTasksRepository.findCurrentTasks(playerId, now);
+        List<ChallengeTasks> challenges = groupByChallenge(tasks);
 
-        Map<UUID, List<MyTaskRow>> rowsByChallenge = rows.stream()
-            .collect(Collectors.groupingBy(MyTaskRow::getChallengeId, LinkedHashMap::new, Collectors.toList()));
+        return new MyTasksResponse(now, challenges);
+    }
 
-        List<ChallengeTasks> items = rowsByChallenge.values().stream()
-            .filter(group -> hasExpectedWindow(group.getFirst()))
+    /** Объединяет задания по турнирам в порядке, заданном запросом. */
+    private List<ChallengeTasks> groupByChallenge(List<MyTaskRow> tasks) {
+        Map<UUID, List<MyTaskRow>> tasksByChallenge = new LinkedHashMap<>();
+
+        for (MyTaskRow task : tasks) {
+            tasksByChallenge.computeIfAbsent(task.getChallengeId(), id -> new ArrayList<>())
+                .add(task);
+        }
+
+        return tasksByChallenge.values().stream()
             .map(this::toChallengeTasks)
             .toList();
-
-        return new MyTasksResponse(serverTime, items);
     }
 
-    /** Запрос вернул для группы один открытый день и по одной строке на задание. */
-    private ChallengeTasks toChallengeTasks(List<MyTaskRow> rows) {
-        MyTaskRow first = rows.getFirst();
-        List<PublishedTask> tasks = rows.stream()
+    /** У всех заданий группы общий турнир и один открытый день по правилам 027. */
+    private ChallengeTasks toChallengeTasks(List<MyTaskRow> tasks) {
+        MyTaskRow firstTask = tasks.getFirst();
+        List<PublishedTask> publishedTasks = tasks.stream()
             .map(MyTaskRow::getTask)
-            .map(taskMapper::toPublishedTask)
+            .map(taskReader::read)
             .toList();
 
-        CurrentDay day = new CurrentDay(
-            first.getDayNumber(), first.getOpensAt(), first.getDeadlineAt(), tasks);
-        return new ChallengeTasks(first.getChallengeId(), first.getTitle(), day);
-    }
+        CurrentDay currentDay = new CurrentDay(
+            firstTask.getDayNumber(),
+            firstTask.getOpensAt(),
+            firstTask.getDeadlineAt(),
+            publishedTasks
+        );
 
-    /** Проверяет записанные границы дня по фактическому старту из 027. */
-    private static boolean hasExpectedWindow(MyTaskRow day) {
-        if (day.getStartedAt() == null || day.getDayNumber() == null
-                || day.getDayNumber() < 1 || day.getDayNumber() > day.getDurationDays()) {
-            return false;
-        }
-        Instant open = day.getStartedAt().plus(Duration.ofDays(day.getDayNumber() - 1L));
-        return open.equals(day.getOpensAt())
-            && open.plus(Duration.ofDays(1)).equals(day.getDeadlineAt());
+        return new ChallengeTasks(
+            firstTask.getChallengeId(),
+            firstTask.getChallengeTitle(),
+            currentDay
+        );
     }
-
 }
 ```
 
@@ -150,39 +165,31 @@ import java.util.UUID;
 /** Читает участия, расписание и задания открытых дней одним запросом. */
 public interface MyTasksRepository extends Repository<ChallengeEntity, UUID> {
 
+    /** Возвращает задания открытых дней в порядке срока, турнира и позиции. */
     @Query("""
-        select c.id           as challengeId,
-               c.title        as title,
-               c.startedAt    as startedAt,
-               c.durationDays as durationDays,
-               d.dayNumber    as dayNumber,
-               d.opensAt      as opensAt,
-               d.deadlineAt   as deadlineAt,
-               t              as task
-          from ChallengeParticipantEntity p
-          join p.challenge c
-          join c.days d
-          join d.tasks t
-         where p.userId = :playerId
-           and p.status in (ACTIVE, AWAITING_DECISION)
-           and c.status = ACTIVE
-           and d.opensAt <= :serverTime
-           and :serverTime < d.deadlineAt
-           and not exists (
-               select other.id from ChallengeDayEntity other
-                where other.challenge = c
-                  and other.id <> d.id
-                  and other.opensAt <= :serverTime
-                  and :serverTime < other.deadlineAt
-           )
-         order by d.deadlineAt, c.id, t.position
+        select challenge.id          as challengeId,
+               challenge.title       as challengeTitle,
+               programDay.dayNumber  as dayNumber,
+               programDay.opensAt    as opensAt,
+               programDay.deadlineAt as deadlineAt,
+               task                  as task
+          from ChallengeParticipantEntity participant
+          join participant.challenge challenge
+          join challenge.days programDay
+          join programDay.tasks task
+         where participant.userId = :playerId
+           and participant.status in (ACTIVE, AWAITING_DECISION)
+           and challenge.status = ACTIVE
+           and programDay.opensAt <= :now
+           and :now < programDay.deadlineAt
+         order by programDay.deadlineAt, challenge.id, task.position
         """)
-    List<MyTaskRow> findMyTasks(@Param("playerId") UUID playerId,
-                                @Param("serverTime") Instant serverTime);
+    List<MyTaskRow> findCurrentTasks(@Param("playerId") UUID playerId,
+                                     @Param("now") Instant now);
 }
 ```
 
-Каждая строка представляет доступное по времени задание участника. Проверка `not exists` исключает неоднозначное расписание, если в тот же момент открыт второй день. `LinkedHashMap` сохраняет порядок турниров из SQL. При сборке ответа mapper читает поля выбранного задания.
+Одна строка соответствует одному открытому заданию. Расписание записано при старте по 027, включая общую границу соседних дней. В JPQL проверяется только принадлежность текущего момента сохранённому интервалу. Для порядка групп важны `order by` и `LinkedHashMap`.
 
 #### `discovery/repository/projection/MyTaskRow.java`
 
@@ -197,20 +204,18 @@ import java.util.UUID;
 public interface MyTaskRow {
 
     UUID getChallengeId();
-    String getTitle();
-    Instant getStartedAt();
-    Short getDurationDays();
-    Short getDayNumber();
+    String getChallengeTitle();
+    short getDayNumber();
     Instant getOpensAt();
     Instant getDeadlineAt();
     ChallengeTaskEntity getTask();
 }
 ```
 
-#### `discovery/mapper/PublishedTaskMapper.java`
+#### `discovery/service/PublishedTaskReader.java`
 
 ```java
-package io.github.returnaction.fitness.challenge.discovery.mapper;
+package io.github.returnaction.fitness.challenge.discovery.service;
 
 import io.github.returnaction.fitness.challenge.discovery.dto.PublishedTask;
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeTaskEntity;
@@ -219,21 +224,28 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
-/** Собирает одинаковое представление задания для карточки и для My Tasks. */
+/** Читает опубликованное задание для карточки и My Tasks из двух JSON-снимков. */
 @Component
 @RequiredArgsConstructor
-public class PublishedTaskMapper {
+public class PublishedTaskReader {
 
     private final ObjectMapper objectMapper;
 
     /** Читает инструкцию и цель, сохранённые при публикации. */
-    public PublishedTask toPublishedTask(ChallengeTaskEntity entity) {
-        TaskSnapshot exercise = objectMapper.readValue(entity.getExerciseSnapshot(), TaskSnapshot.class);
-        TaskSnapshot.Target target = objectMapper.readValue(entity.getTargetSnapshot(), TaskSnapshot.Target.class);
+    public PublishedTask read(ChallengeTaskEntity task) {
+        TaskSnapshot exercise = objectMapper.readValue(task.getExerciseSnapshot(), TaskSnapshot.class);
+        TaskSnapshot.Target target = objectMapper.readValue(task.getTargetSnapshot(), TaskSnapshot.Target.class);
 
         return new PublishedTask(
-            entity.getId(), entity.getPosition(), exercise.exerciseId(), exercise.variationId(),
-            exercise.exerciseName(), exercise.variationName(), exercise.description(),
+            task.getId(),
+            task.getPosition(),
+            exercise.exerciseId(),
+            exercise.variationId(),
+            exercise.exerciseName(),
+            exercise.variationName(),
+            exercise.description(),
+            exercise.instructions(),
+            target
             exercise.instructions(), target
         );
     }
@@ -310,10 +322,10 @@ public record Day(short dayNumber, Instant opensAt, Instant deadlineAt, List<Pub
 }
 ```
 
-В `discovery/service/ChallengeQueryService.java` внедрить `discovery.mapper.PublishedTaskMapper` вместо `ObjectMapper` и удалить прежний приватный метод `task(...)`. Остальной код метода чтения карточки, включая его текущий уровень изоляции, сохранить.
+В `discovery/service/ChallengeQueryService.java` внедрить общий `PublishedTaskReader` из того же пакета. Удалить прежнюю зависимость `ObjectMapper`, приватный метод `task(...)` и его лишние импорты. Сохранить остальные шаги и текущую транзакцию чтения карточки.
 
 ```java
-private final PublishedTaskMapper taskMapper;
+private final PublishedTaskReader taskReader;
 ```
 
 ```java
@@ -322,10 +334,9 @@ List<ChallengeDetail.Day> days = challengeRepo.findProgram(challengeId).stream()
         day.getDayNumber(),
         day.getOpensAt(),
         day.getDeadlineAt(),
-        day.getTasks().stream().map(taskMapper::toPublishedTask).toList()))
+        day.getTasks().stream().map(taskReader::read).toList()))
     .toList();
 ```
-
 
 - [ ] **T004. Добавить My Tasks во Flutter.** В существующем [разделе Challenges](../../apps/mobile/lib/features/challenges/challenges_screen.dart) добавить третий вариант вкладки и отдельное содержимое для My Tasks. Оставить ChallengeList и его пагинацию для Find и My Challenges. Проверить, что My Tasks вызывает только GET заданий и успешный ответ заменяет прошлую выдачу. В примере Бори одним чтением показать два турнира и три упражнения. Различать пустой результат и ошибку. Проверить жест «потянуть вниз» на экране без строк. Если Боря в 19:00 остался на пустой вкладке, старт группы в 19:05 не запускает новый GET. После жеста выполняется один GET и появляются задания. Push и периодический опрос для обнаружения новых турниров не реализовывать. При смене аккаунта сбрасывать выдачу.
 - [ ] **T005. Открыть подробности по taskId.** Показать турнир, день, инструкцию, цель, местный срок и Start task. Сохранить переход к полной программе и возврат. Обновлять данные на известной границе показанного задания и после возврата из фона. Нажатие Start task показывает только локальную подсказку «Начать выполнение пока нельзя». Проверить отсутствие сетевого вызова. Создание сессии, попытки, камеру, загрузку и серверный маршрут старта не реализовывать.
