@@ -205,5 +205,10 @@ scenario.onchange=()=>{
  render(v)
 };
 $('#reset').onclick=()=>{task=0;switchDemo(0)};
-switchDemo(0);
+function openStageLink(){
+ const match=/^#step-0([1-8])$/.exec(location.hash);
+ switchDemo(match ? Number(match[1])-1 : 0);
+}
+window.addEventListener('hashchange', openStageLink);
+openStageLink();
 </script></html>
