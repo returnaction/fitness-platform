@@ -189,6 +189,9 @@ class ChallengeJoinTest {
     void inaccessibleDetailsAreRejectedBeforeProfileLookup() throws Exception {
         assertThatThrownBy(() -> jdbc.sql("update challenges set visibility='PRIVATE' where id=?")
             .param(group).update()).isInstanceOf(DataIntegrityViolationException.class);
+        jdbc.sql("update challenges set status='CANCELLED' where id=?").param(group).update();
+        mvc.perform(get("/api/v1/challenges/{id}", group).header("Authorization", bearer(author)))
+            .andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value("recruitment_closed"));
         jdbc.sql("update challenges set status='FINISHED' where id=?").param(group).update();
         mvc.perform(get("/api/v1/challenges/{id}", group).header("Authorization", bearer(player)))
             .andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value("recruitment_closed"));
@@ -464,6 +467,9 @@ class ChallengeJoinTest {
             .param(group).query(UUID.class).list()).containsExactly(author);
         assertThat(jdbc.sql("select refund_status from challenge_participants where challenge_id=?")
             .param(group).query(String.class).single()).isEqualTo("PENDING");
+        mvc.perform(get("/api/v1/challenges/{id}", group).header("Authorization", bearer(player)))
+            .andExpect(status().isConflict()).andExpect(jsonPath("$.error.code").value("recruitment_closed"));
+        verifyNoInteractions(profiles);
         verify(coins).release(any(), eq(hold), eq(group), eq(ReleaseReason.JOIN_NOT_CONFIRMED));
     }
 

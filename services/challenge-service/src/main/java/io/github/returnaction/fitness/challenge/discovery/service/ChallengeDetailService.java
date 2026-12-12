@@ -35,14 +35,14 @@ public class ChallengeDetailService {
     /**
      * Возвращает программу и полный состав в пределах оставшегося времени запроса.
      */
-    public ChallengeDetail getChallengeDetail(UUID challengeId, String requestId, Long gatewayDeadlineMillis) {
+    public ChallengeDetail getChallengeDetail(UUID challengeId, UUID player, String requestId, Long gatewayDeadlineMillis) {
         // Шаг 1: задаём срок для запроса профилей, пока ещё не начали читать БД.
         Deadline deadline = profileDeadline(gatewayDeadlineMillis);
 
         // Шаг 2: читаем из БД Challenge условия челленджа, программу и ID участников.
         PublishedChallengeSnapshot challengeSnapshot;
         try {
-            challengeSnapshot = challengeQueryService.loadPublishedChallengeSnapshot(challengeId);
+            challengeSnapshot = challengeQueryService.loadPublishedChallengeSnapshot(challengeId, player);
         } catch (DataAccessException | TransactionException failure) {
             throw new DetailUnavailableException("service_unavailable");
         }

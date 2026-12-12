@@ -1,6 +1,7 @@
 package io.github.returnaction.fitness.challenge.program.repository;
 
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeParticipantEntity;
+import io.github.returnaction.fitness.challenge.program.entity.RefundStatus;
 import io.github.returnaction.fitness.challenge.refund.dto.RefundForProcessing;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -9,6 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -20,6 +22,10 @@ public interface ChallengeParticipantRepository extends JpaRepository<ChallengeP
      */
     @Query("select p.userId from ChallengeParticipantEntity p where p.challenge.id = :id order by p.joinSequence")
     List<UUID> findMemberIds(UUID id);
+
+    /** Читает состояние возврата ставки игрока в отменённом турнире. */
+    @Query("select p.refundStatus from ChallengeParticipantEntity p where p.challenge.id = :challengeId and p.userId = :player")
+    Optional<RefundStatus> findRefundStatusForPlayer(UUID challengeId, UUID player);
 
     boolean existsByChallengeIdAndUserId(UUID challengeId, UUID userId);
 

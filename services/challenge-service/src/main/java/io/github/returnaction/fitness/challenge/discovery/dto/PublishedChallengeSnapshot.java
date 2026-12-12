@@ -3,6 +3,7 @@ package io.github.returnaction.fitness.challenge.discovery.dto;
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeMode;
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeStartMode;
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeStatus;
+import io.github.returnaction.fitness.challenge.program.entity.RefundStatus;
 
 import java.time.Instant;
 import java.util.List;
@@ -23,6 +24,7 @@ public record PublishedChallengeSnapshot(UUID id,
                                          Integer maxParticipants,
                                          ChallengeStartMode startMode,
                                          Instant scheduledAt,
+                                         RefundStatus myRefundStatus,
                                          List<ChallengeDetail.Day> days,
                                          List<UUID> memberIds) {
     public PublishedChallengeSnapshot {
@@ -54,6 +56,8 @@ public record PublishedChallengeSnapshot(UUID id,
             participants.size(),
             startMode,
             scheduledAt,
+            status == ChallengeStatus.CANCELLED,
+            myRefundStatus,
             days,
             participants
         );

@@ -8,9 +8,11 @@ import io.github.returnaction.fitness.challenge.discovery.dto.MyChallengePageRes
 import io.github.returnaction.fitness.challenge.discovery.dto.PublishedChallengeSnapshot;
 import io.github.returnaction.fitness.challenge.discovery.exception.ChallengeDetailStatusException;
 import io.github.returnaction.fitness.challenge.discovery.exception.ChallengeNotFoundException;
+import io.github.returnaction.fitness.challenge.program.entity.CancellationReason;
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeEntity;
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeStatus;
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeTaskEntity;
+import io.github.returnaction.fitness.challenge.program.entity.RefundStatus;
 import io.github.returnaction.fitness.challenge.program.repository.ChallengeParticipantRepository;
 import io.github.returnaction.fitness.challenge.program.repository.ChallengeRepository;
 import io.github.returnaction.fitness.challenge.program.snapshot.TaskSnapshot;
@@ -54,14 +56,18 @@ public class ChallengeQueryService {
      * Проверяет доступ и полностью загружает программу и список участников.
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public PublishedChallengeSnapshot loadPublishedChallengeSnapshot(UUID challengeId) {
+    public PublishedChallengeSnapshot loadPublishedChallengeSnapshot(UUID challengeId, UUID player) {
 
         // Шаг 1: находим челлендж по ID.
         ChallengeEntity challenge = challengeRepo.findById(challengeId)
             .orElseThrow(ChallengeNotFoundException::new);
 
-        // Шаг 2: проверяем, что набор открыт (OPEN) или челлендж уже идёт (ACTIVE).
-        if (challenge.getStatus() != ChallengeStatus.OPEN && challenge.getStatus() != ChallengeStatus.ACTIVE) {
+        // При отмене за недобор карточку видят участники, каждый со статусом своей ставки.
+        RefundStatus myRefundStatus = null;
+        if (challenge.getCancellationReason() == CancellationReason.INSUFFICIENT_PARTICIPANTS) {
+            myRefundStatus = challengeParticipantRepo.findRefundStatusForPlayer(challengeId, player)
+                .orElseThrow(ChallengeDetailStatusException::new);
+        } else if (challenge.getStatus() != ChallengeStatus.OPEN && challenge.getStatus() != ChallengeStatus.ACTIVE) {
             throw new ChallengeDetailStatusException();
         }
 
@@ -91,6 +97,7 @@ public class ChallengeQueryService {
             challenge.getMaxParticipants(),
             challenge.getStartMode(),
             challenge.getScheduledStartAt(),
+            myRefundStatus,
             days,
             challengeParticipants
         );
@@ -118,7 +125,7 @@ public class ChallengeQueryService {
     }
 
     @Transactional(readOnly = true)
-    public MyChallengePageResponse getMyActiveChallenges(UUID user, @Min(20) @Max(100) int limit, UUID cursor) {
+    public MyChallengePageResponse getMyChallenges(UUID user, @Min(20) @Max(100) int limit, UUID cursor) {
 
         List<JoinedChallenge> joinedList = challengeRepo.findJoined(user, cursor, Limit.of(limit + 1));
 

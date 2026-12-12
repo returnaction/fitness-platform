@@ -77,8 +77,8 @@ def program(mode, days):
     }
 
 
-def funded_player(gateway):
-    player = fixture["register"](gateway, uuid.uuid4().hex + "@example.com")
+def funded_player(gateway, email=None):
+    player = fixture["register"](gateway, email or uuid.uuid4().hex + "@example.com")
     token = player["session"]["accessToken"]
     status, _, _ = request(gateway + "/api/v1/coins/daily-reward/claims", "POST", token=token,
                            idempotency_key=str(uuid.uuid4()))

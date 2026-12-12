@@ -60,7 +60,7 @@ public interface ChallengeRepository extends JpaRepository<ChallengeEntity, UUID
 
     /**
      * Возвращает челленджи, в которых участвует игрок, включая созданные им самим.
-     * В список попадают публичные челленджи с открытым набором или уже идущие.
+     * В список попадают открытые, идущие и отменённые из-за недобора публичные челленджи.
      * Если игрок выбыл, он всё ещё видит челлендж до его завершения.
      * <p>
      * В запросе mine — запись самого игрока. Из неё берём его статус.
@@ -76,17 +76,18 @@ public interface ChallengeRepository extends JpaRepository<ChallengeEntity, UUID
     @Query("""
         select c.id, c.title, c.mode, c.status, mine.status, c.stakeAmount,
                count(p), c.maxParticipants, c.startMode, c.scheduledStartAt,
-               case when c.creatorUserId = :user then true else false end
+               case when c.creatorUserId = :user then true else false end,
+               case when c.cancellationReason = INSUFFICIENT_PARTICIPANTS then true else false end, mine.refundStatus
         from ChallengeParticipantEntity mine
         join mine.challenge c
         join ChallengeParticipantEntity p on p.challenge = c
         where mine.userId = :user
           and mine.status in (JOINED, ACTIVE, AWAITING_DECISION, ELIMINATED)
           and c.visibility = PUBLIC
-          and c.status in (OPEN, ACTIVE)
+          and (c.status in (OPEN, ACTIVE) or c.cancellationReason = INSUFFICIENT_PARTICIPANTS)
           and (cast(:cursor as uuid) is null or c.id > :cursor)
         group by c.id, c.title, c.mode, c.status, mine.status, c.stakeAmount,
-                 c.maxParticipants, c.startMode, c.scheduledStartAt, c.creatorUserId
+                 c.maxParticipants, c.startMode, c.scheduledStartAt, c.creatorUserId, c.cancellationReason, mine.refundStatus
         order by c.id
         """)
     List<JoinedChallenge> findJoined(@Param("user") UUID user, @Param("cursor") UUID cursor, Limit limit);

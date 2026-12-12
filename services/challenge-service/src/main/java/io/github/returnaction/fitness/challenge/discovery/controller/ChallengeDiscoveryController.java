@@ -46,9 +46,10 @@ public class ChallengeDiscoveryController {
      */
     @GetMapping("/{challengeId}")
     public ChallengeDetail get(@PathVariable UUID challengeId,
+                               @AuthenticationPrincipal UUID player,
                                @RequestAttribute(RequestIdFilter.REQUEST_ID_ATTRIBUTE) String requestId,
                                @RequestHeader(value = "X-Request-Deadline-Millis", required = false) Long deadline) {
-        return details.getChallengeDetail(challengeId, requestId, deadline);
+        return details.getChallengeDetail(challengeId, player, requestId, deadline);
     }
 
     /**
@@ -65,6 +66,6 @@ public class ChallengeDiscoveryController {
                                                    @RequestParam(defaultValue = "20") @Min(20) @Max(100) int limit,
                                                    @RequestParam(required = false) UUID cursor) {
 
-        return queryService.getMyActiveChallenges(user, limit, cursor);
+        return queryService.getMyChallenges(user, limit, cursor);
     }
 }

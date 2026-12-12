@@ -28,7 +28,7 @@ class JoinVisibilityTest {
         UUID groupId = UUID.randomUUID();
         when(challenges.findById(groupId)).thenReturn(Optional.empty());
 
-        assertThrows(ChallengeNotFoundException.class, () -> queryService.loadPublishedChallengeSnapshot(groupId));
+        assertThrows(ChallengeNotFoundException.class, () -> queryService.loadPublishedChallengeSnapshot(groupId, UUID.randomUUID()));
         verify(challenges, never()).findProgram(groupId);
         verifyNoInteractions(members);
     }

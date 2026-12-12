@@ -25,8 +25,8 @@ java -jar services/challenge-service/target/challenge-service-0.1.1.jar --spring
 | --- | --- |
 | `POST /api/v1/challenges` с UUID в `Idempotency-Key` | `201` с `challengeId`, `OPEN` и `JOINED` после публикации. Пока результат выясняется, `202` с `operationId` и `statusUrl`. |
 | `GET /api/v1/challenges` | Страница `items` с открытым набором и свободными местами. Группы, в которых игрок уже участвует, исключаются. По умолчанию `limit=20`, диапазон 20–100. Для следующей страницы передайте `nextCursor` в параметре `cursor`. |
-| `GET /api/v1/challenges/me` | Страница текущих челленджей игрока. Допустимый `limit` — 20–100, по умолчанию 20. Следующая страница читается по `nextCursor`. |
-| `GET /api/v1/challenges/{challengeId}` | Полная карточка публичной группы в `OPEN` или `ACTIVE`. В ответе программа по дням и участники в порядке вступления с полями `publicProfileId`, `nickname`, `isCreator`. |
+| `GET /api/v1/challenges/me` | Челленджи игрока с открытым набором, идущие и отменённые из-за недобора. Допустимый `limit` — 20–100, по умолчанию 20. Следующая страница читается по `nextCursor`. |
+| `GET /api/v1/challenges/{challengeId}` | Карточку публичного турнира в `OPEN` или `ACTIVE` может читать любой вошедший игрок. При отмене из-за недобора карточку видят только участники, включая автора. В ответе программа по дням и участники в порядке вступления с полями `publicProfileId`, `nickname`, `isCreator`. |
 | `POST /api/v1/challenges/{challengeId}/joins` с UUID в `Idempotency-Key` | Тело необязательно. Игрок определяется по сессии, ставка берётся из челленджа. `200` подтверждает участие, `202` возвращает `operationId` и `statusUrl`. При отказе приложение читает `error.code`. |
 | `GET /api/v1/challenge-operations/{operationId}` | Владелец получает `200` со статусом своей публикации или вступления: `PENDING`, `SUCCEEDED` с результатом либо `FAILED` с причиной. Для неизвестной или чужой операции — `404`. |
 
@@ -77,6 +77,8 @@ Challenge находит попытку по игроку и ключу или �
 После сборки сервисов через Maven Wrapper сценарий можно проверить из корня проекта командой `python -X utf8 services/challenge-service/src/test/resources/acceptance/cancelled_challenge_refunds.py`. Проверка запускает сервисы с временными БД, задерживает ответы Coins и перезапускает Challenge.
 
 ### Чтение карточки
+
+После отмены за недобор оба GET возвращают участнику `insufficientParticipantsAtStart=true` и состояние его ставки в `myRefundStatus`. До подтверждения от Coins это `PENDING`, после подтверждения — `REFUNDED`. Для начавшегося турнира «Мои» показывают статус `ACTIVE`, а карточка содержит фактическое начало первого дня в `opensAt` и срок каждого дня в `deadlineAt`.
 
 Challenge читает программу и ID участников в транзакции `REPEATABLE_READ`. После её завершения он одним вызовом `ResolvePublicProfileIds` получает профили всего состава из Accounts. Отметку создателя Challenge вычисляет по данным своего снимка. Недоступность Accounts или отсутствующий профиль дают `503 profile_unavailable` для всей карточки. Чтение списка обращается только к БД Challenge. [Контракт Accounts](../../contracts/proto/accounts-public-profiles-v1.proto)
 

@@ -1,8 +1,10 @@
 package io.github.returnaction.fitness.challenge.discovery.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeMode;
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeStartMode;
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeStatus;
+import io.github.returnaction.fitness.challenge.program.entity.RefundStatus;
 import io.github.returnaction.fitness.challenge.program.snapshot.TaskSnapshot;
 
 import java.time.Instant;
@@ -23,6 +25,8 @@ public record ChallengeDetail(UUID challengeId,
                               int joined,
                               ChallengeStartMode startMode,
                               Instant scheduledAt,
+                              @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean insufficientParticipantsAtStart,
+                              @JsonInclude(JsonInclude.Include.NON_NULL) RefundStatus myRefundStatus,
                               List<Day> days,
                               List<Participant> participants) {
     /**

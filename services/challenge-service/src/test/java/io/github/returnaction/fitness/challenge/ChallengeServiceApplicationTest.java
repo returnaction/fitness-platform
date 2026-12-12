@@ -460,6 +460,17 @@ class ChallengeServiceApplicationTest {
         jdbc.sql("UPDATE challenges SET mode='HEAD_TO_HEAD', max_participants=2 WHERE title='Already joined'").update();
         jdbc.sql("UPDATE challenges SET scheduled_start_at=now() WHERE title='Unlimited'").update();
 
+        // Первая строка второй страницы — отменённый турнир с одной ставкой автора.
+        UUID cancelled = new UUID(0, 22);
+        jdbc.sql("""
+            UPDATE challenges SET start_mode='AT_SCHEDULE', scheduled_start_at=now(), status='CANCELLED',
+                cancellation_reason='INSUFFICIENT_PARTICIPANTS' WHERE id=?
+            """).param(cancelled).update();
+        jdbc.sql("""
+            UPDATE challenge_participants SET refund_status='PENDING', refund_operation_id=gen_random_uuid(),
+                refund_next_attempt_at=now() WHERE challenge_id=?
+            """).param(cancelled).update();
+
         JsonNode first = discoveryPage(author, "/me");
         assertThat(first.get("items").size()).isEqualTo(20);
         JsonNode duel = first.get("items").get(0);
@@ -469,7 +480,10 @@ class ChallengeServiceApplicationTest {
         assertThat(first.get("nextCursor")).isEqualTo(first.get("items").get(19).get("challengeId"));
         JsonNode last = discoveryPage(author, "/me?cursor=" + first.get("nextCursor").asString());
         assertThat(last.get("items").size()).isEqualTo(4);
-        assertThat(last.get("items").get(0).get("challengeId").asString()).isEqualTo(new UUID(0, 22).toString());
+        JsonNode cancelledRow = last.get("items").get(0);
+        assertThat(cancelledRow.get("challengeId").asString()).isEqualTo(cancelled.toString());
+        assertThat(cancelledRow.get("status").asString()).isEqualTo("CANCELLED");
+        assertThat(cancelledRow.get("myRefundStatus").asString()).isEqualTo("PENDING");
         assertThat(last.get("items").get(3).get("maxParticipants").isNull()).isTrue();
         assertThat(last.get("nextCursor").isNull()).isTrue();
 
