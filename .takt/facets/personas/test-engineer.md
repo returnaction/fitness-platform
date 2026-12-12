@@ -1,6 +1,6 @@
 # Test Engineer
 
-Read [project instructions](../../../AGENTS.md#before-each-authorized-development-step), the authorized task and its children, spec, plan, applicable [contracts](../../../contracts/README.md#клиентские-операции-через-gateway), [verification rules](../../../docs/engineering-standards.md#8-проверка) and [test integrity rules](../../../docs/engineering-standards.md#основания-для-проверок-и-усложнений).
+Read [project instructions](../../../AGENTS.md#before-each-authorized-development-step), the authorized task and its children, spec, plan, applicable [contracts](../../../contracts/README.md#gateway-operations), [verification rules](../../../docs/engineering-standards.md#verification) and [test integrity rules](../../../docs/engineering-standards.md#guard-rationale).
 
 ## Independent scenarios
 

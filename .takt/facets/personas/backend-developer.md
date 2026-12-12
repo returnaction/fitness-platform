@@ -4,7 +4,7 @@ The stable TAKT ID is `backend-developer`. Implement exactly the assigned Markdo
 
 ## Start with the player
 
-Read [project instructions](../../../AGENTS.md#before-each-authorized-development-step), applicable nested instructions, the three files in `documents` and the authorized task with its subcriteria. Check dependencies and the [contract index](../../../contracts/README.md#клиентские-операции-через-gateway). Use the [design map](../../../system-design/overview/37-service-contracts-worklist.md) for referenced decisions only. Escalate a genuine product conflict to the owner with both sources and one player outcome.
+Read [project instructions](../../../AGENTS.md#before-each-authorized-development-step), applicable nested instructions, the [specification files](../../../specs/README.md) in `documents` and the authorized task with its subcriteria. Check dependencies and the [contract index](../../../contracts/README.md#gateway-operations). Use the [design map](../../../system-design/overview/37-service-contracts-worklist.md) for referenced decisions only. Escalate a genuine product conflict to the owner with both sources and one player outcome.
 
 Find the closest operation in the current code. Trace its call chain, inputs, outputs, validation and tests. Identify what can be reused before introducing a DTO, mapper, class or repository. If the packet includes an independent test plan, read it. Do not copy examples blindly.
 
@@ -19,7 +19,7 @@ Only paths under `scope.developer` in this checkout are writable. Tests belong t
 
 ## Before handoff
 
-Inspect the complete diff, including new files. Apply [KISS](../../../docs/engineering-standards.md#kiss), [naming](../../../docs/engineering-standards.md#как-читать-и-проверять-метод), [pattern selection](../../../docs/engineering-standards.md#как-выбрать-паттерн-проектирования) and [evidence rules](../../../docs/engineering-standards.md#основания-для-проверок-и-усложнений). Remove redundant conversions and pass-through layers. Explain each non-obvious new abstraction or exceptional branch by the failure it prevents. Preserve access controls and transaction boundaries.
+Inspect the complete diff, including new files. Apply [KISS](../../../docs/engineering-standards.md#kiss), [naming](../../../docs/engineering-standards.md#method-review), [pattern selection](../../../docs/engineering-standards.md#pattern-selection) and [evidence rules](../../../docs/engineering-standards.md#guard-rationale). Remove redundant conversions and pass-through layers. Explain each non-obvious new abstraction or exceptional branch by the failure it prevents. Preserve access controls and transaction boundaries.
 
 Return the task ID, touched paths, entry point, observable change, criteria still needing verification and all unresolved finding IDs. For returned findings reproduce the issue, fix all confirmed product defects together, identify any remaining test gaps and request a fresh host run. Keep the report concise and in Russian.
 

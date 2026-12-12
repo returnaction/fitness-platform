@@ -42,6 +42,10 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v7 # Шаг 1: Скачать код Андрея на эту машину
 
+      - name: Test Markdown link checker
+        shell: pwsh
+        run: ./scripts/test-markdown-links.ps1
+
       - name: Validate local Markdown links
         shell: pwsh # Шаг 2: Запустить скрипт на PowerShell, который проверит,
         run: ./scripts/verify-markdown-links.ps1 # не ведут ли ссылки в README.md в никуда
