@@ -464,6 +464,26 @@ class ChallengeJoinTest {
     }
 
     @Test
+    void reservationConfirmedAfterCancellationIsReleasedByJoin() throws Exception {
+        Instant deadline = scheduleGroup();
+        when(coins.reserve(any(), eq(player), eq(group), eq(10L))).thenAnswer(call -> {
+            awaitDeadline(deadline);
+            startService.startOrCancelChallenge(group);
+            return reserved(call.getArgument(0), hold);
+        });
+        when(coins.release(any(), eq(hold), eq(group), eq(ReleaseReason.JOIN_NOT_CONFIRMED))).thenAnswer(call ->
+            ReleaseReservedCoinsResponse.newBuilder().setOutcome(ReleaseOutcome.RELEASED)
+                .setHoldId(hold.toString()).setReleaseOperationId(call.getArgument(0).toString()).build());
+        join(player, group, key).andExpect(status().isConflict())
+            .andExpect(jsonPath("$.error.code").value("recruitment_closed"));
+        assertThat(jdbc.sql("select user_id from challenge_participants where challenge_id=?")
+            .param(group).query(UUID.class).list()).containsExactly(author);
+        assertThat(jdbc.sql("select refund_status from challenge_participants where challenge_id=?")
+            .param(group).query(String.class).single()).isEqualTo("PENDING");
+        verify(coins).release(any(), eq(hold), eq(group), eq(ReleaseReason.JOIN_NOT_CONFIRMED));
+    }
+
+    @Test
     void deadlinePassesWhileSeatDecisionWaitsForLock(@Autowired TransactionTemplate tx) throws Exception {
         UUID id = transactions.register(player, group, key).operation().getId();
         transactions.reserved(id, hold);

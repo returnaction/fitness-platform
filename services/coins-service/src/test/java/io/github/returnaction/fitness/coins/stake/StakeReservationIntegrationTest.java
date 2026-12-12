@@ -12,6 +12,7 @@ import io.github.returnaction.fitness.coins.stake.service.StakeReservationServic
 import io.github.returnaction.fitness.coins.stake.service.StakeReleaseService;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseReason;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseOutcome;
+import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseReservedCoinsResponse;
 import io.github.returnaction.fitness.coins.shared.grpc.SecureGrpcServer;
 import jakarta.persistence.EntityManager;
 import java.util.UUID;
@@ -110,6 +111,41 @@ class StakeReservationIntegrationTest {
             select count(*) from coin_ledger_entries where operation_id=:id
             and entry_type='CHALLENGE_STAKE_RELEASE' and available_delta=10 and locked_delta=-10
             """, release)).isEqualTo(1L);
+    }
+
+    @Test
+    void cancelledGroupReturnsBothStakesOnceAndKeepsAuthorsOtherHold() {
+        UUID player = UUID.randomUUID();
+        createWallet(200);
+        update("insert into coin_wallets(user_id,available_balance) values (:id,130)", player);
+        UUID otherHold = UUID.fromString(service.reserve(UUID.randomUUID(), user, UUID.randomUUID(), 40).getHoldId());
+        UUID authorHold = UUID.fromString(service.reserve(operation, user, challenge, 100).getHoldId());
+        UUID playerHold = UUID.fromString(service.reserve(UUID.randomUUID(), player, challenge, 100).getHoldId());
+        assertBalances(60, 140);
+        assertBalances(player, 30, 100);
+
+        assertCancelledStakeReturnedOnce(authorHold);
+        assertBalances(160, 40);
+        assertBalances(player, 30, 100);
+        assertCancelledStakeReturnedOnce(playerHold);
+        assertBalances(player, 130, 0);
+        assertBalances(160, 40);
+        assertThat(value("select status from coin_holds where id=:id", otherHold)).isEqualTo("ACTIVE");
+    }
+
+    private void assertCancelledStakeReturnedOnce(UUID hold) {
+        UUID refund = UUID.randomUUID();
+        ReleaseReservedCoinsResponse response = releaseService.release(refund, hold, challenge, ReleaseReason.CHALLENGE_CANCELLED);
+        assertThat(response.getOutcome()).isEqualTo(ReleaseOutcome.RELEASED);
+        assertThat(response.getHoldId()).isEqualTo(hold.toString());
+        assertThat(response.getReleaseOperationId()).isEqualTo(refund.toString());
+        assertThat(releaseService.release(refund, hold, challenge, ReleaseReason.CHALLENGE_CANCELLED)).isEqualTo(response);
+        assertThat(value("select status from coin_holds where id=:id", hold)).isEqualTo("RELEASED");
+        assertThat(value("select count(*) from coin_stake_operations where kind='RELEASE' and id=:id", refund)).isEqualTo(1L);
+        assertThat(value("""
+            select count(*) from coin_ledger_entries where operation_id=:id and entry_type='CHALLENGE_STAKE_RELEASE'
+                and available_delta=100 and locked_delta=-100
+            """, refund)).isEqualTo(1L);
     }
 
     @Test
@@ -235,8 +271,12 @@ class StakeReservationIntegrationTest {
     }
 
     private void assertBalances(long available, long locked) {
-        assertThat(value("select available_balance from coin_wallets where user_id=:id", user)).isEqualTo(available);
-        assertThat(value("select locked_balance from coin_wallets where user_id=:id", user)).isEqualTo(locked);
+        assertBalances(user, available, locked);
+    }
+
+    private void assertBalances(UUID owner, long available, long locked) {
+        assertThat(value("select available_balance from coin_wallets where user_id=:id", owner)).isEqualTo(available);
+        assertThat(value("select locked_balance from coin_wallets where user_id=:id", owner)).isEqualTo(locked);
     }
 
     private Object value(String sql, UUID id) {

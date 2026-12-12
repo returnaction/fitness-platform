@@ -15,7 +15,6 @@ import io.github.returnaction.fitness.challenge.program.repository.ChallengeCrea
 import io.github.returnaction.fitness.challenge.shared.web.error.ApiErrorResponse;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseReason;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReserveCoinsForParticipationResponse;
-import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataAccessException;
@@ -24,7 +23,6 @@ import org.springframework.transaction.TransactionException;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -223,27 +221,10 @@ public class ChallengePublicationService {
      */
     private void handleCoinsFailure(ChallengeCreationOperationEntity operation, RuntimeException failure) {
         String reason = failure instanceof StatusRuntimeException rpc
-            ? reviewReason(rpc.getStatus()) : "invalid_coins_response";
+            ? CoinReservationClient.permanentErrorCode(rpc.getStatus()) : "invalid_coins_response";
         if (reason != null) {
             transactions.requireReview(operation.getId(), operation.getState(), reason);
         }
-    }
-
-    /**
-     * Определяет по gRPC-статусу, почему заявке нужна ручная сверка. Для временного сбоя возвращает
-     * {@code null}, чтобы планировщик мог повторить шаг.
-     */
-    private String reviewReason(Status status) {
-        return switch (status.getCode()) {
-            case UNAVAILABLE, DEADLINE_EXCEEDED, INTERNAL, UNKNOWN, CANCELLED, ABORTED, RESOURCE_EXHAUSTED -> null;
-            case FAILED_PRECONDITION -> switch (status.getDescription()) {
-                case "hold_challenge_mismatch", "hold_not_releasable", "stake_set_sealed" -> status.getDescription();
-                case null, default -> "failed_precondition";
-            };
-            case ALREADY_EXISTS -> "operation_id_conflict";
-            case NOT_FOUND -> "hold_not_found";
-            default -> status.getCode().name().toLowerCase(Locale.ROOT);
-        };
     }
 
     /**

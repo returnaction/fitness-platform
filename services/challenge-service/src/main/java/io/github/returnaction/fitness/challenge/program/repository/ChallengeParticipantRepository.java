@@ -5,6 +5,7 @@ import io.github.returnaction.fitness.challenge.refund.dto.RefundForProcessing;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.List;
@@ -52,11 +53,11 @@ public interface ChallengeParticipantRepository extends JpaRepository<ChallengeP
 
     /**
      * Берёт в работу несколько возвратов ставок, для которых уже наступило время обработки.
-     * Если другой сервер уже взял возврат, пропускает его и берёт следующий доступный.
+     * Вместе с каждой ставкой возвращает ID резерва из её публикации или вступления.
      */
     @Query(value = """
         with due as (
-            select id, refund_next_attempt_at
+            select id
             from challenge_participants
             where refund_status = 'PENDING' and refund_next_attempt_at <= :now
             order by refund_next_attempt_at, id
@@ -67,11 +68,28 @@ public interface ChallengeParticipantRepository extends JpaRepository<ChallengeP
                 version = p.version + 1, updated_at = :now
             from due
             where p.id = due.id
-            returning p.id, p.user_id, p.challenge_id, p.refund_operation_id, p.version,
-                      due.refund_next_attempt_at as previous_attempt_at
+            returning p.id, p.user_id, p.challenge_id, p.refund_operation_id, p.version
         )
-        select id, user_id, challenge_id, refund_operation_id, version from claimed
-        order by previous_attempt_at, id
+        select r.id, r.challenge_id, r.refund_operation_id, stake.hold_id, r.version
+        from claimed r
+        join (
+            select challenge_id, creator_user_id as user_id, hold_id
+            from challenge_creation_operations where state = 'SUCCEEDED'
+            union all
+            select challenge_id, user_id, hold_id
+            from challenge_join_operations where status = 'CONFIRMED'
+        ) stake on stake.challenge_id = r.challenge_id and stake.user_id = r.user_id
         """, nativeQuery = true)
     List<RefundForProcessing> takeRefundsForProcessing(int batchSize, Instant now, Instant nextAttemptAt);
+
+    /** Отмечает возврат подтверждённым, пока строка принадлежит той же попытке. */
+    @Transactional
+    @Modifying
+    @Query("""
+        update ChallengeParticipantEntity p set p.refundStatus = REFUNDED, p.refundNextAttemptAt = null,
+            p.updatedAt = :now, p.version = p.version + 1
+        where p.id = :participantId and p.refundStatus = PENDING
+          and p.refundOperationId = :operationId and p.version = :version
+        """)
+    void confirmRefund(UUID participantId, UUID operationId, long version, Instant now);
 }

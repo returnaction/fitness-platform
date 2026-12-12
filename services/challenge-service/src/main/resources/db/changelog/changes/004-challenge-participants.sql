@@ -20,7 +20,7 @@ CREATE TABLE challenge_participants
     (refund_status IS NULL AND refund_operation_id IS NULL AND refund_next_attempt_at IS NULL)
     OR (refund_status IS NOT NULL AND refund_operation_id IS NOT NULL AND (
       (refund_status = 'PENDING' AND refund_next_attempt_at IS NOT NULL)
-      OR (refund_status IN ('REFUNDED', 'REVIEW') AND refund_next_attempt_at IS NULL)
+      OR (refund_status = 'REFUNDED' AND refund_next_attempt_at IS NULL)
     ))
   ),
   CONSTRAINT challenge_participants_unique_join_sequence UNIQUE (challenge_id, join_sequence)
@@ -35,7 +35,7 @@ COMMENT ON COLUMN challenge_participants.joined_at IS 'Когда пользов
 COMMENT ON COLUMN challenge_participants.join_sequence IS 'Порядковый номер участника в челлендже. Автор вступает первым и получает номер 1.';
 COMMENT ON COLUMN challenge_participants.eliminated_day_id IS 'День программы, в который участник выбыл. До выбытия поле пустое.';
 COMMENT ON COLUMN challenge_participants.version IS 'Версия записи. Помогает обнаружить, что запись уже изменил другой запрос.';
-COMMENT ON COLUMN challenge_participants.refund_status IS 'Возврат ставки при недоборе. NULL до назначения, PENDING в ожидании, REFUNDED после подтверждения Coins, REVIEW при необходимости сверки.';
+COMMENT ON COLUMN challenge_participants.refund_status IS 'Возврат ставки при недоборе. NULL до назначения, PENDING в ожидании, REFUNDED после подтверждения Coins.';
 COMMENT ON COLUMN challenge_participants.refund_operation_id IS 'UUID команды возврата этой ставки. Сохраняется для повторов и сверки с Coins.';
 COMMENT ON COLUMN challenge_participants.refund_next_attempt_at IS 'Когда обработчик может взять ожидающий возврат. Заполняется только для PENDING.';
 COMMENT ON COLUMN challenge_participants.created_at IS 'Когда в базе появилась запись об участии.';

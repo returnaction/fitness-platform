@@ -8,6 +8,7 @@ import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReserveCoinsForParticipationRequest;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReserveCoinsForParticipationResponse;
 import io.grpc.ManagedChannel;
+import io.grpc.Status;
 import io.grpc.netty.shaded.io.grpc.netty.GrpcSslContexts;
 import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder;
 import jakarta.annotation.PreDestroy;
@@ -17,6 +18,7 @@ import org.springframework.stereotype.Component;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -96,12 +98,11 @@ public class CoinReservationClient {
     }
 
     /**
-     * Сверяет ID команды и исход резервирования. Для успеха нужен корректный ID резерва, а для отказа
-     * поле резерва должно отсутствовать.
+     * Сверяет ID команды. Coins передаёт поле holdId только при успешном резервировании.
      */
     static ReserveCoinsForParticipationResponse validateReserve(UUID joinOperationId, ReserveCoinsForParticipationResponse result) {
         boolean validOutcome = switch (result.getOutcome()) {
-            case RESERVED -> result.hasHoldId() && isUuid(result.getHoldId());
+            case RESERVED -> result.hasHoldId();
             case INSUFFICIENT_FUNDS, ACTIVE_HOLD_EXISTS -> !result.hasHoldId();
             default -> false;
         };
@@ -149,14 +150,17 @@ public class CoinReservationClient {
         return result;
     }
 
-    /**
-     * Проверяет, что строка содержит UUID в полной стандартной записи, независимо от регистра букв.
-     */
-    private static boolean isUuid(String value) {
-        try {
-            return UUID.fromString(value).toString().equalsIgnoreCase(value);
-        } catch (IllegalArgumentException ex) {
-            return false;
-        }
+    /** Возвращает код постоянной ошибки Coins. При временной ошибке возвращает null. */
+    public static String permanentErrorCode(Status status) {
+        return switch (status.getCode()) {
+            case UNAVAILABLE, DEADLINE_EXCEEDED, INTERNAL, UNKNOWN, CANCELLED, ABORTED, RESOURCE_EXHAUSTED -> null;
+            case FAILED_PRECONDITION -> switch (status.getDescription()) {
+                case "hold_challenge_mismatch", "hold_not_releasable", "stake_set_sealed" -> status.getDescription();
+                case null, default -> "failed_precondition";
+            };
+            case ALREADY_EXISTS -> "operation_id_conflict";
+            case NOT_FOUND -> "hold_not_found";
+            default -> status.getCode().name().toLowerCase(Locale.ROOT);
+        };
     }
 }

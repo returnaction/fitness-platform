@@ -33,7 +33,7 @@ BEGIN
                 allowed := CASE
                     WHEN state IS NULL THEN command IS NULL AND retry_at IS NULL
                     WHEN state = 'PENDING' THEN command IS NOT NULL AND retry_at IS NOT NULL
-                    WHEN state IN ('REFUNDED', 'REVIEW') THEN command IS NOT NULL AND retry_at IS NULL
+                    WHEN state = 'REFUNDED' THEN command IS NOT NULL AND retry_at IS NULL
                     ELSE false
                 END;
                 BEGIN

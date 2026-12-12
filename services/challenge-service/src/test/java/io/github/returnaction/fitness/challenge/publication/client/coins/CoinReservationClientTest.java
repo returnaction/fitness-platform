@@ -31,12 +31,16 @@ class CoinReservationClientTest {
     @Test
     void rejectsMalformedReserveReplies() {
         UUID id = UUID.randomUUID();
-        ReserveCoinsForParticipationResponse.Builder result = ReserveCoinsForParticipationResponse.newBuilder()
+        ReserveCoinsForParticipationResponse reserved = ReserveCoinsForParticipationResponse.newBuilder()
             .setJoinOperationId(id.toString())
-            .setOutcome(ReserveOutcome.RESERVED);
-        for (ReserveCoinsForParticipationResponse reply : List.of(result.build(), result.setHoldId("abc").build(),
-                result.setHoldId(UUID.randomUUID().toString()).setOutcome(ReserveOutcome.INSUFFICIENT_FUNDS).build(),
-                result.setOutcome(ReserveOutcome.RESERVED).setJoinOperationId(UUID.randomUUID().toString()).build())) {
+            .setOutcome(ReserveOutcome.RESERVED)
+            .setHoldId(UUID.randomUUID().toString())
+            .build();
+        for (ReserveCoinsForParticipationResponse reply : List.of(
+                reserved.toBuilder().clearHoldId().build(),
+                reserved.toBuilder().setOutcome(ReserveOutcome.INSUFFICIENT_FUNDS).build(),
+                reserved.toBuilder().setOutcome(ReserveOutcome.ACTIVE_HOLD_EXISTS).build(),
+                reserved.toBuilder().setJoinOperationId(UUID.randomUUID().toString()).build())) {
             org.assertj.core.api.Assertions.assertThatThrownBy(() -> CoinReservationClient.validateReserve(id, reply))
                 .isInstanceOf(InvalidCoinsResponseException.class);
         }

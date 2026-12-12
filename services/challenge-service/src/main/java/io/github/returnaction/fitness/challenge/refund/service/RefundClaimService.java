@@ -14,17 +14,19 @@ import org.springframework.transaction.annotation.Transactional;
 /** Выдаёт обработчику одну порцию возвратов после фиксации захвата в PostgreSQL. */
 @Service
 public class RefundClaimService {
+
     private static final int PROCESSING_SECONDS_PER_REFUND = 2;
-    private final ChallengeParticipantRepository participants;
+
+    private final ChallengeParticipantRepository challengeParticipantRepo;
     private final Clock clock;
     private final int batchSize;
     private final int rpcDeadlineSeconds;
 
-    public RefundClaimService(ChallengeParticipantRepository participants,
+    public RefundClaimService(ChallengeParticipantRepository challengeParticipantRepo,
                               Clock clock,
                               @Value("${challenge.refunds.batch-size}") int batchSize,
                               @Value("${challenge.coins-grpc.deadline-seconds}") int rpcDeadlineSeconds) {
-        this.participants = participants;
+        this.challengeParticipantRepo = challengeParticipantRepo;
         this.clock = clock;
         this.batchSize = batchSize;
         this.rpcDeadlineSeconds = rpcDeadlineSeconds;
@@ -44,6 +46,6 @@ public class RefundClaimService {
         long leaseSeconds = batchSize * ((long) rpcDeadlineSeconds + PROCESSING_SECONDS_PER_REFUND);
         Instant now = clock.instant();
         Instant nextAttemptAt = now.plusSeconds(leaseSeconds);
-        return participants.takeRefundsForProcessing(batchSize, now, nextAttemptAt);
+        return challengeParticipantRepo.takeRefundsForProcessing(batchSize, now, nextAttemptAt);
     }
 }

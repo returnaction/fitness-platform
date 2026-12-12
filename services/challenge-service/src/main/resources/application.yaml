@@ -54,4 +54,5 @@ challenge:
   resume-pending-operations:
     cron: ${CHALLENGE_RESUME_PENDING_OPERATIONS_CRON}
   refunds:
+    cron: ${CHALLENGE_REFUND_CRON}
     batch-size: ${CHALLENGE_REFUND_BATCH_SIZE}

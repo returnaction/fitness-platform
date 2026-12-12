@@ -11,7 +11,9 @@ import io.github.returnaction.fitness.challenge.start.service.ChallengeStartServ
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
@@ -43,6 +45,7 @@ import static org.mockito.Mockito.when;
 @ActiveProfiles("test")
 class RefundClaimServiceTest {
     private static final Instant NOW = Instant.parse("2030-01-15T12:00:00Z");
+    private final Map<UUID, UUID> holdsByParticipant = new HashMap<>();
     @Container
     static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
 
@@ -71,6 +74,8 @@ class RefundClaimServiceTest {
     @AfterEach
     void clearRefunds() {
         verifyNoInteractions(coins, profiles, catalog);
+        jdbc.sql("delete from challenge_join_operations").update();
+        jdbc.sql("delete from challenge_creation_operations").update();
         jdbc.sql("delete from challenge_participants").update();
         jdbc.sql("delete from challenges").update();
     }
@@ -103,8 +108,8 @@ class RefundClaimServiceTest {
         when(clock.instant()).thenReturn(nextAttemptAt);
         List<RefundForProcessing> retry = claims.takeRefundsForProcessing();
         for (RefundForProcessing original : expected) {
-            assertThat(retry).contains(new RefundForProcessing(original.participantId(), original.userId(), challenge,
-                original.refundOperationId(), original.version() + 1));
+            assertThat(retry).contains(new RefundForProcessing(original.participantId(), challenge,
+                original.refundOperationId(), original.holdId(), original.version() + 1));
         }
         assertThat(retry).hasSize(2);
     }
@@ -128,13 +133,13 @@ class RefundClaimServiceTest {
     }
 
     @Test
-    void claimsOnlyDuePendingRefundsInDeadlineAndIdOrderUpToBatchSize() {
-        UUID[] ids = new UUID[7];
+    void claimsOldestDuePendingRefundsUpToBatchSize() {
+        UUID[] ids = new UUID[6];
         for (int i = 0; i < ids.length; i++) {
             ids[i] = new UUID(0, i + 1);
         }
         cancelGroup(ids[0], ids[2], ids[3]);
-        cancelGroup(ids[1], ids[4], ids[5], ids[6]);
+        cancelGroup(ids[1], ids[4], ids[5]);
         jdbc.sql("""
             update challenge_participants set refund_next_attempt_at = case
                 when id in (?,?) then timestamptz '2000-01-01'
@@ -146,11 +151,11 @@ class RefundClaimServiceTest {
             where id=?
             """).param(ids[4]).update();
         jdbc.sql("""
-            update challenge_participants set refund_status=case when id=? then 'REFUNDED' else 'REVIEW' end,
-                refund_next_attempt_at=null where id in (?,?)
-            """).param(ids[5]).param(ids[5]).param(ids[6]).update();
+            update challenge_participants set refund_status='REFUNDED', refund_next_attempt_at=null where id=?
+            """).param(ids[5]).update();
 
-        assertThat(claims.takeRefundsForProcessing()).extracting(RefundForProcessing::participantId).containsExactly(ids[1], ids[2]);
+        assertThat(claims.takeRefundsForProcessing()).extracting(RefundForProcessing::participantId)
+            .containsExactlyInAnyOrder(ids[1], ids[2]);
         assertThat(claims.takeRefundsForProcessing()).extracting(RefundForProcessing::participantId).containsExactly(ids[0]);
         assertThat(claims.takeRefundsForProcessing()).isEmpty();
         for (int i = 3; i < ids.length; i++) {
@@ -169,10 +174,25 @@ class RefundClaimServiceTest {
             """).param(challenge).param(author).param(participantIds.length + 1)
             .param(Timestamp.from(NOW.minusSeconds(60))).param(participantIds.length + 1).update();
         for (int i = 0; i < participantIds.length; i++) {
+            UUID user = i == 0 ? author : UUID.randomUUID();
+            UUID hold = UUID.randomUUID();
+            holdsByParticipant.put(participantIds[i], hold);
+            if (i == 0) {
+                jdbc.sql("""
+                    insert into challenge_creation_operations (id, creator_user_id, idempotency_key, request_fingerprint,
+                        challenge_id, publication_payload, state, hold_id)
+                    values (gen_random_uuid(), ?, gen_random_uuid(), 'test', ?, '{}', 'SUCCEEDED', ?)
+                    """).param(user).param(challenge).param(hold).update();
+            } else {
+                jdbc.sql("""
+                    insert into challenge_join_operations (user_id, challenge_id, idempotency_key, amount, status, hold_id)
+                    values (?, ?, gen_random_uuid(), 100, 'CONFIRMED', ?)
+                    """).param(user).param(challenge).param(hold).update();
+            }
             jdbc.sql("""
                 insert into challenge_participants (id, challenge_id, user_id, joined_at, join_sequence)
                 values (?, ?, ?, ?, ?)
-                """).param(participantIds[i]).param(challenge).param(i == 0 ? author : UUID.randomUUID())
+                """).param(participantIds[i]).param(challenge).param(user)
                 .param(Timestamp.from(NOW.minusSeconds(120))).param(i + 1).update();
         }
         start.startOrCancelChallenge(challenge);
@@ -181,6 +201,7 @@ class RefundClaimServiceTest {
 
     private RefundForProcessing nextClaim(UUID id) {
         ChallengeParticipantEntity row = participants.findById(id).orElseThrow();
-        return new RefundForProcessing(id, row.getUserId(), row.getChallenge().getId(), row.getRefundOperationId(), row.getVersion() + 1);
+        return new RefundForProcessing(id, row.getChallenge().getId(), row.getRefundOperationId(),
+            holdsByParticipant.get(id), row.getVersion() + 1);
     }
 }
