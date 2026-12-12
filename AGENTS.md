@@ -36,7 +36,7 @@ For every new or revised specification, describe each new database table and eac
 
 ### Active specification
 
-[028 — My Tasks](specs/028-my-tasks/spec.md) on `53-challenge-drafts-spec` (`in-progress`).
+[028 — My Tasks](specs/028-my-tasks/spec.md) on `53-challenge-drafts-spec-codex` (`in-progress`).
 [Implementation plan](specs/028-my-tasks/plan.md) · [Tasks](specs/028-my-tasks/tasks.md).
 
 [Completed specification 027 and Android verification](specs/027-automatic-challenge-start/verification.md).
