@@ -1,0 +1,72 @@
+{
+  "serverTime": "2026-12-11T17:00:00Z",
+  "items": [
+    {
+      "challengeId": "17ed805a-3c2c-4063-b1f5-cef740a36035",
+      "title": "Evening group",
+      "currentDay": {
+        "dayNumber": 1,
+        "opensAt": "2026-12-11T16:05:00Z",
+        "deadlineAt": "2026-12-12T16:05:00Z",
+        "tasks": [
+          {
+            "taskId": "62637ac3-d7eb-4a69-84c5-a1493f4273a0",
+            "position": 1,
+            "exerciseId": 2,
+            "variationId": 4,
+            "exerciseName": "Push-ups",
+            "variationName": "Narrow Grip",
+            "description": "Push-ups with a narrow hand position.",
+            "instructions": "Place your palms closer than shoulder-width apart and perform controlled push-ups with a straight body.",
+            "target": {
+              "metric": "REPETITIONS",
+              "value": 10,
+              "unit": "REP"
+            }
+          },
+          {
+            "taskId": "aef0c887-3c82-4c23-bb92-497f0aec52de",
+            "position": 2,
+            "exerciseId": 6,
+            "variationId": 12,
+            "exerciseName": "Plank",
+            "variationName": "Forearm",
+            "description": "Standard forearm plank.",
+            "instructions": "Support yourself on your forearms and toes, keep your body straight, and hold the position for the specified number of seconds.",
+            "target": {
+              "metric": "DURATION",
+              "value": 60,
+              "unit": "SECOND"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "challengeId": "797fda68-09c1-4b9a-97eb-d1b945aafd16",
+      "title": "Duel with Anna",
+      "currentDay": {
+        "dayNumber": 2,
+        "opensAt": "2026-12-11T16:05:00Z",
+        "deadlineAt": "2026-12-12T16:05:00Z",
+        "tasks": [
+          {
+            "taskId": "8aceef3a-fb6f-4be6-a740-99878a3d7957",
+            "position": 1,
+            "exerciseId": 2,
+            "variationId": 4,
+            "exerciseName": "Push-ups",
+            "variationName": "Narrow Grip",
+            "description": "Push-ups with a narrow hand position.",
+            "instructions": "Place your palms closer than shoulder-width apart and perform controlled push-ups with a straight body.",
+            "target": {
+              "metric": "REPETITIONS",
+              "value": 20,
+              "unit": "REP"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

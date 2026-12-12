@@ -15,11 +15,13 @@ class ChallengeDetailScreen extends ConsumerStatefulWidget {
   const ChallengeDetailScreen({
     super.key,
     required this.id,
+    this.programOnly = false,
     this.participation,
     this.onUnavailable,
     this.onMyChallenges,
   });
   final String id;
+  final bool programOnly;
   final ParticipationStatus? participation;
   final VoidCallback? onUnavailable, onMyChallenges;
   @override
@@ -81,7 +83,9 @@ class _ChallengeDetailState extends ConsumerState<ChallengeDetailScreen> {
                     else
                       TextButton(
                         onPressed: () => Navigator.maybePop(context),
-                        child: const Text('Back to list'),
+                        child: Text(
+                          widget.programOnly ? 'Back' : 'Back to list',
+                        ),
                       ),
                   ],
                 ),
@@ -124,7 +128,8 @@ class _ChallengeDetailState extends ConsumerState<ChallengeDetailScreen> {
                       if (detail.days.first.opensAt case final start?)
                         Text('Started: ${formatChallengeTime(context, start)}'),
                     Text(detail.refundLabel ?? 'Stake: ${detail.stake} coins'),
-                    if (widget.participation == null || cancelled)
+                    if (!widget.programOnly &&
+                        (widget.participation == null || cancelled))
                       if (closed != null)
                         Text(closed)
                       else

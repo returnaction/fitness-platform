@@ -444,6 +444,42 @@ class ChallengeServiceApplicationTest {
         }
     }
 
+    @Test
+    void returnsEmptyTasksForPlayerWithoutChallenges() throws Exception {
+        Instant now = Instant.parse("2026-12-11T17:00:00Z");
+        when(clock.instant()).thenReturn(now);
+
+        JsonNode response = discoveryPage(UUID.randomUUID(), "/me/tasks");
+
+        assertThat(response.get("items").isArray()).isTrue();
+        assertThat(response.get("items").size()).isZero();
+        assertThat(Instant.parse(response.get("serverTime").asString())).isEqualTo(now);
+    }
+
+    @Test
+    void requiresAuthenticationForMyTasks() throws Exception {
+        mvc().perform(MockMvcRequestBuilders.get("/api/v1/challenges/me/tasks"))
+            .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void reportsDatabaseFailureAndReadsTasksAfterRecovery() throws Exception {
+        UUID player = UUID.randomUUID();
+        String token = bearer(player);
+        CommitFaultDriver.fault.set(CommitFaultDriver.Fault.OFFLINE);
+        try {
+            mvc().perform(MockMvcRequestBuilders.get("/api/v1/challenges/me/tasks")
+                    .header("Authorization", token))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.error.code").value("service_unavailable"));
+        } finally {
+            CommitFaultDriver.fault.remove();
+        }
+
+        JsonNode response = discoveryPage(player, "/me/tasks");
+        assertThat(response.get("items").size()).isZero();
+    }
+
     private static void assertEmptyPage(JsonNode page) {
         assertThat(page.get("items").isArray()).isTrue();
         assertThat(page.get("items").size()).isZero();

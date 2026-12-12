@@ -11,11 +11,9 @@ import io.github.returnaction.fitness.challenge.discovery.exception.ChallengeNot
 import io.github.returnaction.fitness.challenge.program.entity.CancellationReason;
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeEntity;
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeStatus;
-import io.github.returnaction.fitness.challenge.program.entity.ChallengeTaskEntity;
 import io.github.returnaction.fitness.challenge.program.entity.RefundStatus;
 import io.github.returnaction.fitness.challenge.program.repository.ChallengeParticipantRepository;
 import io.github.returnaction.fitness.challenge.program.repository.ChallengeRepository;
-import io.github.returnaction.fitness.challenge.program.snapshot.TaskSnapshot;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
@@ -23,7 +21,6 @@ import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
-import tools.jackson.databind.ObjectMapper;
 
 import java.util.List;
 import java.util.UUID;
@@ -37,7 +34,7 @@ public class ChallengeQueryService {
 
     private final ChallengeRepository challengeRepo;
     private final ChallengeParticipantRepository challengeParticipantRepo;
-    private final ObjectMapper mapper;
+    private final PublishedTaskReader taskReader;
 
     /**
      * Читает одну дополнительную карточку для определения следующей страницы.
@@ -78,7 +75,7 @@ public class ChallengeQueryService {
                 day.getOpensAt(),
                 day.getDeadlineAt(),
                 day.getTasks().stream()
-                    .map(this::task).toList()))
+                    .map(taskReader::read).toList()))
             .toList();
 
         // Шаг 4: получаем ID участников в порядке вступления.
@@ -100,27 +97,6 @@ public class ChallengeQueryService {
             myRefundStatus,
             days,
             challengeParticipants
-        );
-    }
-
-    /**
-     * Извлекает текст и цель из снимков публикации.
-     */
-    private ChallengeDetail.Task task(ChallengeTaskEntity task) {
-
-        TaskSnapshot exercise = mapper.readValue(task.getExerciseSnapshot(), TaskSnapshot.class);
-        TaskSnapshot.Target target = mapper.readValue(task.getTargetSnapshot(), TaskSnapshot.Target.class);
-
-        return new ChallengeDetail.Task(
-            task.getId(),
-            task.getPosition(),
-            exercise.exerciseId(),
-            exercise.variationId(),
-            exercise.exerciseName(),
-            exercise.variationName(),
-            exercise.description(),
-            exercise.instructions(),
-            target
         );
     }
 

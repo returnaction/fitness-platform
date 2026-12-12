@@ -7,6 +7,7 @@ import '../auth/auth_repository.dart';
 import 'catalog.dart';
 import 'challenge_detail.dart';
 import 'challenge_page.dart';
+import 'my_tasks.dart';
 import 'challenge_store.dart';
 
 final publishedChallengesRevisionProvider = Provider((ref) => Object());
@@ -31,6 +32,15 @@ class ChallengeRepository {
 
   Future<ChallengePage> listMine({String? cursor}) =>
       _list(ChallengeSection.mine, cursor);
+
+  Future<MyTasksResponse> getMyTasks() =>
+      _auth.authenticatedRequest((token) async {
+        final json = await _api.get(
+          '/api/v1/challenges/me/tasks',
+          headers: {'Authorization': 'Bearer $token'},
+        );
+        return MyTasksResponse.fromJson(json);
+      });
 
   Future<ChallengePage> _list(ChallengeSection section, String? cursor) {
     final personal = section == ChallengeSection.mine;

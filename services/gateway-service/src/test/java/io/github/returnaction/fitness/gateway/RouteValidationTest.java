@@ -76,7 +76,7 @@ class RouteValidationTest {
                 assertError(client, "POST", "/api/v1/challenges?limit=1", bearer, 400, "invalid_request");
                 for (var route : GatewayRouteCatalog.routes()) {
                     String unsupportedMethod = switch (examplePath(route)) {
-                        case "/api/v1/accounts/me", "/api/v1/challenges/me", "/api/v1/coins/me", "/api/v1/coins/daily-reward/status",
+                        case "/api/v1/challenges/me/tasks", "/api/v1/accounts/me", "/api/v1/challenges/me", "/api/v1/coins/me", "/api/v1/coins/daily-reward/status",
                                 "/api/v1/exercise-catalog", "/api/v1/challenge-operations/00000000-0000-0000-0000-000000000001" -> "POST";
                         case "/api/v1/challenges", "/api/v1/challenges/00000000-0000-0000-0000-000000000001" -> "DELETE";
                         default -> "GET";
@@ -139,7 +139,7 @@ class RouteValidationTest {
 
     @Test
     void policyMatchesOnlyCatalogOperationsAndProtectedRouteStaysClosed() throws Exception {
-        assertThat(GatewayRouteCatalog.routes()).hasSize(17);
+        assertThat(GatewayRouteCatalog.routes()).hasSize(18);
         try (var client = HttpClient.newHttpClient()) {
             for (var route : GatewayRouteCatalog.routes()) {
                 var request = new MockHttpServletRequest(route.method().name(), examplePath(route));
@@ -209,6 +209,7 @@ class RouteValidationTest {
                     : path.startsWith("/api/v1/coins/me")
                     || path.startsWith("/api/v1/coins/daily-reward/status")
                     || path.startsWith("/api/v1/challenge-operations/")
+                    || path.split("\\?", 2)[0].equals("/api/v1/challenges/me/tasks")
                     || path.split("\\?", 2)[0].matches("/api/v1/challenges/[^/]+")
                     || path.startsWith("/api/v1/exercise-catalog") ? "GET" : "POST";
             assertThat(response.headers().firstValue("Allow")).contains(expected);

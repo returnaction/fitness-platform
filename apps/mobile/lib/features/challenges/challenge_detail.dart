@@ -42,17 +42,18 @@ class ChallengeDay {
 
   static ({String exercise, String variation, String goal}) _exercise(
     Json task,
-  ) {
-    final target = task['target'] as Json;
-    final unit = switch ((target['metric'], target['unit'])) {
-      ('REPETITIONS', 'REP') => 'reps',
-      ('DURATION', 'SECOND') => 'seconds',
-      _ => throw const FormatException('Unknown exercise goal.'),
-    };
-    return (
-      exercise: task['exerciseName'] as String,
-      variation: task['variationName'] as String,
-      goal: '${target['value'] as int} $unit',
-    );
-  }
+  ) => (
+    exercise: task['exerciseName'] as String,
+    variation: task['variationName'] as String,
+    goal: formatTaskGoal(task['target'] as Json),
+  );
+}
+
+String formatTaskGoal(Json target) {
+  final unit = switch ((target['metric'], target['unit'])) {
+    ('REPETITIONS', 'REP') => 'reps',
+    ('DURATION', 'SECOND') => 'seconds',
+    _ => throw const FormatException('Unknown exercise goal.'),
+  };
+  return '${target['value'] as int} $unit';
 }

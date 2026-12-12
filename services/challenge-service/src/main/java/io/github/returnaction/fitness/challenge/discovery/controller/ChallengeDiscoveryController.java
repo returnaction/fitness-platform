@@ -3,6 +3,8 @@ package io.github.returnaction.fitness.challenge.discovery.controller;
 import io.github.returnaction.fitness.challenge.discovery.dto.ChallengeDetail;
 import io.github.returnaction.fitness.challenge.discovery.dto.ChallengePageResponse;
 import io.github.returnaction.fitness.challenge.discovery.dto.MyChallengePageResponse;
+import io.github.returnaction.fitness.challenge.discovery.dto.MyTasksResponse;
+import io.github.returnaction.fitness.challenge.discovery.service.MyTasksService;
 import io.github.returnaction.fitness.challenge.discovery.service.ChallengeDetailService;
 import io.github.returnaction.fitness.challenge.discovery.service.ChallengeQueryService;
 import io.github.returnaction.fitness.challenge.shared.web.RequestIdFilter;
@@ -30,6 +32,13 @@ public class ChallengeDiscoveryController {
 
     private final ChallengeQueryService queryService;
     private final ChallengeDetailService details;
+    private final MyTasksService myTasksService;
+
+    /** Возвращает текущие задания игрока во всех его активных турнирах. */
+    @GetMapping("/me/tasks")
+    public MyTasksResponse getMyTasks(@AuthenticationPrincipal UUID playerId) {
+        return myTasksService.getMyTasks(playerId);
+    }
 
     /**
      * Возвращает карточки после переданного курсора в порядке возрастания UUID.

@@ -367,14 +367,15 @@ class JwtValidationTest {
         assertThat(ACCOUNTS.calls.get()).isEqualTo(2);
         assertThat(COINS.calls.get()).isEqualTo(3);
         assertThat(EXERCISE_CATALOG.calls.get()).isEqualTo(1);
-        assertThat(CHALLENGE.calls.get()).isEqualTo(6);
-        verify(sessions, times(13)).isActive(ArgumentMatchers.any(), ArgumentMatchers.any(),
+        assertThat(CHALLENGE.calls.get()).isEqualTo(7);
+        verify(sessions, times(14)).isActive(ArgumentMatchers.any(), ArgumentMatchers.any(),
                 ArgumentMatchers.any(), ArgumentMatchers.any());
     }
 
     @ParameterizedTest
     @CsvSource({
             "/api/v1/challenges?limit=20&cursor=00000000-0000-0000-0000-000000000001, false",
+            "/api/v1/challenges/me/tasks, false",
             "/api/v1/challenges/me, false",
             "/api/v1/challenges/me?limit=100&cursor=00000000-0000-0000-0000-000000000002, false",
             "/api/v1/challenges/00000000-0000-0000-0000-000000000003, true"})
