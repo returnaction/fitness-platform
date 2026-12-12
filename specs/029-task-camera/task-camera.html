@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>029 · Выполнение задания</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 70% 45%,#d6dafa,transparent 58%),#f1f2f8;color:#20243b;font:15px/1.45 system-ui,sans-serif}
+body,button,select{font-family:system-ui,sans-serif}button,select{font-size:inherit;color:inherit;cursor:pointer}button{border:0;background:none;padding:0}button:hover{filter:brightness(.93)}button:focus-visible,select:focus-visible{outline:3px solid #879cff;outline-offset:2px}
+.layout{display:flex;align-items:center;justify-content:center;gap:clamp(35px,8vw,130px);min-height:100dvh;padding:24px}
+aside{width:315px}h1,h2,h3,p{margin:0}h1{font-size:36px;line-height:1.13;letter-spacing:-1.3px;margin:12px 0}h2{font-size:25px;line-height:1.23;letter-spacing:-.65px}h3{font-size:16px;margin:16px 0 6px}p,small{color:#60647b}small{font-size:13px}.eyebrow{font-size:12px;font-weight:750;color:#47599e;letter-spacing:1.6px}
+nav{margin:24px 0;display:grid;gap:4px}nav button{display:flex;align-items:center;gap:13px;text-align:left;padding:8px 12px;border-radius:14px;color:#535970;font-weight:550}
+nav button b{font-size:12px;border-radius:50%;border:1px solid #c5cbdd;width:28px;height:28px;display:grid;place-items:center}
+nav button[aria-current=true]{background:white;box-shadow:0 3px 12px #242b6110;color:#41559c}nav button[aria-current=true] b{background:#465a9d;border-color:#465a9d;color:white}
+.setting{display:grid;gap:7px;font-size:14px}select{border:1px solid #ccd0e0;border-radius:12px;padding:10px;background:#ffffffbc;width:100%}#jump{display:none}.reset{color:#45599c;font-weight:650;margin-top:18px;padding:7px 0}
+.phone{height:clamp(640px,91dvh,834px);width:394px;border:8px solid #1e2030;border-radius:43px;overflow:hidden;background:#fbf9ff;display:flex;flex-direction:column;box-shadow:0 25px 70px #252a6026,0 6px 12px #252a6017;position:relative}
+.status,header,.row{display:flex;align-items:center;justify-content:space-between;gap:10px}.status{padding:10px 24px 4px;font-size:13px;font-weight:700}
+header{padding:5px 14px;min-height:54px;font-weight:600}header button{width:38px;height:38px;display:grid;place-items:center;border-radius:50%}header button:hover{background:#8294d322}header span{flex:1}
+main{overflow:auto;flex:1;padding:12px 22px 18px;scrollbar-width:thin}footer{padding:12px 22px 16px;box-shadow:0 -1px #8882}footer:empty{display:none}
+.primary,.secondary{width:100%;border-radius:100px;min-height:48px;font-weight:650;padding:10px;background:#465a9d;color:white}.secondary{background:none;color:#465a9d;margin-top:4px;min-height:41px}.danger{background:#a13748}
+svg{display:block;flex-shrink:0}.hero{border-radius:22px;overflow:hidden;margin:16px 0;background:#e4e9ff}.hero svg{width:100%}
+.goal{color:#43579d;font-weight:650;font-size:19px;margin-top:6px}.label{font-weight:600;font-size:14px;color:#495c9e;margin-bottom:8px}ol{padding-left:21px;margin:0}li{margin:8px 0}li::marker{font-weight:650;color:#465a9d}
+.list,.info{border-radius:20px;background:#efeff9;padding:16px;margin:14px 0}.list button,.line{display:flex;align-items:center;text-align:left;width:100%;gap:12px;min-height:66px;padding:10px 0}.list button+button,.line+.line{border-top:1px solid #d6d8e6}.line span,.list span{flex:1}small{display:block;margin-top:3px}
+.symbol{width:80px;height:80px;background:#e4e9ff;border-radius:26px;display:grid;place-items:center;color:#45589e;margin:20px 0}.symbol.ok{background:#d3f4e5;color:#187453}.symbol.err{background:#ffe5e1;color:#ae3e31}main h2+p{margin-top:12px}
+.dark{background:#161c30;color:#fff}.dark main{display:flex;flex-direction:column;padding:4px 14px 10px}.dark p,.dark small{color:#cfd3ec}.dark .primary{background:#dae1ff;color:#192956}.dark .secondary{color:white}
+.camera{position:relative;overflow:hidden;flex:1;min-height:146px;background:linear-gradient(140deg,#596784,#344563);border-radius:22px;display:grid;place-items:center}
+.camera>svg{position:absolute;height:100%;width:100%}.camBar{position:absolute;top:14px;left:14px;right:14px;display:flex;justify-content:space-between;font-size:12px;font-weight:650}
+.camBar span{padding:5px 10px;background:#141a32c9;border-radius:16px;font-variant-numeric:tabular-nums}.dot{display:inline-block;width:9px;height:9px;background:#ff625d;border-radius:50%;margin-right:5px}.prompt{padding:16px 6px 2px}.prompt h2{font-size:22px;margin:4px 0 8px}.count{font-size:94px;font-weight:800;z-index:2;text-shadow:0 2px 18px #131938;background:#19244055;width:100%;height:100%;display:grid;place-items:center}
+.parts{display:flex;gap:4px;margin:18px 0 10px}.parts i{height:10px;border-radius:3px;background:#d7d9ec;flex:1}.parts .sent{background:#4961ae}.success{color:#14674d}.row strong{font-size:24px}
+dialog{border:none;border-radius:24px;width:min(90%,342px);color:#242640;padding:22px;background:#fbf9ff}dialog::backdrop{background:#13182c99}dialog p{margin:14px 0}
+@media(max-width:780px){.layout{flex-direction:column-reverse;gap:12px;padding:10px}.phone{width:min(100%,405px);height:calc(100dvh - 135px);min-height:515px;border-width:4px;border-radius:26px}aside{width:min(100%,405px)}aside>p,nav,h1,.setting label{display:none}.setting{display:flex;margin-top:7px;gap:5px}.setting select{min-width:0;font-size:13px;padding:9px 5px}#jump{display:block}.reset{margin:2px 0;font-size:13px}.eyebrow{font-size:11px;letter-spacing:.5px}.status{padding-top:6px}footer{padding:9px 18px}.hero svg{max-height:144px}}
+</style>
+<div class="layout">
+<aside>
+<div class="eyebrow">029 &nbsp; / &nbsp; МАКЕТ ANDROID</div>
+<h1>Выполнение задания</h1>
+<p>Пройди весь сценарий или выбери этап. Камера, микрофон и загрузка в S3 имитируются.</p>
+<nav id="steps" aria-label="Этапы"></nav>
+<div class="setting"><label for="scenario">Сценарий проверки</label><select id="jump" aria-label="Перейти к этапу"></select>
+<select id="scenario" aria-label="Сценарий проверки">
+<option value="normal">Без ошибок</option><option value="denied">Нет доступа к микрофону</option><option value="late">Срок истёк</option><option value="lock">Блокировка телефона</option><option value="offline">Обрыв загрузки</option><option value="slow">Осталось 15 секунд</option></select></div>
+<button class="reset" id="reset">↺ &nbsp;Начать заново</button>
+</aside>
+<section class="phone" aria-label="Экран телефона">
+<div class="status">20:00 <svg width="56" height="14" viewBox="0 0 56 14" fill="currentColor"><path d="M1 12h12V1ZM18 4Q26-2 34 4L26 13Z"/><rect x="38" y="3" width="15" height="9" rx="2" fill="none" stroke="currentColor"/><path d="M40 5h10v5H40zM54 6h2v3h-2z"/></svg></div>
+<header></header><main aria-live="polite"></main><footer></footer>
+</section>
+</div>
+<dialog id="cancel"><h2>Прервать запись?</h2><p>Фрагменты этой записи удалятся с телефона. Пока срок не истёк, можно начать заново.</p><button class="primary" data-do="stay">Продолжить запись</button><button class="secondary" data-do="abort">Прервать и удалить</button></dialog>
+<script>
+const $=q=>document.querySelector(q),main=$('main'),foot=$('footer'),scenario=$('#scenario'),jump=$('#jump'),dialog=$('dialog');
+const icons={back:'M20 12H4m7-7-7 7 7 7',right:'m9 6 6 6-6 6',camera:'M3 7h4l2-3h6l2 3h4v13H3z M16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0',mic:'M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0m-7 7v4m-4 0h8',ok:'m4 12 5 5L20 6',err:'M12 7v6m0 4v.1M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0',up:'M12 16V3m-6 6 6-6 6 6M4 15v5h16v-5',shield:'m12 2 9 4v6q0 6-9 10-9-4-9-10V6zM8 11l3 3 5-5'};
+const icon=(k,n=22)=>'<svg width="'+n+'" height="'+n+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="'+icons[k]+'"/></svg>';
+const btn=(a,t,c='primary')=>'<button class="'+c+'" data-do="'+a+'">'+t+'</button>',second=(a,t)=>btn(a,t,'secondary');
+const tasks=[
+ ['Дуэль с Аней',2,'Отжимания','Узкий хват','20 повторений'],
+ ['Вечерняя группа',1,'Отжимания','Узкий хват','10 повторений'],
+ ['Вечерняя группа',1,'Планка','На предплечьях','60 секунд']
+];
+const stages=['Задание','Подготовка','Камера','Первое действие','Упражнение','Второе действие','Загрузка','Результат'];
+const actions=['Поверни голову влево','Поверни голову вправо','Моргни два раза','Подними открытую ладонь'];
+const choose=()=>actions[Math.floor(Math.random()*4)];
+let task=0,page='task',parts=0,timer,started=0,uploaded=new Set(),first,last;
+const keys=['task','prepare','preview','initial','exercise','final','upload','done'];
+const silhouette=(plank=false)=>`<svg viewBox="0 0 340 172" aria-hidden="true">
+<circle cx="259" cy="69" r="52" fill="#cdd7ff"/><circle cx="70" cy="77" r="42" fill="#d7ddfc"/>
+<path d="M26 137h288l15 11H10z" fill="#a2b3ec"/><ellipse cx="169" cy="140" rx="136" ry="5" fill="#657ab7"/>
+<g transform="translate(0 ${plank?31:0})"><path d="M102 57L64 78l-13 57" fill="none" stroke="#bc7559" stroke-width="14" stroke-linecap="round" transform="translate(0 ${plank?-29:0})"/>
+<path d="M93 57L70 50" stroke="#de9372" stroke-width="19"/><g transform="rotate(-32 65 51)"><rect x="49" y="35" width="29" height="35" rx="11" fill="#f3ae88"/><path d="M48 51Q31 35 51 30Q76 20 81 41L77 54 68 56 65 43z" fill="#252946"/><path d="M48 54l-5 5 7 2" fill="#f3ae88"/></g>
+<path d="M150 76L209 91 284 ${plank?91:123}" fill="none" stroke="#252944" stroke-width="24" stroke-linecap="round"/>
+<path d="M162 85L216 101 281 ${plank?94:126}" fill="none" stroke="#394361" stroke-width="21" stroke-linecap="round"/>
+<path d="M78 48Q94 29 120 46L177 68 164 98 99 77Q78 77 78 48" fill="#485fb5"/><path d="M149 62l-8 28 22 7 10-26" fill="#5874db"/>
+<path d="${plank?'M105 64L108 103H56':'M107 62L96 96 87 134H69'}" fill="none" stroke="#f3ae88" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/><path d="M91 68Q97 31 119 55L116 76Z" fill="#647fe0"/></g>
+<path d="M276 118l13-10q14 6 14 30h-23l-5-6 12-4z" fill="#fcfcff"/><path d="M299 138l-6-21" stroke="#485fb5" stroke-width="4"/></svg>`;
+const portrait=`<svg viewBox="0 0 340 350" aria-hidden="true">
+<defs><linearGradient id="bg" x2="1" y2="1"><stop stop-color="#abb4cb"/><stop offset="1" stop-color="#616987"/></linearGradient></defs>
+<rect width="340" height="350" fill="url(#bg)"/><path d="M0 0h87v230H0" fill="#d2dfeb"/><path d="M44 0v230M0 101h87" stroke="#a2aec6" stroke-width="8"/><path d="M238 70h78v91h-78z" fill="#717b99"/><path d="M245 77h64v77h-64z" fill="#c6cce3"/><circle cx="278" cy="111" r="20" fill="#9ea7cb"/>
+<path d="M24 350l15-74q4-32 99-52h64q95 20 99 52l15 74" fill="#334885"/><path d="M140 183h60l6 51q-36 59-72 0Z" fill="#df9978"/><path d="M135 193q39 63 68 13v-24z" fill="#af674f"/>
+<path d="M113 116q0-61 57-61t57 61l-7 58q-20 47-50 47t-50-47z" fill="#f3b28b"/>
+<path d="M115 153Q89 115 108 80Q96 51 142 47Q211 19 218 67Q249 77 224 153L213 99Q175 74 134 99L122 109Z" fill="#232842"/>
+<path d="M133 132q10-6 21-1m31 0q11-5 21 1M154 185q16 8 32 0" fill="none" stroke="#593d40" stroke-width="4" stroke-linecap="round"/><circle cx="145" cy="145" r="4" fill="#302b3e"/><circle cx="195" cy="145" r="4" fill="#302b3e"/><path d="M169 144l-4 23h10" stroke="#c27f64" stroke-width="3" fill="none"/>
+<path d="M92 88V62h26m104 0h26v26M92 195v26h26m104 0h26v-26" stroke="#fff" stroke-width="2.5" fill="none"/></svg>`;
+const symbol=k=>'<div class="symbol '+k+'">'+icon(k,38)+'</div>';
+function stage(i){
+ if(dialog.open)dialog.close();
+ scenario.value='normal';started=Date.now()-(i===5?48000:0);parts=i===7?12:0;
+ uploaded.delete(task);first=choose();last=choose();render(keys[i]);
+}
+function drawSteps(i){
+ $('#steps').innerHTML=stages.map((s,j)=>'<button data-do="step'+j+'" aria-current="'+(j===i)+'"><b>0'+(j+1)+'</b>'+s+'</button>').join('');
+ jump.innerHTML=stages.map((s,j)=>'<option value="'+j+'">'+(j+1)+'. '+s+'</option>').join('');jump.value=i;
+}
+const fmt=n=>String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');
+function time(){
+ let left=600-Math.floor((Date.now()-started)/1000);
+ if(left<=0){dialog.close();return render('limit')}
+ $('#clock').textContent=fmt(left);
+ if(left<=30)$('#clock').style.color='#ffc18e';
+}
+function render(k){
+ clearInterval(timer);page=k;
+ let [name,day,title,kind,goal]=tasks[task],tag=name+' · День '+day;
+ let i=keys.indexOf(k);if(i<0)i=({list:0,denied:1,late:1,check:1,count:4,lock:4,limit:4,offline:6})[k];
+ drawSteps(i);
+ let cam=['preview','initial','count','exercise','final'].includes(k),record=cam&&k!=='preview';
+ $('.phone').classList.toggle('dark',cam);
+ let back=record?'cancel':k==='preview'?'prepare':k==='list'?'':k==='task'||i>=6?'list':'task';
+ $('header').innerHTML=(back?'<button aria-label="Назад" data-do="'+back+'">'+icon('back')+'</button>':'')+'<span>'+(k==='list'?'Мои задания':cam?title+' · '+goal:k==='task'?'Задание':stages[i])+'</span>';
+ let html='',buttons='';
+ if(k==='list'){
+ html='<p>До 12 декабря, 19:05 · Минск</p>'+[0,1].map(n=>'<h3>'+tasks[n][0]+' · День '+tasks[n][1]+'</h3><div class="list">'+tasks.map(([a,b,c,d,e],j)=>a!==tasks[n][0]?'':btn('pick'+j,'<span><b>'+c+'</b><small>'+d+' · '+e+'</small>'+'</span>'+icon('right'),'')).join('')+'</div>').join('');
+ }
+ if(k==='task'){
+ html='<div class="label">'+tag+'</div><h2>'+title+' · '+kind.toLowerCase()+'</h2><div class="goal">'+goal+'</div><div class="hero">'+silhouette(task===2)+'</div><p>До 12 декабря, 19:05 · Минск</p><h3>Как выполнять</h3><ol>'+(task===2?'<li>Поставь локти под плечи и вытяни ноги.</li><li>Держи корпус на одной линии в течение минуты.</li>':'<li>Прими упор лёжа. Поставь ладони чуть уже плеч.</li><li>Согни руки, удерживая локти близко к корпусу.</li><li>Выпрями руки. Это одно повторение.</li>')+'</ol>';
+ buttons=btn('prepare','Начать выполнение')+second('list','Все мои задания')
+ }
+ if(k==='prepare'){
+ html=symbol('camera')+'<h2>Подготовь телефон</h2><p>Поставь телефон так, чтобы в кадре было видно всё тело. Для записи нужен интернет.</p><div class="info">'+[['camera','Фронтальная камера','720p · до 10 минут вместе с действиями'],['mic','Микрофон','Звук записывается непрерывно'],['shield','Защищённая запись','После завершения отправка начнётся автоматически']].map(([a,b,c])=>'<div class="line">'+icon(a)+'<span><b>'+b+'</b><small>'+c+'</small></span></div>').join('')+'</div><small>Это макет. Настоящие разрешения не запрашиваются.</small>';
+ buttons=btn('check','Разрешить камеру и микрофон')
+ }
+ if(k==='check'){
+ html=symbol('shield')+'<h2>Проверяем устройство…</h2><p>Проверяем доступ к заданию, камере и микрофону, заряд и свободную память.</p>';
+ timer=setTimeout(()=>render('preview'),950)
+ }
+ if(cam){
+ let [lead,h,p,a,b]=({
+ preview:['Перед записью','Проверь положение телефона','В начале и в конце записи выполни действие в кадре. Подходи к телефону, оставаясь в кадре.','start','Начать запись'],
+ initial:['Первое действие',first,'Смотри в камеру. После выполнения нажми кнопку.','count','Действие выполнено'],
+ count:['Приготовься','Займи исходное положение','Оставайся в кадре.'],
+ exercise:[tag,goal,'Оставайся в кадре. После упражнения подойди к телефону для последнего действия.','finish','Завершить упражнение'],
+ final:['Второе действие',last,'Камера ещё снимает. Выполни действие и подтверди, чтобы начать загрузку.','send','Подтвердить и отправить']
+ })[k];
+ html='<div class="camera">'+(k==='exercise'?silhouette(task===2):portrait)+'<div class="camBar">'+(record?'<span><i class="dot"></i>Осталось <b id="clock"></b></span>':'<span>До 10 минут</span>')+'<span>720p · Макет</span></div>'+(k==='count'?'<div class="count">3</div>':'')+'</div><div class="prompt"><small>'+lead+'</small><h2>'+h+'</h2><p>'+p+'</p></div>';
+ buttons=(a?btn(a,b):'')+second(record?'cancel':'task',record?'Прервать запись':'Отмена')
+ }
+ if(k==='upload'||k==='offline'){
+ html=symbol(k==='offline'?'err':'up')+'<h2>'+(k==='offline'?'Нет соединения':'Загружаем фрагменты')+'</h2><p>'+tag+'<br>'+title+' · '+goal+'</p><div class="info"><div class="row"><strong id="percent"></strong><span id="num"></span></div><div class="parts">'+('<i></i>'.repeat(12))+'</div><small>12 условных фрагментов в макете</small></div><p>'+(k==='offline'?'Загруженные части сохранены. После восстановления связи отправим оставшиеся.':'Запись завершена. Можно вернуться к заданиям, загрузка продолжится в фоне.')+'</p>';
+ buttons=btn(k==='offline'?'resume':'list',k==='offline'?'Восстановить связь':'К моим заданиям')
+ }
+ if(k==='done'){
+ uploaded.add(task);
+ html=symbol('ok')+'<h2>Фрагменты загружены</h2><p>'+tag+'<br>'+title+' · '+goal+'</p><div class="info"><div class="row"><strong>100%</strong>12 из 12</div><div class="parts">'+('<i class="sent"></i>'.repeat(12))+'</div><small>Все части сохранены отдельно в S3.</small></div><p>Загрузка завершена. Результат упражнения пока не оценён.</p>';
+ buttons=btn('list','К моим заданиям')
+ }
+ const failures={late:['Срок выполнения истёк','Время на выполнение этого задания закончилось. Выбери другое доступное задание.','list','К моим заданиям'],denied:['Нет доступа к микрофону','Без звука начать запись нельзя. Разреши доступ к микрофону в настройках телефона.','fix','Разрешить в настройках'],lock:['Запись прервана','Телефон заблокирован. Продолжить прерванную запись нельзя. Пока срок не истёк, можно начать заново.','fix','Начать заново'],limit:['Время записи истекло','В этом варианте макета незавершённая запись не отправляется.','fix','Начать заново']};
+ if(failures[k]){let [h,p,a,b]=failures[k];html=symbol('err')+'<h2>'+h+'</h2><p>'+p+'</p>';buttons=btn(a,b)}
+ main.innerHTML=html;main.scrollTop=0;foot.innerHTML=buttons;
+ if(record){
+ time();let at=Date.now();
+ timer=setInterval(()=>{if(page!==k)return;time();if(page!==k||dialog.open)return;
+ if(k==='count'){let n=3-Math.floor((Date.now()-at)/1000);if(n<=0)render('exercise');else $('.count').textContent=n}},150)
+ }
+ if(k==='upload'||k==='offline')progress()
+}
+const jobs=new Map();
+function progress(){
+ $('#percent').textContent=Math.round(100*parts/12)+'%';$('#num').textContent=parts+' из 12';
+ document.querySelectorAll('.parts i').forEach((el,j)=>el.classList.toggle('sent',j<parts))
+}
+function run(id,from,breakAt=0){
+ jobs.set(id,{n:from,breakAt,offline:false});parts=from;render('upload')
+}
+setInterval(()=>{
+ for(const [id,j] of jobs){
+ if(j.offline)continue;
+ j.n++;if(j.n===j.breakAt)j.offline=true;
+ if(j.n===12){uploaded.add(id);jobs.delete(id)}
+ if(id===task&&page==='upload'){
+ parts=j.n;if(j.offline)render('offline');else if(j.n===12)render('done');else progress()
+ }
+ if(page==='list')updateList()
+ }
+},600);
+function updateList(){
+ tasks.forEach((v,id)=>{
+ let el=document.querySelector('[data-do="pick'+id+'"] span');if(!el)return;
+ let state=el.querySelector('.state');if(!state){state=document.createElement('small');state.className='state success';el.appendChild(state)}
+ let j=jobs.get(id);state.textContent=j?(j.offline?'Нет связи':'Загрузка')+' · '+j.n+' из 12':uploaded.has(id)?'Фрагменты загружены':''
+ })
+}
+function switchDemo(i){
+ jobs.clear();uploaded.clear();stage(i);
+ if(i===6)run(task,0)
+}
+document.addEventListener('click',e=>{
+ const a=e.target.closest('[data-do]')?.dataset.do;if(!a)return;
+ if(a.startsWith('step'))return switchDemo(+a.slice(4));
+ if(a.startsWith('pick')){task=+a.slice(4);let j=jobs.get(task);if(j)parts=j.n;return render(j?(j.offline?'offline':'upload'):uploaded.has(task)?'done':'task')}
+ switch(a){
+ case 'start':started=Date.now();first=choose();return render('initial');
+ case 'finish':last=choose();return render('final');
+ case 'send':return run(task,0);
+ case 'resume':scenario.value='normal';return run(task,parts);
+ case 'cancel':return dialog.showModal();
+ case 'stay':return dialog.close();
+ case 'abort':dialog.close();return render('task');
+ case 'fix':scenario.value='normal';return render('check');
+ case 'list':render('list');return updateList();
+ default:render(a)
+ }
+});
+jump.onchange=()=>switchDemo(+jump.value);
+scenario.onchange=()=>{
+ jobs.clear();uploaded.clear();const v=scenario.value;
+ if(v==='normal')return switchDemo(0);
+ if(v==='offline')return run(task,4,6);
+ if(v==='slow'){started=Date.now()-585000;return render('exercise')}
+ render(v)
+};
+$('#reset').onclick=()=>{task=0;switchDemo(0)};
+switchDemo(0);
+</script></html>
