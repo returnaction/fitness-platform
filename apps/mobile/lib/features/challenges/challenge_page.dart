@@ -32,18 +32,49 @@ enum ParticipationStatus {
   };
 }
 
-class MyChallengeSummary extends ChallengeSummary {
-  MyChallengeSummary.fromJson(super.json)
-    : statusLabel = switch (json['status']) {
-        'OPEN' => 'Awaiting start',
-        'ACTIVE' => 'In progress',
+enum ChallengeStatus {
+  open('Awaiting start'),
+  active('In progress'),
+  cancelled('Cancelled. Not enough participants');
+
+  const ChallengeStatus(this.label);
+  final String label;
+}
+
+class PublishedChallengeSummary extends ChallengeSummary {
+  PublishedChallengeSummary.fromJson(super.json)
+    : status = switch (json['status']) {
+        'OPEN' => ChallengeStatus.open,
+        'ACTIVE' => ChallengeStatus.active,
+        'CANCELLED' => ChallengeStatus.cancelled,
         _ => throw const FormatException('Unknown challenge status.'),
       },
-      participation = ParticipationStatus.parse(json['participationStatus']),
+      scheduledStart = switch (json['startMode']) {
+        'WHEN_FULL' => null,
+        'AT_SCHEDULE' => DateTime.parse(
+          json['scheduledAt'] as String,
+        ).toLocal(),
+        _ => throw const FormatException('Unknown start mode.'),
+      },
+      refundLabel = switch (json['myRefundStatus']) {
+        'PENDING' => 'Returning your stake: ${json['stakeAmount']} coins',
+        'REFUNDED' => 'Your stake was returned: ${json['stakeAmount']} coins',
+        null => null,
+        _ => throw const FormatException('Unknown refund status.'),
+      },
+      super.fromJson();
+
+  final ChallengeStatus status;
+  final DateTime? scheduledStart;
+  final String? refundLabel;
+}
+
+class MyChallengeSummary extends PublishedChallengeSummary {
+  MyChallengeSummary.fromJson(super.json)
+    : participation = ParticipationStatus.parse(json['participationStatus']),
       creator = json['isCreator'] as bool,
       super.fromJson();
 
-  final String statusLabel;
   final ParticipationStatus participation;
   final bool creator;
 }

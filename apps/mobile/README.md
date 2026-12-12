@@ -10,6 +10,15 @@ list. If you are eliminated while a challenge is running, its row and detail
 screen show **You were eliminated**. Finished challenges disappear from the list
 on refresh.
 
+Open challenges show when they will start. A running challenge shows **In
+progress**. Its detail screen uses the first day's opening time for the actual
+start and displays each day's deadline in local time when available.
+
+If too few players joined, the cancelled challenge stays in **My challenges**.
+The list and detail screen show whether your stake is being returned or has
+already been returned. The detail screen also shows how many players joined
+and how many were needed.
+
 Each list has its own **Load more** button while another page is available.
 Opening a row shows the program and participants. See the [My challenges
 specification](../../specs/026-my-challenges/spec.md) and [Android acceptance

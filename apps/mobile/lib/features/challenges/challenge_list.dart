@@ -7,6 +7,7 @@ import 'challenge_page.dart';
 import 'challenge_badge.dart';
 import 'challenge_detail_screen.dart';
 import 'challenge_repository.dart';
+import 'challenge_time.dart';
 
 class ChallengeList extends ConsumerStatefulWidget {
   const ChallengeList({
@@ -146,7 +147,17 @@ class _ChallengeListState extends ConsumerState<ChallengeList> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text('${item.mode} · $count'),
-                      if (mine != null) Text(mine.statusLabel),
+                      if (mine != null) ...[
+                        Text(mine.status.label),
+                        if (mine.status == ChallengeStatus.open)
+                          Text(
+                            challengeStartCondition(
+                              context,
+                              mine.scheduledStart,
+                            ),
+                          ),
+                        if (mine.refundLabel case final label?) Text(label),
+                      ],
                       if (mine?.participation == ParticipationStatus.eliminated)
                         const ChallengeBadge(
                           'You were eliminated',
@@ -157,7 +168,8 @@ class _ChallengeListState extends ConsumerState<ChallengeList> {
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text('${formatCoins(item.stake)} coins'),
+                      if (mine?.refundLabel == null)
+                        Text('${formatCoins(item.stake)} coins'),
                       if (mine != null)
                         const Icon(Icons.chevron_right, size: 20),
                     ],

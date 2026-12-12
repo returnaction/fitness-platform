@@ -7,6 +7,7 @@ import 'challenge_detail.dart';
 import 'challenge_badge.dart';
 import 'challenge_page.dart';
 import 'challenge_repository.dart';
+import 'challenge_time.dart';
 import 'join_screen.dart';
 import 'join_repository.dart';
 
@@ -88,11 +89,7 @@ class _ChallengeDetailState extends ConsumerState<ChallengeDetailScreen> {
             );
           }
           final detail = snapshot.requireData;
-          final start = detail.scheduledStart;
-          final dates = MaterialLocalizations.of(context);
-          final when = start == null
-              ? 'When full'
-              : '${dates.formatMediumDate(start)} · ${dates.formatTimeOfDay(TimeOfDay.fromDateTime(start))}';
+          final cancelled = detail.status == ChallengeStatus.cancelled;
           final closed = detail.closedReason;
           return CustomScrollView(
             slivers: [
@@ -104,12 +101,8 @@ class _ChallengeDetailState extends ConsumerState<ChallengeDetailScreen> {
                       detail.title,
                       style: Theme.of(context).textTheme.headlineSmall,
                     ),
-                    Text(
-                      widget.participation == null
-                          ? detail.mode
-                          : '${detail.mode} · ${detail.active ? 'In progress' : 'Awaiting start'}',
-                    ),
-                    if (widget.participation != null)
+                    Text('${detail.mode} · ${detail.status.label}'),
+                    if (widget.participation != null && !cancelled)
                       Align(
                         alignment: Alignment.centerLeft,
                         child:
@@ -123,9 +116,15 @@ class _ChallengeDetailState extends ConsumerState<ChallengeDetailScreen> {
                       ),
                     if (detail.description?.isNotEmpty == true)
                       Text(detail.description!),
-                    Text('Start: $when'),
-                    Text('Stake: ${detail.stake} coins'),
-                    if (widget.participation == null)
+                    if (detail.status == ChallengeStatus.open)
+                      Text(
+                        challengeStartCondition(context, detail.scheduledStart),
+                      ),
+                    if (detail.status == ChallengeStatus.active)
+                      if (detail.days.first.opensAt case final start?)
+                        Text('Started: ${formatChallengeTime(context, start)}'),
+                    Text(detail.refundLabel ?? 'Stake: ${detail.stake} coins'),
+                    if (widget.participation == null || cancelled)
                       if (closed != null)
                         Text(closed)
                       else
@@ -143,6 +142,11 @@ class _ChallengeDetailState extends ConsumerState<ChallengeDetailScreen> {
                         key: PageStorageKey(day.number),
                         initiallyExpanded: day == detail.days.first,
                         title: Text('Day ${day.number}'),
+                        subtitle: day.deadlineAt == null
+                            ? null
+                            : Text(
+                                'Deadline: ${formatChallengeTime(context, day.deadlineAt!)}',
+                              ),
                         children: [
                           if (day.exercises.isEmpty)
                             const ListTile(title: Text('No exercises')),

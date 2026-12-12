@@ -189,6 +189,9 @@ void main() {
         );
         expect(find.textContaining('Join for'), findsNothing);
         expect(find.text('Day 1'), findsOneWidget);
+        expect(find.textContaining('In progress'), findsOneWidget);
+        expect(find.textContaining('Started:'), findsNothing);
+        expect(find.textContaining('Deadline:'), findsNothing);
         await tester.pageBack();
         await tester.pumpAndSettle();
         expect(tester.getTopLeft(find.text('Tournament 13')), position);
@@ -204,6 +207,115 @@ void main() {
         await page(tester, []);
         expect(find.text('Tournament 13'), findsNothing);
         expect(find.text('No current challenges.'), findsOneWidget);
+      },
+    );
+  }
+
+  testWidgets(
+    'open challenges show the start condition until the server starts them',
+    (tester) async {
+      await start(tester);
+      await page(tester, [
+        {
+          ...mine(firstId, 'Evening group'),
+          'scheduledAt': '2020-05-01T10:00:00Z',
+        },
+        {
+          ...mine(secondId, 'Duel'),
+          'mode': 'HEAD_TO_HEAD',
+          'maxParticipants': 2,
+          'startMode': 'WHEN_FULL',
+          'scheduledAt': null,
+        },
+      ]);
+      expect(find.text('Awaiting start'), findsNWidgets(2));
+      expect(find.textContaining('Scheduled start:'), findsOneWidget);
+      expect(find.text('Starts when full'), findsOneWidget);
+    },
+  );
+
+  for (final firstRefund in ['PENDING', 'REFUNDED']) {
+    testWidgets(
+      'cancelled group stays accessible from first read with $firstRefund and after sign-in',
+      (tester) async {
+        await start(tester, fullApp: true);
+        final group = {
+          ...row(firstId, 'Evening group'),
+          'status': 'CANCELLED',
+          'insufficientParticipantsAtStart': true,
+          'joined': 2,
+          'maxParticipants': 10,
+          'stakeAmount': 100,
+        };
+        Json personal(String refund, {required bool creator}) => {
+          ...group,
+          'isCreator': creator,
+          'participationStatus': 'JOINED',
+          'myRefundStatus': refund,
+        };
+        final card = {
+          ...detailJson(),
+          ...group,
+          'minParticipants': 3,
+          'participants': [
+            {'nickname': 'Anna', 'isCreator': true},
+            {'nickname': 'Boris', 'isCreator': false},
+          ],
+        };
+        await page(tester, [personal(firstRefund, creator: true)]);
+        expect(find.text('Cancelled. Not enough participants'), findsOneWidget);
+        expect(
+          find.text(
+            firstRefund == 'PENDING'
+                ? 'Returning your stake: 100 coins'
+                : 'Your stake was returned: 100 coins',
+          ),
+          findsOneWidget,
+        );
+
+        Future<void> checkCard(String refund, String label) async {
+          await tester.tap(find.text('Evening group'));
+          await tester.pump();
+          expect(api.requests.last, '$listPath/$firstId');
+          api.pages.last.complete({...card, 'myRefundStatus': refund});
+          await tester.pumpAndSettle();
+          expect(
+            find.textContaining('Cancelled. Not enough participants'),
+            findsOneWidget,
+          );
+          expect(find.text('2 joined. 3 needed to start.'), findsOneWidget);
+          expect(find.text(label), findsOneWidget);
+          expect(find.text('You participate'), findsNothing);
+          expect(find.textContaining('Join for'), findsNothing);
+          await tester.pageBack();
+          await tester.pumpAndSettle();
+          expect(find.text('Evening group'), findsOneWidget);
+        }
+
+        if (firstRefund == 'PENDING') {
+          await checkCard('PENDING', 'Returning your stake: 100 coins');
+        }
+        await checkCard('REFUNDED', 'Your stake was returned: 100 coins');
+
+        session.sessionGeneration++;
+        auth.show(AuthStatus.guest);
+        await tester.pumpAndSettle();
+        final switchAccount = firstRefund == 'REFUNDED';
+        if (switchAccount) session.owner = 'boris';
+        auth.show(AuthStatus.authenticated);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Find a challenge'));
+        await tester.pump();
+        await page(tester, []);
+        await tester.tap(find.text('My challenges'));
+        await tester.pump();
+        final nextRefund = switchAccount ? 'PENDING' : 'REFUNDED';
+        final nextLabel = switchAccount
+            ? 'Returning your stake: 100 coins'
+            : 'Your stake was returned: 100 coins';
+        await page(tester, [personal(nextRefund, creator: !switchAccount)]);
+        expect(find.text(nextLabel), findsOneWidget);
+        await checkCard(nextRefund, nextLabel);
       },
     );
   }

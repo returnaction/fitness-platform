@@ -175,39 +175,54 @@ void main() {
     expect(saved.status, 'PENDING');
   });
 
-  testWidgets('pending screen polls until success and stops when closed', (
-    tester,
-  ) async {
-    store = ChallengeStore(disk);
-    repo = JoinRepository(api, auth, store, const Uuid());
-    final a = await repo.prepare('owner', challenge);
-    api.answer = pending;
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          authRepositoryProvider.overrideWithValue(auth),
-          joinRepositoryProvider.overrideWithValue(repo),
-          walletRepositoryProvider.overrideWithValue(Wallet()),
-        ],
-        child: MaterialApp(
-          home: JoinResultScreen(owner: 'owner', initial: a),
+  for (final (code, message) in [
+    (null, 'You have joined!'),
+    ('challenge_full', 'Another player took the last place'),
+    ('recruitment_closed', 'Recruitment closed'),
+  ]) {
+    testWidgets('entry result shows "$message" in the app language', (
+      tester,
+    ) async {
+      store = ChallengeStore(disk);
+      repo = JoinRepository(api, auth, store, const Uuid());
+      final a = await repo.prepare('owner', challenge);
+      api.answer = code == 'recruitment_closed'
+          ? IdentityApiException(statusCode: 409, code: code!, message: '')
+          : pending;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authRepositoryProvider.overrideWithValue(auth),
+            joinRepositoryProvider.overrideWithValue(repo),
+            walletRepositoryProvider.overrideWithValue(Wallet()),
+          ],
+          child: MaterialApp(
+            home: JoinResultScreen(owner: 'owner', initial: a),
+          ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Checking your entry…'), findsOneWidget);
-    api.answer = {
-      'operationId': secondId,
-      'status': 'SUCCEEDED',
-      'result': joined,
-    };
-    await tester.pump(const Duration(seconds: 3));
-    await tester.pumpAndSettle();
-    expect(find.text('You have joined!'), findsOneWidget);
-    await tester.pump(const Duration(seconds: 10));
-    expect(api.gets.length, 1);
-    expect(api.keys, [a.key]);
-  });
+      );
+      await tester.pumpAndSettle();
+      if (code != 'recruitment_closed') {
+        expect(find.text('Checking your entry…'), findsOneWidget);
+        api.answer = {
+          'operationId': secondId,
+          if (code == null) ...{
+            'status': 'SUCCEEDED',
+            'result': joined,
+          } else ...{
+            'status': 'FAILED',
+            'error': {'code': code},
+          },
+        };
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pumpAndSettle();
+      }
+      expect(find.text(message), findsOneWidget);
+      await tester.pump(const Duration(seconds: 10));
+      expect(api.gets.length, code == 'recruitment_closed' ? 0 : 1);
+      expect(api.keys, [a.key]);
+    });
+  }
   for (final code in [
     'already_joined',
     'challenge_full',

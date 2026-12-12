@@ -15,12 +15,15 @@ import 'challenge_discovery_test.dart' show DiscoveryApi, row, firstId;
 Json detailJson() => {
   ...row(firstId, 'Morning duel', maximum: 200),
   'status': 'OPEN',
+  'minParticipants': 3,
   'joined': 200,
   'description': 'Strength routine',
   'days': [
     for (int n = 1; n <= 2; n++)
       {
         'dayNumber': n,
+        'opensAt': null,
+        'deadlineAt': null,
         'tasks': [
           {
             'exerciseName': 'Plank',
@@ -37,6 +40,55 @@ Json detailJson() => {
 };
 
 void main() {
+  testWidgets('active card shows the actual start and each local deadline', (
+    tester,
+  ) async {
+    final api = DiscoveryApi();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          challengeRepositoryProvider.overrideWithValue(
+            ChallengeRepository(api, Session(), ChallengeStore(Disk())),
+          ),
+          walletRepositoryProvider.overrideWithValue(Wallet()),
+        ],
+        child: const MaterialApp(home: ChallengeDetailScreen(id: firstId)),
+      ),
+    );
+    final start = DateTime(2035, 5, 1, 19, 5);
+    String wireTime(DateTime time) => time.toUtc().toIso8601String();
+    final detail = detailJson();
+    api.pages.single.complete({
+      ...detail,
+      'status': 'ACTIVE',
+      'scheduledAt': wireTime(DateTime(2035, 5, 1, 19)),
+      'days': [
+        for (final day in detail['days'] as List)
+          {
+            ...day as Json,
+            'opensAt': wireTime(
+              start.add(Duration(days: (day['dayNumber'] as int) - 1)),
+            ),
+            'deadlineAt': wireTime(
+              start.add(Duration(days: day['dayNumber'] as int)),
+            ),
+          },
+      ],
+    });
+    await tester.pumpAndSettle();
+    final context = tester.element(find.byType(ChallengeDetailScreen));
+    String displayed(DateTime local) =>
+        '${MaterialLocalizations.of(context).formatMediumDate(local)} · ${TimeOfDay.fromDateTime(local).format(context)}';
+    expect(find.text('Started: ${displayed(start)}'), findsOneWidget);
+    expect(find.textContaining('Scheduled start:'), findsNothing);
+    for (final n in [1, 2]) {
+      final deadline = find.text(
+        'Deadline: ${displayed(start.add(Duration(days: n)))}',
+      );
+      await tester.scrollUntilVisible(deadline, 200);
+      expect(deadline, findsOneWidget);
+    }
+  });
   test('active takes priority over capacity', () {
     expect(
       ChallengeDetail.fromJson({...detailJson(), 'status': 'ACTIVE'})

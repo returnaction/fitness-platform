@@ -37,7 +37,7 @@ class JoinAttempt {
 String joinReason(String? code) => switch (code) {
   'insufficient_coins' => 'Not enough coins',
   'already_joined' => 'You already participate',
-  'challenge_full' => 'No places available',
+  'challenge_full' => 'Another player took the last place',
   'recruitment_closed' || 'scheduled_start_passed' => 'Recruitment closed',
   'challenge_not_found' => 'Challenge not found',
   'stake_already_reserved' =>
