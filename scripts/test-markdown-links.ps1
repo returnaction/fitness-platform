@@ -52,3 +52,6 @@ try {
 } finally {
     if (Test-Path $root) { Remove-Item -LiteralPath $root -Force -Recurse }
 }
+
+# GitHub Actions otherwise inherits the expected failure of the negative fixture.
+exit 0
