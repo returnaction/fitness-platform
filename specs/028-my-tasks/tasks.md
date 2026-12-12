@@ -14,7 +14,7 @@
 4. Для каждой проверки назвать действие или сбой, который приводит к исходному состоянию, и наблюдаемое последствие ошибки. Учитывать гарантии публикации, транзакции старта и схемы БД. Не создавать противоречивые данные прямым UPDATE, не вводить обработчики и статусы ради такого теста. Подмена сети, управляемое время и задержка ответа допустимы, когда воспроизводят реальное событие.
 
 - [x] Согласован [макет](my-tasks.html) с третьей вкладкой и границей Start task.
-- [ ] **T001. Закрепить контракт.** После 027 сверить доступные поля со схемой дней. Добавить в OpenAPI одну операцию из [spec.md](spec.md#api-и-контракты), примеры двух турниров, пустого результата и ошибки. Обязательный `currentDay` каждой группы содержит `tasks` с `minItems: 1`. Вынести ответное задание карточки в `components/schemas/PublishedTask` и сослаться на него из обоих GET. Сохранить ограничения существующей карточки и отдельную входную схему `Task` публикации.
+- [ ] **T001. Закрепить контракт.** После 027 сверить доступные поля со схемой дней. Добавить в OpenAPI одну операцию из [spec.md](spec.md#api-и-контракты) с `operationId: getMyTasks`, примеры двух турниров, пустого результата и ошибки. Обязательный `currentDay` каждой группы содержит `tasks` с `minItems: 1`. Вынести ответное задание карточки в `components/schemas/PublishedTask` и сослаться на него из обоих GET. Сохранить ограничения существующей карточки и отдельную входную схему `Task` публикации. В [Gateway OpenAPI](../../contracts/openapi/gateway-v1.yaml) добавить ссылку на путь из [Challenge OpenAPI](../../contracts/openapi/challenge-v1.yaml) и включить путь в `x-gateway-policy.protected-paths`. Проверить оба контракта.
 
 Пример поля `currentDay.tasks` в My Tasks после выделения общей схемы в `challenge-v1.yaml`.
 
@@ -29,7 +29,7 @@ tasks:
 
 ## Реализация
 
-- [ ] **T002. Разрешить новый GET в Gateway и Challenge.** Зарегистрировать `GET /api/v1/challenges/me/tasks` как `AUTHENTICATED` в Gateway и в `x-gateway-policy.protected-paths` контракта. В Spring Security самого `challenge-service` добавить `.requestMatchers(HttpMethod.GET, "/api/v1/challenges/me/tasks").authenticated()` перед `.anyRequest().denyAll()`. Проверить сопоставление маршрута, требование действительной сессии и отказ Gateway при лишних `userId`, `limit` или `cursor`. Прежние GET списка и карточки оставляют свои правила.
+- [ ] **T002. Разрешить новый GET в Gateway и Challenge.** Зарегистрировать `GET /api/v1/challenges/me/tasks` как `AUTHENTICATED` в каталоге маршрутов Gateway по контракту T001. В Spring Security самого `challenge-service` добавить `.requestMatchers(HttpMethod.GET, "/api/v1/challenges/me/tasks").authenticated()` перед `.anyRequest().denyAll()`. Проверить сопоставление маршрута, требование действительной сессии и отказ Gateway при лишних `userId`, `limit` или `cursor`. Прежние GET списка и карточки оставляют свои правила.
 
 При выполнении T002 добавить элемент рядом с маршрутом `/me` в `services/gateway-service/src/main/java/io/github/returnaction/fitness/gateway/routing/GatewayRouteCatalog.java`.
 

@@ -11,23 +11,29 @@ param(
     [switch]$Commit,
     [Parameter(ParameterSetName='Task')]
     [switch]$FromHostTests,
-    [switch]$Preview
+    [switch]$Preview,
+    [string]$Model
 )
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $python = (Get-Command python.exe).Source
-$taktBin = Split-Path (Get-Command takt.cmd).Source
+$taktBin = if (-not $Preview) { Split-Path (Get-Command takt.cmd).Source }
+$flutterBin = if (Get-Command flutter.bat -ErrorAction SilentlyContinue) { Split-Path (Get-Command flutter.bat).Source }
 $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
 $searchPath = [Environment]::ExpandEnvironmentVariables("$machinePath;$userPath")
 $settings = @{
-    Path = "$searchPath;$taktBin;$(Split-Path $python)"
+    Path = (@((Split-Path $python), $taktBin, $flutterBin, $searchPath) | Where-Object { $_ }) -join ';'
     USERPROFILE = [Environment]::GetFolderPath('UserProfile')
     APPDATA = [Environment]::GetFolderPath('ApplicationData')
     LOCALAPPDATA = [Environment]::GetFolderPath('LocalApplicationData')
 }
-if ($env:JAVA_HOME) { $settings.JAVA_HOME = $env:JAVA_HOME }
+foreach ($key in 'JAVA_HOME','FLUTTER_ROOT','PUB_CACHE','ANDROID_HOME','ANDROID_SDK_ROOT') {
+    $value = [Environment]::GetEnvironmentVariable($key)
+    if ($value) { $settings[$key] = $value }
+}
+if ($Model) { $settings.TAKT_TASK_MODEL = $Model }
 
 # Start a normal user process so nested Codex workers can provision their own
 # runtime. TAKT still sets permissions individually for each workflow step.

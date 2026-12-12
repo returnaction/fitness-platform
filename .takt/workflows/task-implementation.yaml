@@ -10,7 +10,7 @@ steps:
     instruction: |
       Implement the one authorized task from {task} in the current working tree.
       Read the referenced spec, plan, task, standards and existing code. On a return
-      visit resolve the concrete findings from the previous response. Follow the service file permissions in the developer persona. Preserve all pre-existing edits.
+      visit resolve the concrete findings from the previous response. Respect scope.developer. Preserve all pre-existing edits.
       No commits, deployment, user databases or work on later tasks.
       Report changed files, fixes and what the tester should verify.
     rules:
@@ -25,7 +25,7 @@ steps:
     instruction: |
       Verify {task} in the assigned checkout against the actual diff and the previous response.
       On a return visit, address the reported finding and identify the test that catches it.
-      Add or repair tests only in the assigned test directories. Run the relevant
+      Add or repair tests only in scope.tester. Run the relevant
       checks, including real PostgreSQL when required, on isolated disposable
       test data only. Never run migrations against an existing user database.
       Report exact commands, executed test counts, skips, and evidence per criterion.
@@ -47,7 +47,7 @@ steps:
       test evidence. Inspect actual files and distinguish existing unrelated changes.
       Check the assigned checkout, spec and any open findings in the verification record.
       Use the current diff and fresh results to decide whether each finding is resolved.
-      Report exactly one disposition. If there is a concrete production defect,
+      Use the final review JSON in your persona. List all findings with stable IDs. If there is a concrete production defect,
       return FIX_CODE with file, expected behavior and reproduction. Otherwise if
       there is a test gap, return FIX_TEST with the missing scenario. Include
       tool failures separately. After fixes, review again with fresh test evidence.

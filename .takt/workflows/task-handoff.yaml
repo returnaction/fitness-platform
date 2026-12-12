@@ -21,7 +21,8 @@ steps:
         edit: false
         instruction: |
           Read the task packet supplied by the launcher: {task}
-          Open the referenced documents and the same contract operations. Report
+          Independently derive scenarios before seeing the implementation. For each, give a reachable
+          starting state, action, observable outcome and the defect it detects. Report
           the task ID, exact contract references and scenarios derived from the criteria.
           This step prepares the handoff. Return blocked if evidence is missing.
         rules:
@@ -36,9 +37,10 @@ steps:
     persona: code-reviewer
     edit: false
     instruction: |
-      Compare both handoffs with the original packet. Confirm task identity,
+      Compare both handoffs with the original packet {task}. Confirm task identity,
       criteria and contract paths and operations. Report any discrepancy in Russian.
-      Review the assignment only. Implementation, builds and remediation come later.
+      Preserve the independent test plan in your response. Review the assignment only.
+      No final implementation verdict is requested.
     rules:
       - condition: Both roles received the same task and applicable contracts
         next: COMPLETE

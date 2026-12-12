@@ -21,12 +21,13 @@ steps:
     pass_previous_response: true
     instruction: |
       Cross-check the audit against {task} and the verification record.
-      On approval return the full final report in Russian with each criterion,
-      result, evidence, skips and limitations. The runner saves your response.
+      Return the review JSON defined in your persona. Use the accepted task IDs as
+      evidence keys and concise Russian verification references as values. Report remaining
+      limitations. No release, status promotion or implementation.
     rules:
-      - condition: Complete and accurate report, all required criteria verified
+      - condition: APPROVED - complete and verified
         next: COMPLETE
-      - condition: Evidence exists but the report needs corrections
+      - condition: FIX_TEST - report needs corrections
         next: audit
       - condition: Required evidence is missing
         next: ABORT
