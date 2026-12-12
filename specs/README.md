@@ -72,6 +72,8 @@ specs/
 
 ## Текущий статус
 
+[029 — Выполнение задания через камеру](029-task-camera/spec.md) — `draft`. Обсуждение сценария и ошибок старого приложения. [План](029-task-camera/plan.md) · [Задачи](029-task-camera/tasks.md).
+
 [028 — Мои задания](028-my-tasks/spec.md) — `in-progress`. Активная спецификация. [Макет My Tasks](028-my-tasks/my-tasks.html) · [План](028-my-tasks/plan.md) · [Задачи](028-my-tasks/tasks.md).
 
 [027 — Автоматический старт челленджа](027-automatic-challenge-start/spec.md) — `implemented`. T001–T010 завершены. [Проверки через Gateway и приёмка на Samsung](027-automatic-challenge-start/verification.md).
