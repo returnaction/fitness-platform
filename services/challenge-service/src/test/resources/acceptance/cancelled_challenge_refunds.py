@@ -1,32 +1,15 @@
-"""Run after Maven package. Exercise the refund worker with real Challenge, Coins and a lost gRPC reply."""
+"""Exercise scheduled start, cancellation and stake refunds through the packaged services."""
 
 import runpy
-import shutil
-import subprocess
 import sys
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from functools import partial
-from pathlib import Path
 
 publication = runpy.run_path("scripts/verify-challenge-publication-e2e.py")
 fixture = publication["fixture"]
 start_services = partial(publication["start_services"], resume_cron="-", refund_cron="*/5 * * * * *")
-
-
-def run_start_decision(group, stack):
-    _, env, directory = stack["challenge"]
-    package = Path("io/github/returnaction/fitness/challenge/refund")
-    classes = fixture["ROOT"] / "services/challenge-service/target/test-classes" / package
-    driver = directory / "test-driver"
-    (driver / package).mkdir(exist_ok=True, parents=True)
-    shutil.copy2(classes / "CancelScheduledChallenge.class", driver / package)
-    command = ["java", f"-Dloader.path={driver}", "-Dloader.main=" + ".".join(package.parts) + ".CancelScheduledChallenge",
-               "-cp", str(fixture["service_jar"]("challenge-service")), "org.springframework.boot.loader.launch.PropertiesLauncher", group]
-    result = subprocess.run(command, cwd=fixture["ROOT"], env=env, stdout=subprocess.PIPE,
-                            stderr=subprocess.STDOUT, text=True, errors="replace", timeout=90)
-    assert result.returncode == 0, "\n".join(result.stdout.splitlines()[-20:])
 
 
 def wait_for(read, expected):
@@ -52,6 +35,8 @@ def verify(gateway, container, stack):
         url = gateway + "/api/v1/challenges"
         other = publication["program"]("GROUP", 1)
         other["stakeAmount"] = 40
+        other["participants"]["min"] = 2
+        other["start"].update(mode="AT_SCHEDULE", scheduledAt=(datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat())
         code, _, other_created = request(url, "POST", other, author_token, str(uuid.uuid4()))
         assert code == 201, other_created
         other_group = str(uuid.UUID(other_created["challengeId"]))
@@ -70,11 +55,11 @@ def verify(gateway, container, stack):
             return sql(container, "test_coins", f"SELECT available_balance,locked_balance FROM coin_wallets WHERE user_id='{user}'")
 
         assert (balances(author), balances(player)) == ("60|140", "30|100")
-        # Move the fixture to its cutoff, then let the real T004 service and the scheduled worker do the rest.
+        # Move the cutoff to the present. Challenge makes the decision on its next scheduled check.
         gate.block()
         sql(container, "test_challenge", f"UPDATE challenges SET scheduled_start_at=now() WHERE id='{group}'")
-        run_start_decision(group, stack)
-        assert sql(container, "test_challenge", f"SELECT status,cancellation_reason FROM challenges WHERE id='{group}'") == "CANCELLED|INSUFFICIENT_PARTICIPANTS"
+        wait_for(lambda: sql(container, "test_challenge", f"SELECT status,cancellation_reason FROM challenges WHERE id='{group}'"),
+                 "CANCELLED|INSUFFICIENT_PARTICIPANTS")
         scope = f"WHERE challenge_id='{group}'"
         def refunds(status):
             return sql(container, "test_challenge", f"SELECT count(*) FROM challenge_participants {scope} AND refund_status='{status}'")
@@ -100,6 +85,16 @@ def verify(gateway, container, stack):
         assert request(url, "POST", program, author_token, author_key)[2] == published
         assert request(join_url, "POST", token=player_token, idempotency_key=player_key)[2] == participation
         print("OK lost Coins replies: two wallets credited, both refunds confirmed on retry, two ledger entries", flush=True)
+
+        joined, _, _ = request(f"{url}/{other_group}/joins", "POST", token=player_token, idempotency_key=str(uuid.uuid4()))
+        assert joined == 200
+        before_start = balances(author), balances(player)
+        sql(container, "test_challenge", f"UPDATE challenges SET scheduled_start_at=now() WHERE id='{other_group}'")
+        wait_for(lambda: sql(container, "test_challenge", f"SELECT status FROM challenges WHERE id='{other_group}'"), "ACTIVE")
+        assert (balances(author), balances(player)) == before_start
+        assert sql(container, "test_challenge", f"""SELECT count(*) FROM challenge_days d JOIN challenges c ON c.id=d.challenge_id
+            WHERE c.id='{other_group}' AND d.opens_at=c.started_at AND d.deadline_at=d.opens_at + interval '24 hours'""") == "1"
+        print("OK scheduled start: first day opened and both stakes stayed reserved", flush=True)
     finally:
         gate.close()
 

@@ -13,18 +13,27 @@ import io.github.returnaction.fitness.challenge.program.repository.ChallengePart
 import io.github.returnaction.fitness.challenge.program.repository.ChallengeRepository;
 import io.github.returnaction.fitness.challenge.publication.client.catalog.ExerciseCatalogClient;
 import io.github.returnaction.fitness.challenge.publication.client.coins.CoinReservationClient;
+import io.github.returnaction.fitness.challenge.start.configuration.ChallengeStartLockConfiguration;
+import io.github.returnaction.fitness.challenge.start.scheduler.ChallengeStartScheduler;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import javax.sql.DataSource;
+import net.javacrumbs.shedlock.core.LockConfiguration;
+import net.javacrumbs.shedlock.core.LockProvider;
+import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Limit;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -60,6 +69,8 @@ class ChallengeStartServiceTest {
     @Autowired ChallengeParticipantRepository participants;
     @Autowired TransactionTemplate tx;
     @Autowired JdbcClient jdbc;
+    @Autowired DataSource dataSource;
+    @Autowired LockProvider locks;
     @MockitoBean Clock clock;
     @MockitoBean CoinReservationClient coins;
     @MockitoBean AccountsProfileClient profiles;
@@ -68,6 +79,7 @@ class ChallengeStartServiceTest {
 
     @BeforeEach
     void setApplicationTime() {
+        jdbc.sql("truncate challenges cascade").update();
         when(clock.instant()).thenReturn(NOW);
     }
 
@@ -84,11 +96,101 @@ class ChallengeStartServiceTest {
     }
 
     @Test
-    void scheduledDecisionSkipsWhenFullAndMissingChallenges() {
-        UUID id = create(ChallengeMode.GROUP, 2, 2, 2, null);
-        service.startOrCancelChallenge(UUID.randomUUID());
-        service.startOrCancelChallenge(id);
+    void schedulerSelectsOnlyScheduledChallengesWhoseStartTimeHasArrived() {
+        create(ChallengeMode.HEAD_TO_HEAD, 2, 2, 2, null);
+        create(ChallengeMode.GROUP, 2, 3, 3, null);
+        create(ChallengeMode.GROUP, 2, 3, 3, NOW.plusSeconds(1));
+        UUID due = create(ChallengeMode.GROUP, 2, 3, 2, NOW);
+        assertThat(challenges.findChallengesReadyToStartAtSchedule(NOW, new UUID(0, 0), Limit.of(20)))
+            .containsExactly(due);
+    }
+
+    @Test
+    void processesDueScheduledChallengesAndKeepsTheOriginalDecisionOnRetry() {
+        ChallengeStartScheduler scheduler = new ChallengeStartScheduler(locks, challenges, service, clock);
+        UUID duel = create(ChallengeMode.HEAD_TO_HEAD, 2, 2, 2, NOW);
+        UUID group = create(ChallengeMode.GROUP, 2, 3, 2, NOW);
+        UUID incomplete = create(ChallengeMode.GROUP, 2, 3, 2, null);
+        UUID future = create(ChallengeMode.GROUP, 2, 2, 2, NOW.plusSeconds(600));
+        UUID cancelled = create(ChallengeMode.GROUP, 3, 3, 2, NOW);
+        scheduler.checkChallenges();
+        List<UUID> commands = members(cancelled).stream().map(ChallengeParticipantEntity::getRefundOperationId).toList();
+        assertThat(commands).hasSize(2).doesNotContainNull().doesNotHaveDuplicates();
+
+        when(clock.instant()).thenReturn(NOW.plusSeconds(30));
+        scheduler.checkChallenges();
+        for (UUID id : List.of(duel, group)) {
+            service.startOrCancelChallenge(id); // ID был выбран до старта другой подой.
+            ChallengeEntity started = challenges.findById(id).orElseThrow();
+            assertThat(started.getStatus()).isEqualTo(ChallengeStatus.ACTIVE);
+            assertThat(started.getStartedAt()).isEqualTo(NOW);
+            assertThat(jdbc.sql("""
+                select count(*) from challenge_days where challenge_id = ?
+                and opens_at = ?::timestamptz + (day_number - 1) * interval '24 hours'
+                and deadline_at = opens_at + interval '24 hours'
+                """).param(id).param(java.sql.Timestamp.from(NOW)).query(Integer.class).single()).isEqualTo(2);
+        }
+        service.startOrCancelChallenge(cancelled);
+        assertThat(members(cancelled)).extracting(ChallengeParticipantEntity::getRefundOperationId)
+            .containsExactlyElementsOf(commands);
+        assertOpenWithoutRefunds(incomplete, 2);
+        assertOpenWithoutRefunds(future, 2);
+    }
+
+    @Test
+    void startsOtherGroupsWhileTheFirstIsLockedThenReturnsToIt() {
+        ChallengeStartScheduler scheduler = new ChallengeStartScheduler(locks, challenges, service, clock);
+        Instant cutoff = NOW.minusSeconds(300);
+        List<UUID> groups = java.util.stream.IntStream.range(0, 3)
+            .mapToObj(i -> create(ChallengeMode.GROUP, 2, 3, 2, cutoff))
+            .sorted(Comparator.comparing(UUID::toString)).toList();
+        UUID busy = groups.getFirst();
+        tx.executeWithoutResult(ignored -> {
+            challenges.lockById(busy).orElseThrow();
+            CompletableFuture.runAsync(scheduler::checkChallenges).orTimeout(15, TimeUnit.SECONDS).join();
+            assertOpenWithoutRefunds(busy, 2);
+            for (UUID id : groups.subList(1, 3)) {
+                assertThat(challenges.findById(id).orElseThrow().getStatus()).isEqualTo(ChallengeStatus.ACTIVE);
+            }
+        });
+        scheduler.checkChallenges();
+        ChallengeEntity started = challenges.findById(busy).orElseThrow();
+        assertThat(started.getScheduledStartAt()).isEqualTo(cutoff);
+        assertThat(started.getStartedAt()).isEqualTo(NOW);
+    }
+
+    @Test
+    void anotherInstanceTakesOverAfterTheOwnerStops() {
+        // Первая пода выполнила решение и остановилась до снятия блокировки.
+        LockProvider interruptedOwner = config -> locks.lock(new LockConfiguration(
+            NOW, config.getName(), Duration.ofSeconds(4), Duration.ZERO)).map(held -> () -> {});
+        ChallengeStartScheduler first = new ChallengeStartScheduler(interruptedOwner, challenges, service, clock);
+        LockProvider otherLocks = new ChallengeStartLockConfiguration().challengeLockProvider(dataSource);
+        ChallengeStartScheduler other = new ChallengeStartScheduler(otherLocks, challenges, service, clock);
+        UUID duel = create(ChallengeMode.HEAD_TO_HEAD, 2, 2, 2, NOW);
+        first.checkChallenges();
+        assertThat(challenges.findById(duel).orElseThrow().getStartedAt()).isEqualTo(NOW);
+        UUID id = create(ChallengeMode.GROUP, 2, 3, 2, NOW);
+        other.checkChallenges();
         assertOpenWithoutRefunds(id, 2);
+        Awaitility.await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
+            other.checkChallenges();
+            assertThat(challenges.findById(id).orElseThrow().getStartedAt()).isEqualTo(NOW);
+        });
+    }
+
+    @Test
+    void continuesWithRemainingChallengesInTheNextBatch() {
+        ChallengeStartScheduler scheduler = new ChallengeStartScheduler(locks, challenges, service, clock);
+        for (int i = 0; i < 21; i++) {
+            create(ChallengeMode.HEAD_TO_HEAD, 2, 2, 2, NOW);
+        }
+        scheduler.checkChallenges();
+        assertThat(jdbc.sql("select count(*) from challenges where status='OPEN'").query(Integer.class).single())
+            .isEqualTo(1);
+        scheduler.checkChallenges();
+        assertThat(jdbc.sql("select count(*) from challenges where status='ACTIVE'").query(Integer.class).single())
+            .isEqualTo(21);
     }
 
     @Test

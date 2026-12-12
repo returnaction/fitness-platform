@@ -5,12 +5,16 @@ import io.github.returnaction.fitness.challenge.discovery.dto.JoinedChallenge;
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeDayEntity;
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeEntity;
 import jakarta.persistence.LockModeType;
+import jakarta.persistence.QueryHint;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.QueryHints;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -19,6 +23,18 @@ import java.util.UUID;
  * Сохраняет челлендж, читает программу и список доступных групп, блокирует группу при вступлении.
  */
 public interface ChallengeRepository extends JpaRepository<ChallengeEntity, UUID> {
+
+    /**
+     * Возвращает ID открытых турниров AT_SCHEDULE, у которых уже наступило время старта.
+     * Начинает с ID после последнего проверенного, а в конце списка переходит к началу.
+     */
+    @Transactional(readOnly = true, timeout = 3)
+    @Query("""
+        select c.id from ChallengeEntity c
+        where c.status = OPEN and c.startMode = AT_SCHEDULE and c.scheduledStartAt <= :now
+        order by case when c.id > :lastCheckedId then 0 else 1 end, c.id
+        """)
+    List<UUID> findChallengesReadyToStartAtSchedule(Instant now, UUID lastCheckedId, Limit limit);
 
     /**
      * Возвращает публичные открытые челленджи, в которые игрок может вступить.
@@ -84,10 +100,14 @@ public interface ChallengeRepository extends JpaRepository<ChallengeEntity, UUID
         """)
     List<ChallengeDayEntity> findProgram(UUID id);
 
-    /**
-     * Блокирует турнир на время подтверждения места или решения о старте.
-     */
+    /** Блокирует турнир при вступлении. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select c from ChallengeEntity c where c.id = :id")
     Optional<ChallengeEntity> lockById(UUID id);
+
+    /** Блокирует турнир для планировщика и ждёт до секунды, если строка занята. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = "1000"))
+    @Query("select c from ChallengeEntity c where c.id = :id")
+    Optional<ChallengeEntity> lockForScheduledStart(UUID id);
 }

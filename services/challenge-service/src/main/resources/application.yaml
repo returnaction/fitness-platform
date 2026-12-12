@@ -56,3 +56,5 @@ challenge:
   refunds:
     cron: ${CHALLENGE_REFUND_CRON}
     batch-size: ${CHALLENGE_REFUND_BATCH_SIZE}
+  start:
+    cron: ${CHALLENGE_START_CRON}

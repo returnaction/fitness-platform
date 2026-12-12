@@ -16,7 +16,8 @@ request = fixture["request_json"]
 sql = fixture["sql"]
 
 
-def start_services(container, directory, ports, environment, gateway_env, *, resume_cron="*/5 * * * * *", refund_cron="-"):
+def start_services(container, directory, ports, environment, gateway_env, *, resume_cron="*/5 * * * * *",
+                   refund_cron="-", start_cron="*/5 * * * * *"):
     gate_type = runpy.run_path(str(Path(__file__).with_name("verify-registration-e2e.py")))["ResponseGate"]
     proxy_port = fixture["free_port"]()
     stack = {"coins_gate": gate_type(proxy_port, ports["coins_grpc"])}
@@ -44,6 +45,7 @@ def start_services(container, directory, ports, environment, gateway_env, *, res
                 "CHALLENGE_COINS_GRPC_DEADLINE_SECONDS": "2",
                 "CHALLENGE_RESUME_PENDING_OPERATIONS_CRON": resume_cron,
                 "CHALLENGE_REFUND_CRON": refund_cron,
+                "CHALLENGE_START_CRON": start_cron,
                 "CHALLENGE_REFUND_BATCH_SIZE": "5",
                 "CHALLENGE_COINS_GRPC_TRUST_CERTIFICATE": str(directory / "ca.crt"),
                 "CHALLENGE_COINS_GRPC_CERTIFICATE": str(directory / "challenge.crt"),

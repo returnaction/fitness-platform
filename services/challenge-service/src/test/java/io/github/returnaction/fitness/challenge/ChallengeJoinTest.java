@@ -389,22 +389,6 @@ class ChallengeJoinTest {
     }
 
     @Test
-    void startsFullChallengeOnlyOnce(@Autowired TransactionTemplate tx,
-                                     @Autowired ChallengeRepository challenges) {
-        jdbc.sql("""
-            insert into challenge_participants (id, challenge_id, user_id, joined_at, join_sequence)
-            values (gen_random_uuid(), ?, ?, now(), 2)
-            """).param(group).param(player).update();
-        Instant now = Instant.parse("2026-12-11T16:05:00Z");
-        tx.executeWithoutResult(ignored -> startService.startWhenFull(challenges.lockById(group).orElseThrow(), now));
-        assertThat(assertStarted(2)).isEqualTo(now);
-        tx.executeWithoutResult(ignored -> startService.startWhenFull(challenges.lockById(group).orElseThrow(),
-            now.plusSeconds(60)));
-        assertThat(assertStarted(2)).isEqualTo(now);
-        verifyNoInteractions(coins);
-    }
-
-    @Test
     void groupWaitsPastMinimumAndStartsWithSixthConfirmedMember() throws Exception {
         jdbc.sql("update challenges set min_participants=3, max_participants=6 where id=?").param(group).update();
         when(coins.reserve(any(), any(), eq(group), eq(10L)))

@@ -27,30 +27,30 @@ import static io.github.returnaction.fitness.challenge.program.entity.ChallengeJ
 @Service
 @RequiredArgsConstructor
 public class JoinTransactions {
-    private final JoinOperationRepository operations;
-    private final ChallengeRepository challenges;
-    private final ChallengeParticipantRepository participants;
-    private final ChallengeStartService startService;
+    private final JoinOperationRepository joinOperationRepo;
+    private final ChallengeRepository challengeRepo;
+    private final ChallengeParticipantRepository challengeParticipantRepo;
+    private final ChallengeStartService challengeStartService;
     private final Clock clock;
 
     /** Ищет ключ прежде условий набора, включая повтор во время ожидания блокировки. */
     @Transactional
     public JoinAttemptResult register(UUID player, UUID challengeId, UUID key) {
-        Optional<ChallengeJoinOperationEntity> existing = operations.findByUserIdAndIdempotencyKey(player, key);
+        Optional<ChallengeJoinOperationEntity> existing = joinOperationRepo.findByUserIdAndIdempotencyKey(player, key);
         if (existing.isPresent()) {
             return replay(existing.get(), challengeId);
         }
 
-        Optional<ChallengeEntity> lockedGroup = challenges.lockById(challengeId);
+        Optional<ChallengeEntity> lockedGroup = challengeRepo.lockById(challengeId);
         // Пока ждали блокировку, другой запрос мог зарегистрировать этот ключ.
-        existing = operations.findByUserIdAndIdempotencyKey(player, key);
+        existing = joinOperationRepo.findByUserIdAndIdempotencyKey(player, key);
         if (existing.isPresent()) {
             return replay(existing.get(), challengeId);
         }
 
         ChallengeEntity group = lockedGroup.filter(candidate -> candidate.getVisibility() == ChallengeVisibility.PUBLIC)
             .orElseThrow(() -> new JoinRejectedException("challenge_not_found"));
-        if (operations.hasPending(player, challengeId)) {
+        if (joinOperationRepo.hasPending(player, challengeId)) {
             throw new JoinRejectedException("join_in_progress");
         }
         String reason = rejection(group, player, clock.instant(), "recruitment_closed");
@@ -64,8 +64,8 @@ public class JoinTransactions {
     /** Сохраняет новую попытку. Если другой запрос занял ключ, проверяет челлендж сохранённой попытки. */
     private JoinAttemptResult insertOrReplayAttempt(UUID player, ChallengeEntity group, UUID key) {
         UUID challengeId = group.getId();
-        int inserted = operations.insert(player, challengeId, key, group.getStakeAmount());
-        ChallengeJoinOperationEntity saved = operations.findByUserIdAndIdempotencyKey(player, key).orElseThrow();
+        int inserted = joinOperationRepo.insert(player, challengeId, key, group.getStakeAmount());
+        ChallengeJoinOperationEntity saved = joinOperationRepo.findByUserIdAndIdempotencyKey(player, key).orElseThrow();
         return inserted == 1 ? new JoinAttemptResult(saved, true) : replay(saved, challengeId);
     }
 
@@ -80,7 +80,7 @@ public class JoinTransactions {
     /** Проверяет срок перед первым резервом. Для потерянного ответа повторяет исходную команду. */
     @Transactional
     public Optional<ChallengeJoinOperationEntity> claimRpc(UUID id, Phase expectedPhase) {
-        ChallengeJoinOperationEntity attempt = operations.lockOperation(id);
+        ChallengeJoinOperationEntity attempt = joinOperationRepo.lockOperation(id);
         Instant now = clock.instant();
 
         if (!attempt.isDue(expectedPhase, now)) {
@@ -97,14 +97,14 @@ public class JoinTransactions {
 
     /** Читает условия челленджа и проверяет срок перед первым резервом. */
     private boolean hasScheduledStartPassed(UUID challengeId, Instant now) {
-        ChallengeEntity group = challenges.findById(challengeId).orElseThrow();
+        ChallengeEntity group = challengeRepo.findById(challengeId).orElseThrow();
         return expired(group, now);
     }
 
     /** Записывает ответ только пока попытка ждёт резерва. */
     @Transactional
     public void reserved(UUID id, UUID hold) {
-        ChallengeJoinOperationEntity operation = operations.lockOperation(id);
+        ChallengeJoinOperationEntity operation = joinOperationRepo.lockOperation(id);
         if (operation.getStatus() == PENDING_RESERVE) {
             operation.reserved(hold, clock.instant());
         }
@@ -113,7 +113,7 @@ public class JoinTransactions {
     /** Сохраняет окончательный отказ Coins для последующих повторов ключа. */
     @Transactional
     public void insufficientFunds(UUID id) {
-        ChallengeJoinOperationEntity operation = operations.lockOperation(id);
+        ChallengeJoinOperationEntity operation = joinOperationRepo.lockOperation(id);
         if (operation.getStatus() == PENDING_RESERVE) {
             operation.fail("insufficient_coins");
         }
@@ -122,9 +122,9 @@ public class JoinTransactions {
     /** Coins подтвердил резерв другой команды. Сохраняет отказ с учётом уже записанного участия. */
     @Transactional
     public void rejectConflictingReservation(UUID id) {
-        ChallengeJoinOperationEntity operation = operations.lockOperation(id);
+        ChallengeJoinOperationEntity operation = joinOperationRepo.lockOperation(id);
         if (operation.getStatus() == PENDING_RESERVE) {
-            boolean joined = participants.existsByChallengeIdAndUserId(operation.getChallengeId(), operation.getUserId());
+            boolean joined = challengeParticipantRepo.existsByChallengeIdAndUserId(operation.getChallengeId(), operation.getUserId());
             operation.fail(joined ? "already_joined" : "stake_already_reserved");
         }
     }
@@ -132,7 +132,7 @@ public class JoinTransactions {
     /** Останавливает автоматические повторы при постоянной ошибке RPC. */
     @Transactional
     public void awaitReview(UUID id, Phase expected) {
-        ChallengeJoinOperationEntity operation = operations.lockOperation(id);
+        ChallengeJoinOperationEntity operation = joinOperationRepo.lockOperation(id);
         if (operation.getStatus() == expected) {
             operation.scheduleRetry(null);
         }
@@ -141,11 +141,11 @@ public class JoinTransactions {
     /** Под блокировками попытки и группы фиксирует либо участие, либо команду возврата. */
     @Transactional
     public void confirmParticipationOrPrepareRelease(UUID attemptId) {
-        ChallengeJoinOperationEntity operation = operations.lockOperation(attemptId);
+        ChallengeJoinOperationEntity operation = joinOperationRepo.lockOperation(attemptId);
         if (operation.getStatus() != RESERVED) {
             return;
         }
-        ChallengeEntity group = challenges.lockById(operation.getChallengeId()).orElseThrow();
+        ChallengeEntity group = challengeRepo.lockById(operation.getChallengeId()).orElseThrow();
         Instant checkedAt = clock.instant();
         // Если последнее место уже запустило турнир, эта попытка должна вернуть свой резерв.
         String closedReason = group.getStatus() == ChallengeStatus.ACTIVE && group.getStartMode() == ChallengeStartMode.WHEN_FULL
@@ -154,9 +154,11 @@ public class JoinTransactions {
         if (reason != null) {
             operation.release(reason, checkedAt);
         } else {
-            participants.save(group.join(operation.getUserId(), checkedAt));
+            challengeParticipantRepo.save(group.join(operation.getUserId(), checkedAt));
             operation.confirm();
-            startService.startWhenFull(group, checkedAt);
+            if (group.getStartMode() == ChallengeStartMode.WHEN_FULL) {
+                challengeStartService.startWhenFull(group, checkedAt);
+            }
         }
     }
 
@@ -165,7 +167,7 @@ public class JoinTransactions {
         if (group.getVisibility() != ChallengeVisibility.PUBLIC) {
             return "challenge_not_found";
         }
-        if (participants.existsByChallengeIdAndUserId(group.getId(), player)) {
+        if (challengeParticipantRepo.existsByChallengeIdAndUserId(group.getId(), player)) {
             return "already_joined";
         }
         if (group.getStatus() != ChallengeStatus.OPEN) {
@@ -175,7 +177,7 @@ public class JoinTransactions {
             return "scheduled_start_passed";
         }
         if (group.getMaxParticipants() != null
-                && participants.countByChallengeId(group.getId()) >= group.getMaxParticipants()) {
+                && challengeParticipantRepo.countByChallengeId(group.getId()) >= group.getMaxParticipants()) {
             return "challenge_full";
         }
         return null;
@@ -189,7 +191,7 @@ public class JoinTransactions {
     /** После подтверждения Coins завершает ранее начатый возврат. */
     @Transactional
     public void released(UUID id) {
-        ChallengeJoinOperationEntity operation = operations.lockOperation(id);
+        ChallengeJoinOperationEntity operation = joinOperationRepo.lockOperation(id);
         if (operation.getStatus() == RELEASING) {
             operation.fail(operation.getFailureCode());
         }
