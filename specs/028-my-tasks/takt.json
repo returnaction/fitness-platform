@@ -1,0 +1,327 @@
+{
+  "requires": "specs/027-automatic-challenge-start/spec.md",
+  "contract": {
+    "owner": "contracts/openapi/challenge-v1.yaml",
+    "gateway": "contracts/openapi/gateway-v1.yaml",
+    "route": "/api/v1/challenges/me/tasks",
+    "method": "get",
+    "operation": "getMyTasks",
+    "producer": "T001"
+  },
+  "tasks": {
+    "T001": {
+      "mode": "contract_change",
+      "developer": [
+        "contracts/openapi/challenge-v1.yaml",
+        "contracts/openapi/gateway-v1.yaml"
+      ],
+      "tester": [],
+      "checks": [
+        "openapi"
+      ],
+      "criteria": [
+        "OpenAPI"
+      ]
+    },
+    "T002": {
+      "developer": [
+        "services/gateway-service/src/main/java/io/github/returnaction/fitness/gateway/routing/GatewayRouteCatalog.java",
+        "services/challenge-service/src/main/java/io/github/returnaction/fitness/challenge/shared/security/SecurityConfiguration.java"
+      ],
+      "tester": [
+        "services/gateway-service/src/test/java/",
+        "services/gateway-service/src/test/resources/",
+        "services/challenge-service/src/test/java/",
+        "services/challenge-service/src/test/resources/"
+      ],
+      "maven_module": "services/challenge-service,services/gateway-service",
+      "checks": [
+        "maven"
+      ],
+      "criteria": [
+        "B14",
+        "security"
+      ]
+    },
+    "T003": {
+      "developer": [
+        "services/challenge-service/src/main/java/io/github/returnaction/fitness/challenge/discovery/"
+      ],
+      "tester": [
+        "services/gateway-service/src/test/java/",
+        "services/gateway-service/src/test/resources/",
+        "services/challenge-service/src/test/java/",
+        "services/challenge-service/src/test/resources/"
+      ],
+      "maven_module": "services/challenge-service,services/gateway-service",
+      "checks": [
+        "maven",
+        "mutations",
+        "gateway",
+        "multi-instance"
+      ],
+      "criteria": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07",
+        "B08",
+        "B09",
+        "B10",
+        "B11",
+        "B12",
+        "B13",
+        "B15",
+        "B16",
+        "B17",
+        "B18",
+        "B19",
+        "B20"
+      ],
+      "prepare": true,
+      "mutations": [
+        {
+          "criterion": "B10",
+          "file": "services/challenge-service/src/main/java/io/github/returnaction/fitness/challenge/discovery/repository/MyTasksRepository.java",
+          "before": ":now < programDay.deadlineAt",
+          "after": ":now <= programDay.deadlineAt"
+        },
+        {
+          "criterion": "B12",
+          "file": "services/challenge-service/src/main/java/io/github/returnaction/fitness/challenge/discovery/repository/MyTasksRepository.java",
+          "before": "participant.userId = :playerId",
+          "after": "(participant.userId = :playerId or participant.userId <> :playerId)"
+        },
+        {
+          "criterion": "B16",
+          "file": "services/challenge-service/src/main/java/io/github/returnaction/fitness/challenge/discovery/service/MyTasksService.java",
+          "before": "myTasksRepository.findCurrentTasks(playerId, now);",
+          "after": "myTasksRepository.findCurrentTasks(playerId, now); myTasksRepository.findCurrentTasks(playerId, now);"
+        },
+        {
+          "criterion": "B17",
+          "file": "services/challenge-service/src/main/java/io/github/returnaction/fitness/challenge/discovery/service/PublishedTaskReader.java",
+          "before": "task.getTargetSnapshot()",
+          "after": "task.getExerciseSnapshot()"
+        }
+      ]
+    },
+    "T004": {
+      "developer": [
+        "apps/mobile/lib/features/challenges/challenge_page.dart",
+        "apps/mobile/lib/features/challenges/challenge_repository.dart",
+        "apps/mobile/lib/features/challenges/challenge_detail.dart",
+        "apps/mobile/lib/features/challenges/challenges_screen.dart",
+        "apps/mobile/lib/features/challenges/my_tasks.dart",
+        "apps/mobile/lib/features/challenges/my_tasks_controller.dart",
+        "apps/mobile/lib/features/challenges/my_tasks_list.dart"
+      ],
+      "tester": [
+        "apps/mobile/test/"
+      ],
+      "checks": [
+        "flutter"
+      ],
+      "criteria": [
+        "F01",
+        "F02",
+        "F03",
+        "F11"
+      ],
+      "prepare": true
+    },
+    "T005": {
+      "developer": [
+        "apps/mobile/lib/features/challenges/challenges_screen.dart",
+        "apps/mobile/lib/features/challenges/my_tasks_list.dart",
+        "apps/mobile/lib/features/challenges/my_task_screen.dart",
+        "apps/mobile/lib/features/challenges/challenge_detail_screen.dart"
+      ],
+      "tester": [
+        "apps/mobile/test/"
+      ],
+      "checks": [
+        "flutter"
+      ],
+      "criteria": [
+        "F04",
+        "F05",
+        "F06",
+        "F07",
+        "F08",
+        "F09",
+        "F10",
+        "F12"
+      ],
+      "prepare": true
+    },
+    "T006": {
+      "mode": "acceptance",
+      "developer": [],
+      "tester": [],
+      "checks": [
+        "openapi",
+        "maven",
+        "flutter",
+        "apk",
+        "gateway",
+        "multi-instance",
+        "device"
+      ],
+      "maven_module": ".",
+      "criteria": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07",
+        "B08",
+        "B09",
+        "B10",
+        "B11",
+        "B12",
+        "B13",
+        "B14",
+        "B15",
+        "B16",
+        "B17",
+        "B18",
+        "B19",
+        "B20",
+        "F01",
+        "F02",
+        "F03",
+        "F04",
+        "F05",
+        "F06",
+        "F07",
+        "F08",
+        "F09",
+        "F10",
+        "F11",
+        "F12",
+        "F13"
+      ]
+    },
+    "T007": {
+      "mode": "report",
+      "developer": [],
+      "tester": [],
+      "checks": [],
+      "criteria": [
+        "T001",
+        "T002",
+        "T003",
+        "T004",
+        "T005",
+        "T006"
+      ]
+    }
+  },
+  "criteria_pattern": "[BF][0-9]+",
+  "inputs": [
+    "services/",
+    "contracts/",
+    "pom.xml",
+    "apps/mobile/"
+  ],
+  "observations": {
+    "B02": {
+      "kind": "gateway",
+      "inputs": [
+        "services/",
+        "contracts/",
+        "pom.xml"
+      ],
+      "fields": [
+        "gateway",
+        "challenge",
+        "command"
+      ],
+      "expected": {
+        "http": 200,
+        "groups": 2,
+        "tasks": 3
+      }
+    },
+    "B13": {
+      "kind": "gateway",
+      "inputs": [
+        "services/",
+        "contracts/",
+        "pom.xml"
+      ],
+      "fields": [
+        "gateway",
+        "challenge",
+        "command"
+      ],
+      "expected": {
+        "gatewayHttp": 401,
+        "challengeHttp": 401
+      }
+    },
+    "B20": {
+      "kind": "multi-instance",
+      "inputs": [
+        "services/",
+        "contracts/",
+        "pom.xml"
+      ],
+      "fields": [
+        "instanceA",
+        "instanceB",
+        "command"
+      ],
+      "distinct": [
+        [
+          "instanceA",
+          "instanceB"
+        ]
+      ],
+      "expected": {
+        "sameTasksAndDeadlines": true,
+        "unchangedRows": true
+      }
+    },
+    "F13": {
+      "kind": "device",
+      "inputs": [
+        "services/",
+        "contracts/",
+        "pom.xml",
+        "apps/mobile/"
+      ],
+      "fields": [
+        "device",
+        "apk",
+        "accountSwitch",
+        "dayChange"
+      ],
+      "expected": {
+        "Europe/Minsk": "19:05",
+        "UTC": "16:05",
+        "sameTask": true,
+        "goals": [
+          20,
+          10,
+          60
+        ]
+      }
+    }
+  },
+  "suites": {
+    "maven": [
+      "B",
+      "security"
+    ],
+    "flutter": [
+      "F"
+    ]
+  }
+}

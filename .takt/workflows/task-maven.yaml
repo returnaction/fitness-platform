@@ -1,5 +1,5 @@
 name: task-maven
-description: Implement one approved task, verify it and route findings back to their owner.
+description: One implementation, isolated checks on the host and a review of the verified version.
 initial_step: implement
 max_steps: 15
 steps:
@@ -8,82 +8,105 @@ steps:
     edit: true
     pass_previous_response: true
     instruction: |
-      Implement the one authorized task from {task} in the current working tree.
-      Read the referenced spec, plan, task, standards and existing code. On a return
-      visit resolve the concrete findings from the previous response. Follow the service file permissions in the developer persona. Preserve all pre-existing edits.
-      No commits, deployment, user databases or work on later tasks.
-      Report changed files, fixes and what the tester should verify.
+      Implement only {task}. Respect scope.developer. Follow the relevant knowledge files.
+      Check the approved criteria against actual code. Apply all confirmed implementation findings
+      from the previous response. Pass unresolved test findings on by ID. Report changed paths,
+      how to exercise the entry point and remaining checks. No commits or later tasks.
     rules:
-      - condition: Implementation is present and ready for testing
+      - condition: Implementation ready
+        next: self_review
+      - condition: Blocked by scope, dependency or ambiguity
+        next: ABORT
+  - name: self_review
+    persona: backend-developer
+    edit: true
+    pass_previous_response: true
+    instruction: |
+      Re-read the actual diff for {task}. Apply the self-review checklist in your persona.
+      Simplify unjustified guards, layers and mappings now. Preserve behavior and scope.
+      State what you removed or why simplification was unsafe. On a repeated finding
+      explain the root cause and which regression test would have caught it.
+    rules:
+      - condition: Self-review finished
         next: test
-      - condition: Cannot proceed within the approved scope
+      - condition: Needs a product decision or cannot verify scope
         next: ABORT
   - name: test
     persona: test-engineer
     edit: true
     pass_previous_response: true
     instruction: |
-      Verify {task} in the assigned checkout against the actual diff and the previous response.
-      On a return visit, address the reported finding and identify the test that catches it.
-      Add or repair tests in the assigned test directories. The next system step
-      runs Maven with Docker on the host. Send ready tests there even when the
-      Docker pipe is inaccessible to the agent. Never access a user database.
+      On a production defect return only FIX_CODE JSON using the diagnosis format.
+      Verify {task} against the diff and the independent scenarios. Respect scope.tester.
+      For contract_change the scope is read-only. Check the agreed API and examples.
+      Add missing tests in scope, preserve all still-open IDs, return expected test names per
+      criterion. The next system step executes the checks, including Docker when applicable.
     rules:
-      - condition: Tests are prepared for host verification
+      - condition: Ready for host verification
         next: host_tests
-      - condition: Production code needs a correction
-        next: implement
-      - condition: Cannot prepare tests
+      - condition: Production defect
+        next: COMPLETE
+      - condition: Cannot prepare checks
         next: ABORT
   - name: host_tests
     mode: system
     system_inputs:
       - type: command
         as: build
-        command: python -X utf8 scripts/takt-host-verify.py MODULE_PATH RUNTIME_FILE
-        timeout_ms: 900000
+        command: python -B -X utf8 scripts/takt-host-verify.py RUNTIME_FILE
+        timeout_ms: 1800000
     rules:
       - condition: when(context.host_tests.build.exit_code == 0)
-        next: review
+        next: correctness
+      - condition: when(context.host_tests.build.exit_code == 42)
+        next: ABORT
       - condition: when(true)
         next: diagnose
   - name: diagnose
     persona: test-engineer
     edit: false
     instruction: |
-      Diagnose host verification for {task}. Host output:
+      Return the diagnosis JSON from your persona.
+      Diagnose {task} using the current host logs. Read the indicated files.
       {context:host_tests.build.stdout}
       {context:host_tests.build.stderr}
-      Report the failing check, cause, expected behavior and exact needed change.
+      Give concrete reproduction, expected outcome and all causes. Missing device evidence,
+      denied access or unavailable tools are blockers. Do not edit.
     rules:
       - condition: Production defect
-        next: implement
+        next: COMPLETE
       - condition: Test defect
-        next: test
+        next: COMPLETE
       - condition: Infrastructure failure or inconclusive evidence
+        next: ABORT
+  - name: correctness
+    persona: code-reviewer
+    edit: false
+    pass_previous_response: true
+    instruction: |
+      Pass 1. Review correctness of {task}, ownership, data, queries, security, transaction
+      semantics, test assertions, mutation results, previous findings and all fresh evidence.
+      Check actual source and report the full decision JSON with evidence per criterion.
+      {context:host_tests.build.stdout}
+      Read the indicated result.json before approval.
+    rules:
+      - condition: APPROVED
+        next: review
+      - condition: FIX_CODE or FIX_TEST
+        next: COMPLETE
+      - condition: BLOCKED
         next: ABORT
   - name: review
     persona: code-reviewer
     edit: false
     pass_previous_response: true
     instruction: |
-      Review the implementation and test diff for {task}, together with the latest
-      host Maven evidence below. Inspect actual files and distinguish existing unrelated changes.
-      {context:host_tests.build.stdout}
-      Check the assigned checkout, spec and any open findings in the verification record.
-      Use the current diff and fresh results to decide whether each finding is resolved.
-      Report exactly one disposition. If there is a concrete production defect,
-      return FIX_CODE with file, expected behavior and reproduction. Otherwise if
-      there is a test gap, return FIX_TEST with the missing scenario. Include
-      tool failures separately. After fixes, review again with fresh test evidence.
-      Use BLOCKED only if there are no actionable findings and evidence is missing.
-      Use APPROVED only when all required evidence is available and correct.
+      Pass 2. Review readability of {task}. Inspect the diff, naming, duplication, unnecessary
+      classes, checks and mappings. Give a concrete simpler alternative per finding.
+      Return decision JSON with evidence {}. The coordinator keeps pass 1 evidence.
+      Style preferences alone are P3. Only a concrete requirement violation can block.
     rules:
-      - condition: FIX_CODE - concrete production defect
-        next: implement
-      - condition: FIX_TEST - concrete test gap or test defect
-        next: test
-      - condition: APPROVED - requirements verified and no findings
+      - condition: APPROVED or FIX_CODE or FIX_TEST
         next: COMPLETE
-      - condition: BLOCKED - no actionable findings and required evidence missing
+      - condition: BLOCKED
         next: ABORT

@@ -1,0 +1,50 @@
+name: TAKT coordinator
+
+on:
+  pull_request:
+    paths: &inputs
+      - '.takt/**'
+      - 'scripts/*takt*'
+      - 'scripts/run-*.py'
+      - 'scripts/verify-task-handoff.py'
+      - 'specs/**/takt.json'
+      - 'specs/028-my-tasks/tasks.md'
+      - 'contracts/openapi/requirements-validation.txt'
+      - '.github/workflows/takt.yml'
+  push:
+    paths: *inputs
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  coordinator:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: python -m pip install -r contracts/openapi/requirements-validation.txt
+      - run: npm install --global --ignore-scripts takt@0.78.0
+      - run: takt workflow doctor task-maven task-handoff task-implementation task-report
+      - run: python -B -X utf8 scripts/verify-task-handoff.py
+      - run: python -B -X utf8 scripts/verify-takt.py --mock -v
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $spec = Get-Content specs/028-my-tasks/spec.md -Raw
+          if ($spec -match 'Статус:\*\*\s+(approved|in-progress)') {
+            pwsh -File scripts/run-takt-host.ps1 -Spec 028 -Preview
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }

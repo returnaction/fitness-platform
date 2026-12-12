@@ -4,6 +4,18 @@ This root file applies to the entire repository, including the
 [System Design documentation](system-design/README.md). More specific
 instructions in nested directories supplement the root instructions.
 
+## Choosing the executor
+
+Implement authorized tasks yourself by default. Do not start TAKT, its
+launchers or additional agents unless the user explicitly requests that
+execution mode. A specification number, a task ID, a configuration file or
+completion of another specification never selects TAKT.
+
+Both modes use the same `spec.md`, `plan.md` and `tasks.md`. In direct mode,
+ignore `takt.json`. Only for explicit TAKT work follow the
+[launcher guide](docs/takt.md), respecting the requested scope (one task
+or the full specification). Never silently switch executors on failure.
+
 ## SDD Scope and Workflow
 
 ### Creating a specification

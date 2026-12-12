@@ -10,22 +10,37 @@ steps:
     instruction: |
       Implement the one authorized task from {task} in the current working tree.
       Read the referenced spec, plan, task, standards and existing code. On a return
-      visit resolve the concrete findings from the previous response. Follow the service file permissions in the developer persona. Preserve all pre-existing edits.
+      visit resolve the concrete findings from the previous response. Respect scope.developer. Preserve all pre-existing edits.
       No commits, deployment, user databases or work on later tasks.
       Report changed files, fixes and what the tester should verify.
     rules:
       - condition: Implementation is present and ready for testing
-        next: test
+        next: self_review
       - condition: Cannot proceed within the approved scope
+        next: ABORT
+  - name: self_review
+    persona: backend-developer
+    edit: true
+    pass_previous_response: true
+    instruction: |
+      Re-read the actual diff for {task}. Apply the self-review checklist in your persona.
+      Simplify unjustified guards, layers and mappings now. Preserve behavior and scope.
+      State what you removed or why simplification was unsafe. On a repeated finding
+      explain the root cause and which regression test would have caught it.
+    rules:
+      - condition: Self-review finished
+        next: test
+      - condition: Needs a product decision or cannot verify scope
         next: ABORT
   - name: test
     persona: test-engineer
     edit: true
     pass_previous_response: true
     instruction: |
+      On a production defect return only FIX_CODE JSON using the diagnosis format.
       Verify {task} in the assigned checkout against the actual diff and the previous response.
       On a return visit, address the reported finding and identify the test that catches it.
-      Add or repair tests only in the assigned test directories. Run the relevant
+      Add or repair tests only in scope.tester. Run the relevant
       checks, including real PostgreSQL when required, on isolated disposable
       test data only. Never run migrations against an existing user database.
       Report exact commands, executed test counts, skips, and evidence per criterion.
@@ -33,32 +48,37 @@ steps:
       Treat missing evidence or skipped required checks as incomplete.
     rules:
       - condition: All applicable checks executed and passed
-        next: review
+        next: correctness
       - condition: Production code needs a correction
-        next: implement
+        next: COMPLETE
       - condition: Required verification is blocked
+        next: ABORT
+  - name: correctness
+    persona: code-reviewer
+    edit: false
+    pass_previous_response: true
+    instruction: |
+      Pass 1. Review correctness of {task}, ownership, data, queries, security, transaction
+      semantics, test assertions, mutation results, previous findings and all fresh evidence.
+      Check actual source and report the full decision JSON with evidence per criterion.
+    rules:
+      - condition: APPROVED
+        next: review
+      - condition: FIX_CODE or FIX_TEST
+        next: COMPLETE
+      - condition: BLOCKED
         next: ABORT
   - name: review
     persona: code-reviewer
     edit: false
     pass_previous_response: true
     instruction: |
-      Review the implementation and test diff for {task}, together with the latest
-      test evidence. Inspect actual files and distinguish existing unrelated changes.
-      Check the assigned checkout, spec and any open findings in the verification record.
-      Use the current diff and fresh results to decide whether each finding is resolved.
-      Report exactly one disposition. If there is a concrete production defect,
-      return FIX_CODE with file, expected behavior and reproduction. Otherwise if
-      there is a test gap, return FIX_TEST with the missing scenario. Include
-      tool failures separately. After fixes, review again with fresh test evidence.
-      Use BLOCKED only if there are no actionable findings and evidence is missing.
-      Use APPROVED only when all required evidence is available and correct.
+      Pass 2. Review readability of {task}. Inspect the diff, naming, duplication, unnecessary
+      classes, checks and mappings. Give a concrete simpler alternative per finding.
+      Return decision JSON with evidence {}. The coordinator keeps pass 1 evidence.
+      Style preferences alone are P3. Only a concrete requirement violation can block.
     rules:
-      - condition: FIX_CODE - concrete production defect
-        next: implement
-      - condition: FIX_TEST - concrete test gap or test defect
-        next: test
-      - condition: APPROVED - requirements verified and no findings
+      - condition: APPROVED or FIX_CODE or FIX_TEST
         next: COMPLETE
-      - condition: BLOCKED - no actionable findings and required evidence missing
+      - condition: BLOCKED
         next: ABORT

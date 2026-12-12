@@ -10,7 +10,7 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-api = runpy.run_path(str(ROOT / "scripts/run-backend-task.py"))
+api = runpy.run_path(str(ROOT / "scripts/run-task.py"))
 
 
 def verify(root):
@@ -56,8 +56,8 @@ def verify(root):
     scenario.write_text(json.dumps([{"content": "ready", "structured_output": {"step": 1, "reason": "ready"}}] * 12))
     log = root / "prompts.jsonl"
     env = {**os.environ, "TAKT_MOCK_SCENARIO": str(scenario), "TAKT_MOCK_PROMPT_LOG": str(log)}
-    cli = Path(shutil.which("takt.cmd")).parent / "node_modules/takt/bin/takt"
-    subprocess.run(["node", str(cli), "--pipeline", "--skip-git", "--provider", "mock",
+    cli = api["cli_command"]()
+    subprocess.run([*cli, "--pipeline", "--skip-git", "--provider", "mock",
                     "-w", "task-handoff", "--task", packet], cwd=root, env=env, check=True)
     calls = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
     # TAKT escapes template braces in user inputs before injecting them into prompts.
