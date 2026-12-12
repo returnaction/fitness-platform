@@ -17,3 +17,21 @@ Write only in `scope.tester` of the assigned checkout. Other test trees, product
 A skipped required test is outstanding. Do not disable tests, dilute assertions, introduce impossible database states or substitute a mock for a required integration. A change to an expectation needs a specific requirement and the previous versus intended result. Use a focused regression reproducer when feasible. Preserve all remaining findings by ID.
 
 For host-checked tasks prepare tests and return their names and IDs to `host_tests`. The host owns the build, including Docker. Never claim a test passed before seeing current evidence. When diagnosing an error, distinguish an implementation defect, test defect and environment blocker. Give the observed result, expectation, reproduction and location. Request a fresh run after any fix. For audit, map each criterion to its actual evidence, limitations and skips. Use short Russian reports with repository-relative paths.
+
+## Fault detection and diagnosis
+
+For each mutation in the packet, write a real test whose Java method starts with
+the lowercase criterion ID. It must pass on the unmodified service and fail by
+assertion on the isolated mutation. Never modify production code for this check.
+For other critical criteria name the plausible fault detected. Explain equivalent
+mutations with actual domain invariants. Preserve stable IDs from open_findings.
+Explain root causes for repeated failures. If the task requires observations,
+a simulated service or an APK is insufficient. Never write the observation files.
+
+When returning a defect or diagnosing a failed build, return only this JSON shape.
+Use FIX_TEST for a broken test, FIX_CODE for a production defect and BLOCKED for
+tools, permissions or unresolved product decisions. Keep IDs stable across attempts.
+
+```json
+{"decision":"FIX_TEST","summary":"Причина","findings":[{"id":"R001","priority":"P2","owner":"tester","criterion":"ID","location":"path:line","trigger":"…","observed":"…","expected":"…","impact":"…","fix":"…"}],"evidence":{}}
+```

@@ -2,15 +2,20 @@
 import json
 import os
 from pathlib import Path
-import re
+import tempfile
 import shutil
 import subprocess
 import sys
 import uuid
 from xml.etree import ElementTree
 
+from takt_evidence import WaitingForUser, files, observations
 from takt_plan import check_route
 from takt_scope import ROOT, changed, checkpoint, runtime_path, save_json, snapshot
+
+
+def maven(root):
+    return [str(root / "mvnw.cmd")] if os.name == "nt" else ["sh", "./mvnw"]
 
 
 def reports():
@@ -53,11 +58,53 @@ def flutter_results(log):
     return passed, skipped, failed
 
 
-def device_record(record):
-    text = record.read_text(encoding="utf-8") if record.is_file() else ""
-    section = re.search(r"^## Android T006[ \t]*\n(.*?)(?=^#{1,2} |\Z)", text, re.M | re.S)
-    if not section or not re.search(r"\bF13\b[^\n]*\w", section[1]):
-        raise ValueError("Record actual Android observations including F13 in verification.md under ## Android T006")
+def mutation_checks(task, output, env, baseline):
+    """Only a failing assertion of the designated, previously green test can kill a mutant."""
+    killed = {}
+    with tempfile.TemporaryDirectory(prefix="takt-mut-") as temp:
+        sandbox = Path(temp)
+        for name, path in files():
+            if name.startswith(("services/", "contracts/", ".mvn/")) or name in ("pom.xml", "mvnw", "mvnw.cmd"):
+                dest = sandbox / name
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(path, dest)
+        for mutation in task["mutations"]:
+            key = mutation["criterion"]
+            name = mutation["file"]
+            target = (sandbox / name).resolve(strict=True)
+            if (not target.is_relative_to(sandbox) or not name.endswith(".java")
+                    or not any(name.startswith(prefix) for prefix in task["scope"]["developer"])):
+                raise ValueError(f"Forbidden mutation target {name}")
+            original = target.read_bytes()
+            old, new = mutation["before"].encode(), mutation["after"].encode()
+            if not old or original.count(old) != 1 or old == new:
+                raise ValueError(f"{key}: update mutation profile for current code in {name}")
+            prefix = "#" + key.lower()
+            tests = [test for test in baseline if prefix in test.lower()]
+            if not tests:
+                raise ValueError(f"{key}: missing passing test method starting with {key.lower()}")
+            module = name.split("/src/")[0]
+            args = [*maven(sandbox), "-pl", module, "-am", "clean", "test", f"-Dtest=*{prefix}*",
+                    "-Dsurefire.failIfNoSpecifiedTests=false"]
+            previous = {p: p.stat().st_mtime_ns for p in sandbox.rglob("target/surefire-reports/TEST-*.xml")}
+            try:
+                target.write_bytes(original.replace(old, new))
+                with (output / (key + ".log")).open("wb") as stream:
+                    code = subprocess.run(args, cwd=sandbox, env=env, stdout=stream, stderr=subprocess.STDOUT).returncode
+                detected = []
+                for path in sandbox.rglob("target/surefire-reports/TEST-*.xml"):
+                    if previous.get(path) == path.stat().st_mtime_ns:
+                        continue
+                    for case in ElementTree.parse(path).iter("testcase"):
+                        method = case.attrib["classname"] + "#" + case.attrib["name"]
+                        if method in tests and case.find("failure") is not None:
+                            detected.append(method)
+                if not code or not detected:
+                    raise ValueError(f"{key}: no verified assertion failure, inspect {key}.log")
+                killed[key] = detected
+            finally:
+                target.write_bytes(original)
+    return killed
 
 
 def run(manifest):
@@ -97,8 +144,7 @@ def run(manifest):
             elif check == "maven":
                 module = task["maven_module"]
                 goals = [] if module == "." else ["-pl", module, "-am"]
-                wrapper = "mvnw.cmd" if os.name == "nt" else "mvnw"
-                execute([str(ROOT / wrapper), *goals, "verify"], suite="maven")
+                execute([*maven(ROOT), *goals, "verify"], suite="maven")
             elif check in ("flutter", "apk"):
                 mobile = ROOT / "apps/mobile"
                 flutter = shutil.which("flutter", path=env["PATH"])
@@ -109,14 +155,23 @@ def run(manifest):
                     execute([flutter, "test", "--machine"], mobile, "flutter")
                 else:
                     execute([flutter, "build", "apk", "--debug"], mobile)
-            elif check == "device":
-                record = ROOT / task["verification_record"]
-                device_record(record)
+            elif check == "mutations":
+                result["mutations"] = mutation_checks(task, output, env, result["tests"]["maven"]["passed"])
+            elif check in ("gateway", "multi-instance", "device"):
+                if "observations" not in result:
+                    result["observations"] = observations(task)
             else:
                 raise ValueError(f"Unknown check: {check}")
         if changed(before, snapshot()):
             raise ValueError("Working files changed during verification")
         result["completed"] = task["checks"]
+    except WaitingForUser as error:
+        result["waiting"] = str(error)
+        print("WAITING_FOR_USER", error)
+        sys.exit(42)
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        result["error"] = str(error)
+        raise
     finally:
         save_json(output / "result.json", result)
         save_json(manifest.with_name("latest.json"), {"file": output.name})

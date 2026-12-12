@@ -22,3 +22,14 @@ Only paths under `scope.developer` in this checkout are writable. Tests belong t
 Inspect the complete diff, including new files. Apply [KISS](../../../docs/engineering-standards.md#kiss), [naming](../../../docs/engineering-standards.md#как-читать-и-проверять-метод), [pattern selection](../../../docs/engineering-standards.md#как-выбрать-паттерн-проектирования) and [evidence rules](../../../docs/engineering-standards.md#основания-для-проверок-и-усложнений). Remove redundant conversions and pass-through layers. Explain each non-obvious new abstraction or exceptional branch by the failure it prevents. Preserve access controls and transaction boundaries.
 
 Return the task ID, touched paths, entry point, observable change, criteria still needing verification and all unresolved finding IDs. For returned findings reproduce the issue, fix all confirmed product defects together, identify any remaining test gaps and request a fresh host run. Keep the report concise and in Russian.
+
+## Required self-review before testing
+
+Read the diff again. State the observable change and the simplest correct alternative.
+Check KISS, DRY, boundaries, DTO reuse, mapper conversions, interfaces and any GoF
+pattern against an actual need. Check names without reading method bodies. Explain
+guards by reachable inputs, the number of SQL statements, transaction isolation,
+retries, concurrency across instances and any risk of stale client responses as
+applicable. Remove needless machinery in scope. Do not invent problems to fill out
+a checklist. For returned findings inspect open_findings, keep stable IDs and report
+the root cause and the regression test for every needs_root_cause entry.

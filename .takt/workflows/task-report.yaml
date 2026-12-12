@@ -22,7 +22,7 @@ steps:
     instruction: |
       Cross-check the audit against {task} and the verification record.
       Return the review JSON defined in your persona. Use the accepted task IDs as
-      evidence keys and concise Russian verification references as values. Report remaining
+      evidence keys and exact receipt run IDs as values. Report remaining
       limitations. No release, status promotion or implementation.
     rules:
       - condition: APPROVED - complete and verified

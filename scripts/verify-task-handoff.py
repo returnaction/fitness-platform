@@ -10,7 +10,7 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-api = runpy.run_path(str(ROOT / "scripts/run-backend-task.py"))
+api = runpy.run_path(str(ROOT / "scripts/run-task.py"))
 
 
 def verify(root):

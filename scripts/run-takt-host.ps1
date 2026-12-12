@@ -12,13 +12,15 @@ param(
     [Parameter(ParameterSetName='Task')]
     [switch]$FromHostTests,
     [switch]$Preview,
+    [switch]$Doctor,
+    [switch]$Resume,
     [string]$Model
 )
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $python = (Get-Command python.exe).Source
-$taktBin = if (-not $Preview) { Split-Path (Get-Command takt.cmd).Source }
+$taktBin = if (Get-Command takt.cmd -ErrorAction SilentlyContinue) { Split-Path (Get-Command takt.cmd).Source }
 $flutterBin = if (Get-Command flutter.bat -ErrorAction SilentlyContinue) { Split-Path (Get-Command flutter.bat).Source }
 $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
@@ -41,9 +43,11 @@ if ($PSCmdlet.ParameterSetName -eq 'Spec') {
     $launchArgs = @('-X', 'utf8', 'scripts/run-specification.py', $Spec)
     if ($Commit) { $launchArgs += '--commit' }
 } else {
-    $launchArgs = @('-X', 'utf8', 'scripts/run-backend-task.py', $TaskId, '--implement')
+    $launchArgs = @('-X', 'utf8', 'scripts/run-task.py', $TaskId, '--implement')
     if ($FromHostTests) { $launchArgs += '--from-host-tests' }
 }
+if ($Doctor) { $launchArgs += '--doctor' }
+if ($Resume) { $launchArgs += '--resume' }
 if ($Preview) { $launchArgs += '--preview' }
 $worker = Start-Process -FilePath $python -ArgumentList $launchArgs -WorkingDirectory $root `
     -UseNewEnvironment -Environment $settings -NoNewWindow -Wait -PassThru

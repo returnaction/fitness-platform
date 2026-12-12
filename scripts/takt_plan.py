@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 import re
 
+from takt_evidence import receipts, version
+
 
 TASK = re.compile(r"^- \[([ xX])\]\s+(?:\*\*)?(T\d+(?:[.-]\w+)*)(?=[.\s:*]|$)(.*)$", re.M)
 CONTRACT = re.compile(r"contracts/(?:openapi/[\w-]+\.ya?ml|proto/[\w-]+\.proto)")
@@ -104,7 +106,7 @@ def load_job(root, directory, entry, tasks, preview):
     if mode not in ("contract_change", "implementation", "acceptance", "report"):
         raise ValueError(f"Unknown task mode: {mode}")
     checks = job["checks"]
-    if not isinstance(checks, list) or set(checks) - {"openapi", "maven", "flutter", "apk", "device"}:
+    if not isinstance(checks, list) or set(checks) - {"openapi", "maven", "flutter", "apk", "device", "gateway", "multi-instance", "mutations"}:
         raise ValueError("Unknown verification command")
     if (not checks) != (mode == "report") or ("maven" in checks) != bool(job.get("maven_module")):
         raise ValueError("Inconsistent build profile")
@@ -119,6 +121,28 @@ def load_job(root, directory, entry, tasks, preview):
     required = config.get("requires")
     if required and not preview and not re.search(r"^> \*\*Статус:\*\*\s+implemented\b", read(root, required), re.M):
         raise ValueError(f"Сначала завершите {required}")
+    job["inputs"] = config.get("inputs", ["services/", "contracts/", "apps/", "pom.xml"])
+    job["observations"] = {key: value for key, value in config.get("observations", {}).items()
+                           if key in job["criteria"]}
+    job["suites"] = {}
+    job["criteria_pattern"] = config.get("criteria_pattern")
+    if "mutations" in checks:
+        if not job.get("mutations") or "maven" not in checks:
+            raise ValueError("Mutation checks need a Maven baseline and explicit substitutions")
+        for mutation in job["mutations"]:
+            key = mutation["criterion"]
+            if key not in job["criteria"] or not re.fullmatch(r"[a-zA-Z][A-Za-z0-9_]*", key):
+                raise ValueError("Unexpected mutation ID")
+    if mode in ("implementation", "acceptance"):
+        for key in job["criteria"]:
+            if key in job["observations"]:
+                if not re.fullmatch(r"[A-Za-z0-9_-]+", key) or job["observations"][key]["kind"] not in checks:
+                    raise ValueError(f"Missing observation profile for {key}")
+            elif key != "OpenAPI":
+                suites = [k for k, prefixes in config["suites"].items() if key.startswith(tuple(prefixes))]
+                if len(suites) != 1 or suites[0] not in checks:
+                    raise ValueError(f"Expected one test suite for {key}")
+                job["suites"][key] = suites[0]
     job.update(mode=mode, scope=scope, contract=contract, report_only=mode == "report")
     return job
 
@@ -188,9 +212,10 @@ def task_packet(root, task_id, planned=(), directory=None, preview=False):
         raise ValueError(f"Ожидается одна открытая задача с точным ID {task_id}.")
     entry = matches[0]
     job = load_job(root, directory, entry, tasks, preview)
-    if job.get("contract"):
-        ids = set(re.findall(r"^\| ([BF]\d+) \|", tasks, re.M))
-        requested = {key for key in job["criteria"] if re.fullmatch(r"[BF]\d+", key)}
+    if job.get("criteria_pattern"):
+        pattern = re.compile(job["criteria_pattern"])
+        ids = {key for key in re.findall(r"^\| (\w+) \|", tasks, re.M) if pattern.fullmatch(key)}
+        requested = {key for key in job["criteria"] if pattern.fullmatch(key)}
         if requested - ids or (job["mode"] == "acceptance" and ids != requested):
             raise ValueError(f"{task_id}: сверить ID проверок в tasks.md и takt.json")
     if "depends_on" not in job and job.get("contract"):
@@ -212,17 +237,16 @@ def task_packet(root, task_id, planned=(), directory=None, preview=False):
         job["pins"] = pins
     module = job.get("maven_module")
     if module:
-        if module != "." and not re.fullmatch(r"services/[a-z0-9]+(?:-[a-z0-9]+)*", module):
+        if module != "." and not all(re.fullmatch(r"services/[a-z0-9]+(?:-[a-z0-9]+)*", m) for m in module.split(",")):
             raise ValueError("Invalid Maven service path")
-        read(root, module + "/pom.xml")
+        for part in module.split(","):
+            read(root, part + "/pom.xml")
     sidecar = directory / "takt.json"
     if (root / sidecar).exists():
         docs[sidecar.as_posix()] = read(root, sidecar)
         if job["mode"] == "report" and not preview and not planned:
             record = read(root, directory / "verification.md")
-            for criterion in job["criteria"]:
-                if not re.search(rf"\b{re.escape(criterion)}\b", record):
-                    raise ValueError(f"Нет сведений о {criterion} в verification.md")
+            job["receipts"] = receipts(record, job["criteria"], version(job["inputs"]))
     return {**job, "task_id": task_id, "task": entry[0],
             "documents": {p: digest(t) for p, t in docs.items()},
             "verification_record": (directory / "verification.md").as_posix()}
@@ -234,8 +258,18 @@ def report_section(summary, mode):
              f"TAKT {summary['takt']}, запуск «{summary['run_id']}», "
              f"исходный коммит {summary['base']}, {summary['seconds']} с, возвратов {summary['returns']}.",
              "", review["summary"], ""]
+    tokens = summary.get("tokens")
+    lines.append(f"Продолжений {summary.get('resumes', 0)}, токенов {tokens if tokens is not None else 'нет данных'}.")
+    lines.append("")
     for criterion, evidence in review["evidence"].items():
+        if isinstance(evidence, dict):
+            evidence = json.dumps(evidence, ensure_ascii=False)
         lines.append(f"- {criterion} — {evidence}")
+    for key, proof in summary.get("observations", {}).items():
+        lines.append(f"- {key} — PASSED, сборка {proof['build']}, {proof['observedAt']}, "
+                     + json.dumps(proof["observed"], ensure_ascii=False))
+    for key, tests in summary.get("mutations", {}).items():
+        lines.append(f"- {key} — контролируемое изменение обнаружено: {', '.join(tests)}")
     for command in summary["commands"]:
         name = Path(command["command"][0]).name
         args = " ".join(command["command"][1:])
@@ -247,7 +281,9 @@ def report_section(summary, mode):
     text = "\n".join(lines)
     if re.search(r"(?i)(\b[a-z]:[\\/]|\.takt/runs/|bearer\s+\S+|https?://\S+@\S+)", text):
         raise ValueError("Remove local links or credentials before recording the review")
-    return text
+    receipt = dict(task=summary["task"], status="APPROVED", run=summary["run_id"],
+                   version=summary["version"], digest=digest(text.rstrip()))
+    return text + "\n<!-- takt-receipt: " + json.dumps(receipt) + " -->"
 
 
 def finish_task(root, directory, task, summary):
