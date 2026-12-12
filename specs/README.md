@@ -64,7 +64,7 @@ specs/
 
 ## Текущий статус
 
-[027 — Автоматический старт челленджа](027-automatic-challenge-start/spec.md) — `approved`. Согласованы старт, отмена при недоборе, возврат ставок и отображение отменённых турниров в «Моих».
+[027 — Автоматический старт челленджа](027-automatic-challenge-start/spec.md) — `implemented`. T001–T010 завершены. [Проверки через Gateway и приёмка на Samsung](027-automatic-challenge-start/verification.md).
 
 [026 — Мои челленджи](026-my-challenges/spec.md) — `implemented`. [Проверка Challenge и приёмка на Samsung](026-my-challenges/tasks.md#приёмка-10-декабря-2026).
 

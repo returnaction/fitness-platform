@@ -1,6 +1,7 @@
 """Exercise scheduled start, cancellation and stake refunds through the packaged services."""
 
 import runpy
+import socket
 import sys
 import time
 import uuid
@@ -9,7 +10,20 @@ from functools import partial
 
 publication = runpy.run_path("scripts/verify-challenge-publication-e2e.py")
 fixture = publication["fixture"]
-start_services = partial(publication["start_services"], resume_cron="-", refund_cron="*/5 * * * * *")
+start_services = partial(publication["start_services"], resume_cron="-", refund_cron="-")
+
+
+def start_refund_worker(stack, coins_port=None):
+    _, primary_env, directory = stack["challenge"]
+    port = fixture["free_port"]()
+    env = dict(primary_env, SERVER_PORT=str(port), CHALLENGE_REFUND_CRON="*/2 * * * * *")
+    if coins_port is not None:
+        env["CHALLENGE_COINS_GRPC_PORT"] = str(coins_port)
+    worker_logs = directory / "refund-worker"
+    worker_logs.mkdir(exist_ok=True)
+    process = fixture["start"]("challenge-service", env, worker_logs, directory / "test-driver")
+    fixture["await_health"](port, process, worker_logs / "challenge-service.log")
+    return process
 
 
 def wait_for(read, expected):
@@ -27,23 +41,25 @@ def verify(gateway, container, stack):
     request = fixture["request_json"]
     gate = stack["coins_gate"]
     try:
-        author, author_token = publication["funded_player"](gateway)
+        author_email = uuid.uuid4().hex + "@example.com"
+        author, author_token = publication["funded_player"](gateway, author_email)
         player_email = uuid.uuid4().hex + "@example.com"
         player, player_token = publication["funded_player"](gateway, player_email)
-        observer = fixture["register"](gateway, uuid.uuid4().hex + "@example.com")["session"]["accessToken"]
+        third, observer = publication["funded_player"](gateway)
         # Set the two starting balances before either user has a hold in this disposable database.
         sql(container, "test_coins", f"""UPDATE coin_wallets SET available_balance=CASE
             WHEN user_id='{author}' THEN 200 ELSE 130 END WHERE user_id IN ('{author}', '{player}')""")
         url = gateway + "/api/v1/challenges"
-        other = publication["program"]("GROUP", 1)
+        other = publication["program"]("GROUP", 7)
         other["stakeAmount"] = 40
-        other["participants"]["min"] = 2
+        other["participants"].update(min=3, max=6)
         other["start"].update(mode="AT_SCHEDULE", scheduledAt=(datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat())
         code, _, other_created = request(url, "POST", other, author_token, str(uuid.uuid4()))
         assert code == 201, other_created
         other_group = str(uuid.UUID(other_created["challengeId"]))
         program = publication["program"]("GROUP", 1)
         program["stakeAmount"] = 100
+        program["participants"]["max"] = 10
         program["start"].update(mode="AT_SCHEDULE", scheduledAt=(datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat())
         author_key, player_key = str(uuid.uuid4()), str(uuid.uuid4())
         created, _, published = request(url, "POST", program, author_token, author_key)
@@ -58,7 +74,6 @@ def verify(gateway, container, stack):
 
         assert (balances(author), balances(player)) == ("60|140", "30|100")
         # Move the cutoff to the present. Challenge makes the decision on its next scheduled check.
-        gate.block()
         sql(container, "test_challenge", f"UPDATE challenges SET scheduled_start_at=now() WHERE id='{group}'")
         wait_for(lambda: sql(container, "test_challenge", f"SELECT status,cancellation_reason FROM challenges WHERE id='{group}'"),
                  "CANCELLED|INSUFFICIENT_PARTICIPANTS")
@@ -85,48 +100,72 @@ def verify(gateway, container, stack):
             assert card["minParticipants"] == 3 and [p["isCreator"] for p in card["participants"]] == [True, False]
             assert all(day["opensAt"] is None and day["deadlineAt"] is None for day in card["days"])
 
-        wait_for(movements, "2")
-        assert gate.held.is_set()
-        time.sleep(2.5)  # The Challenge client in this fixture has a two-second RPC deadline.
-        assert refunds("PENDING") == "2"
+        assert refunds("PENDING") == "2" and movements() == "0"
         check_cancelled(author_token, "PENDING", True)
         check_cancelled(player_token, "PENDING", False)
         assert group not in page("/me", observer) and group not in page("", observer)
         code, _, denied = request(f"{url}/{group}", token=observer)
         assert code == 409 and denied["error"]["code"] == "recruitment_closed"
-        assert (balances(author), balances(player)) == ("160|40", "130|0")
-        first_worker = stack["challenge"][0]
-        first_worker.terminate()
-        first_worker.wait(timeout=20)
-        # Delay just the player's retry in the disposable DB so both GETs see a stable mixed state.
+        publication["restart_service"](stack, "challenge")
+        assert refunds("PENDING") == "2" and movements() == "0"
+        # This port accepts TCP but cannot forward an RPC to Coins.
+        with socket.socket() as disconnected:
+            disconnected.bind(("127.0.0.1", 0))
+            disconnected.listen()
+            worker = start_refund_worker(stack, disconnected.getsockname()[1])
+            wait_for(lambda: sql(container, "test_challenge", f"""SELECT count(*) FROM challenge_participants
+                {scope} AND refund_status='PENDING' AND refund_next_attempt_at > updated_at"""), "2")
+            worker.kill()
+            worker.wait(timeout=20)
+        assert movements() == "0" and (balances(author), balances(player)) == ("60|140", "30|100")
+        # Let the author finish first. Lose the reply only for the player's actual Coins call.
         sql(container, "test_challenge", f"""UPDATE challenge_participants SET refund_next_attempt_at=now()+interval '10 minutes'
             {scope} AND user_id='{player}'""")
-        gate.release()
-        publication["restart_service"](stack, "challenge")
+        worker = start_refund_worker(stack)
         wait_for(lambda: refunds("REFUNDED"), "1")
+        assert movements() == "1" and (balances(author), balances(player)) == ("160|40", "30|100")
+        gate.block()
+        sql(container, "test_challenge", f"UPDATE challenge_participants SET refund_next_attempt_at=now() {scope} AND user_id='{player}'")
+        wait_for(movements, "2")
+        assert gate.held.wait(5)
         check_cancelled(author_token, "REFUNDED", True)
         check_cancelled(player_token, "PENDING", False)
-        sql(container, "test_challenge", f"UPDATE challenge_participants SET refund_next_attempt_at=now() {scope} AND user_id='{player}'")
+        assert (balances(author), balances(player)) == ("160|40", "130|0")
+        worker.kill()
+        worker.wait(timeout=20)
+        gate.release()
+        stack["challenge"][1]["CHALLENGE_REFUND_CRON"] = "*/2 * * * * *"
+        publication["restart_service"](stack, "challenge")
         wait_for(lambda: refunds("REFUNDED"), "2")
-        code, _, session = request(gateway + "/api/v1/auth/login", "POST",
-                                   {"email": player_email, "password": fixture["TEST_PASSWORD"]})
-        assert code == 200
-        player_token = session["accessToken"]
-        check_cancelled(player_token, "REFUNDED", False)
+        for email, creator in [(author_email, True), (player_email, False)]:
+            code, _, session = request(gateway + "/api/v1/auth/login", "POST",
+                                       {"email": email, "password": fixture["TEST_PASSWORD"]})
+            assert code == 200
+            check_cancelled(session["accessToken"], "REFUNDED", creator)
+            if creator:
+                author_token = session["accessToken"]
+            else:
+                player_token = session["accessToken"]
         print("OK Gateway: personal refunds in /me and detail, observer denied, access preserved after login", flush=True)
         assert movements() == "2"
         assert (balances(author), balances(player)) == ("160|40", "130|0")
         assert sql(container, "test_coins", f"SELECT status,amount FROM coin_holds WHERE challenge_id='{other_group}'") == "ACTIVE|40"
         commands = sql(container, "test_challenge", f"SELECT refund_operation_id FROM challenge_participants {scope} ORDER BY 1")
         assert sql(container, "test_coins", f"SELECT id FROM coin_stake_operations {scope} AND kind='RELEASE' ORDER BY 1") == commands
+        for user in [author, player]:
+            assert sql(container, "test_coins", f"""SELECT count(*),sum(available_delta),sum(locked_delta)
+                FROM coin_ledger_entries {scope} AND user_id='{user}' AND entry_type='CHALLENGE_STAKE_RELEASE'""") == "1|100|-100"
         assert request(url, "POST", program, author_token, author_key)[2] == published
         assert request(join_url, "POST", token=player_token, idempotency_key=player_key)[2] == participation
         print("OK lost Coins replies: two wallets credited, both refunds confirmed on retry, two ledger entries", flush=True)
 
-        joined, _, _ = request(f"{url}/{other_group}/joins", "POST", token=player_token, idempotency_key=str(uuid.uuid4()))
-        assert joined == 200
+        sql(container, "test_coins", f"UPDATE coin_wallets SET available_balance=40 WHERE user_id='{third}'")
+        for token in [player_token, observer]:
+            joined, _, _ = request(f"{url}/{other_group}/joins", "POST", token=token, idempotency_key=str(uuid.uuid4()))
+            assert joined == 200
         before_start = balances(author), balances(player)
-        sql(container, "test_challenge", f"UPDATE challenges SET scheduled_start_at=now() WHERE id='{other_group}'")
+        start_refund_worker(stack)
+        sql(container, "test_challenge", f"UPDATE challenges SET scheduled_start_at=now()-interval '5 minutes' WHERE id='{other_group}'")
         wait_for(lambda: sql(container, "test_challenge", f"SELECT status FROM challenges WHERE id='{other_group}'"), "ACTIVE")
         active = page("/me", player_token)[other_group]
         code, _, card = request(f"{url}/{other_group}", token=player_token)
@@ -134,14 +173,18 @@ def verify(gateway, container, stack):
         for view in (active, card):
             assert view["status"] == "ACTIVE" and "myRefundStatus" not in view
             assert not view.get("insufficientParticipantsAtStart", False)
-        first_day = card["days"][0]
         started = datetime.fromisoformat(sql(container, "test_challenge", f"SELECT started_at FROM challenges WHERE id='{other_group}'"))
-        assert datetime.fromisoformat(first_day["opensAt"]) == started
-        assert datetime.fromisoformat(first_day["deadlineAt"]) == started + timedelta(hours=24)
+        assert started >= datetime.fromisoformat(card["scheduledAt"]) + timedelta(minutes=5)
+        assert card["joined"] == 3 and card["maxParticipants"] == 6 and len(card["days"]) == 7
+        for number, day in enumerate(card["days"], 1):
+            assert day["dayNumber"] == number
+            assert datetime.fromisoformat(day["opensAt"]) == started + timedelta(days=number-1)
+            assert datetime.fromisoformat(day["deadlineAt"]) == started + timedelta(days=number)
+        publication["restart_service"](stack, "challenge")
+        assert request(f"{url}/{other_group}", token=player_token)[2] == card
         assert (balances(author), balances(player)) == before_start
-        assert sql(container, "test_challenge", f"""SELECT count(*) FROM challenge_days d JOIN challenges c ON c.id=d.challenge_id
-            WHERE c.id='{other_group}' AND d.opens_at=c.started_at AND d.deadline_at=d.opens_at + interval '24 hours'""") == "1"
-        print("OK scheduled start: first day opened and both stakes stayed reserved", flush=True)
+        assert sql(container, "test_coins", f"SELECT count(*) FROM coin_holds WHERE challenge_id='{other_group}' AND status='ACTIVE' AND amount=40") == "3"
+        print("OK two Challenge processes: late start with 3 of 6, seven deadlines and three holds preserved after restart", flush=True)
     finally:
         gate.close()
 

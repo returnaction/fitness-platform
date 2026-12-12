@@ -53,8 +53,8 @@ def race(gateway, container, stack):
     def player():
         account = fixture["register"](gateway, uuid.uuid4().hex + "@example.com")
         user = account["user"]["id"]
-        coins(f"update coin_wallets set available_balance=30 where user_id='{user}'")
-        assert wallet(user) == "30|0"
+        coins(f"update coin_wallets set available_balance=130 where user_id='{user}'")
+        assert wallet(user) == "130|0"
         return user, account["session"]["accessToken"]
 
     def wallet(user):
@@ -62,9 +62,11 @@ def race(gateway, container, stack):
 
     author, author_token = player()
     tokens = dict([player(), player()])
+    late_user, late_token = player()
     keys = {user: str(uuid.uuid4()) for user in tokens}
-    status, created = request("challenges", author_token, "POST", publication["program"]("HEAD_TO_HEAD", 1),
-                              str(uuid.uuid4()))
+    duel = publication["program"]("HEAD_TO_HEAD", 1)
+    duel["stakeAmount"] = 100
+    status, created = request("challenges", author_token, "POST", duel, str(uuid.uuid4()))
     assert status == 201
     group = created["challengeId"]
     scope = f"where challenge_id='{group}'"
@@ -113,6 +115,14 @@ def race(gateway, container, stack):
             path = "challenge-operations/" + operation["operationId"]
             assert request(path, tokens[loser]) == (200, {"operationId": operation["operationId"], "status": "PENDING"})
             assert coins(f"select status from coin_holds {scope} and user_id='{loser}'") == "RELEASED"
+            for token in [author_token, tokens[winner]]:
+                status, personal = request("challenges/me", token)
+                assert status == 200 and [(item["challengeId"], item["status"]) for item in personal["items"]] == [(group, "ACTIVE")]
+                status, card = request(f"challenges/{group}", token)
+                assert status == 200 and card["status"] == "ACTIVE" and card["stakeAmount"] * card["joined"] == 200
+                assert card["days"][0]["opensAt"] and card["days"][0]["deadlineAt"]
+            status, refused = request(f"challenges/{group}/joins", late_token, "POST", key=str(uuid.uuid4()))
+            assert status == 409 and refused["error"]["code"] == "recruitment_closed" and wallet(late_user) == "130|0"
         finally:
             gate.release()
 
@@ -126,8 +136,8 @@ def race(gateway, container, stack):
     ledger = coins(statement)
     print("ledger before replay", ledger, sep="\n")
     assert sorted(row.split("|")[2:] for row in ledger.splitlines()) == sorted([
-        [author, "CHALLENGE_STAKE_LOCK", "-10", "10"], [winner, "CHALLENGE_STAKE_LOCK", "-10", "10"],
-        [loser, "CHALLENGE_STAKE_LOCK", "-10", "10"], [loser, "CHALLENGE_STAKE_RELEASE", "10", "-10"],
+        [author, "CHALLENGE_STAKE_LOCK", "-100", "100"], [winner, "CHALLENGE_STAKE_LOCK", "-100", "100"],
+        [loser, "CHALLENGE_STAKE_LOCK", "-100", "100"], [loser, "CHALLENGE_STAKE_RELEASE", "100", "-100"],
     ])
     assert join(winner) == success.result()
     status, refusal = join(loser)
@@ -137,10 +147,10 @@ def race(gateway, container, stack):
     assert replayed == ledger
     members = challenge(f"select user_id from challenge_participants {scope} order by join_sequence").splitlines()
     print("members", members, "winner", winner, wallet(winner), "loser", loser, wallet(loser))
-    assert members == [author, winner] and wallet(winner) == "20|10" and wallet(loser) == "30|0"
+    assert members == [author, winner] and wallet(winner) == "30|100" and wallet(loser) == "130|0"
     print("operations", challenge(f"select user_id,id,release_operation_id,status from challenge_join_operations {scope}"))
     holds = coins(f"select user_id,status,amount from coin_holds {scope}").splitlines()
-    assert sorted(holds) == sorted([f"{author}|ACTIVE|10", f"{winner}|ACTIVE|10", f"{loser}|RELEASED|10"])
+    assert sorted(holds) == sorted([f"{author}|ACTIVE|100", f"{winner}|ACTIVE|100", f"{loser}|RELEASED|100"])
     recording = stack["challenge"][2] / "race.jfr"
     subprocess.run(["jcmd", str(coins_pid), "JFR.stop", "name=joinRace", f"filename={recording}"], check=True)
     events = subprocess.check_output(["jfr", "print", "--json", "--events", "jdk.MethodTrace", str(recording)])

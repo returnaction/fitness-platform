@@ -1,7 +1,7 @@
 # План реализации: автоматический старт челленджа
 
 > **Спецификация:** [027](spec.md)  
-> **Статус:** approved  
+> **Статус:** implemented\
 > **Связанные документы system-design:** [Условия старта](../../system-design/services/challenge/60-challenge-schedule-and-access.md)
 
 ## Краткое решение
