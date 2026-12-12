@@ -72,7 +72,7 @@ specs/
 
 ## Текущий статус
 
-[029 — Выполнение задания через камеру](029-task-camera/spec.md) — `draft`. Обсуждение сценария и ошибок старого приложения. [План](029-task-camera/plan.md) · [Задачи](029-task-camera/tasks.md).
+[029 — Выполнение задания через камеру](029-task-camera/spec.md) — `approved`. Фронтальная камера Android и загрузка отдельных фрагментов в S3. Реализация не начата. [План](029-task-camera/plan.md) · [Задачи](029-task-camera/tasks.md).
 
 [028 — Мои задания](028-my-tasks/spec.md) — `in-progress`. Активная спецификация. [Макет My Tasks](028-my-tasks/my-tasks.html) · [План](028-my-tasks/plan.md) · [Задачи](028-my-tasks/tasks.md).
 
