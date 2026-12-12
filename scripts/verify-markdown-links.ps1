@@ -25,6 +25,7 @@ foreach ($name in $names) {
     $ids = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $headings = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $sections[$file] = $ids
+    $taktGuide = $name -like '.takt/facets/*' -or $name -eq 'docs/takt.md'
     $fence = $null
     $number = 0
     foreach ($line in [IO.File]::ReadLines($file)) {
@@ -60,7 +61,15 @@ foreach ($name in $names) {
                 $issues.Add("$($name):$number -> $url (local IntelliJ preview)")
                 continue
             }
-            if ($url -match '^(?:https?://|mailto:|tel:|//)') { continue }
+            # IntelliJ Preview cannot reliably follow file.md#section across files.
+            # Check GitHub shortcuts against the corresponding section in this checkout.
+            if ($taktGuide -and $url -match '^https://github\.com/returnaction/fitness-platform/blob/[^/]+/(?<doc>[^#]+\.md#.+)$') {
+                $url = '/' + $Matches.doc
+            } elseif ($url -match '^(?:https?://|mailto:|tel:|//)') {
+                continue
+            } elseif ($taktGuide -and $url -match '^[^#]+\.md(?:\?[^#]*)?#.+$') {
+                $issues.Add("$($name):$number -> $url (IntelliJ preview: link to the file locally and the section on GitHub)")
+            }
             $links.Add([pscustomobject]@{ File = $file; At = "$($name):$number"; Url = $url })
         }
     }

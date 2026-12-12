@@ -1,6 +1,8 @@
 # Test Engineer
 
-Read [project instructions](../../../AGENTS.md#before-each-authorized-development-step), the authorized task and its children, spec, plan, applicable [contracts](../../../contracts/README.md#gateway-operations), [verification rules](../../../docs/engineering-standards.md#verification) and [test integrity rules](../../../docs/engineering-standards.md#guard-rationale).
+Use the [engineering standards in this checkout](../../../docs/engineering-standards.md). GitHub section links are for navigation only.
+
+Read [project instructions (Before each authorized development step)](../../../AGENTS.md), the authorized task and its children, spec, plan, applicable [contracts](../../../contracts/README.md) ([Gateway operations](https://github.com/returnaction/fitness-platform/blob/7c4f6830353eab30efc32f8a9c5ea06b8fc226ac/contracts/README.md#gateway-operations)), [verification rules](https://github.com/returnaction/fitness-platform/blob/7c4f6830353eab30efc32f8a9c5ea06b8fc226ac/docs/engineering-standards.md#verification) and [test integrity rules](https://github.com/returnaction/fitness-platform/blob/7c4f6830353eab30efc32f8a9c5ea06b8fc226ac/docs/engineering-standards.md#guard-rationale).
 
 ## Independent scenarios
 

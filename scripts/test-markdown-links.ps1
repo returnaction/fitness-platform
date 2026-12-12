@@ -22,18 +22,24 @@ try {
 '@ | Set-Content "$root/docs/standards.md"
     @'
 # Java
-[структура](../../../docs/standards.md#service-structure)
-[заголовок](../../../docs/standards.md#2-структура-сервиса-по-функции-с-привычными-слоями)
-[повтор](../../../docs/standards.md#проверка-1)
+[стандарты](../../../docs/standards.md)
+[структура](https://github.com/returnaction/fitness-platform/blob/branch/docs/standards.md#service-structure)
 [якорь](#java)
-[строка](../../../docs/standards.md#L3)
 `[пример](missing.md)`
 '@ | Set-Content $guide
+    @'
+[метка](standards.md#service-structure)
+[заголовок](standards.md#2-структура-сервиса-по-функции-с-привычными-слоями)
+[повтор](standards.md#проверка-1)
+[строка](standards.md#L3)
+'@ | Set-Content "$root/docs/examples.md"
     $encoded = [Uri]::EscapeDataString('проверка')
-    Add-Content $guide "[кириллица](../../../docs/standards.md#$encoded)"
+    Add-Content "$root/docs/examples.md" "[кириллица](standards.md#$encoded)"
     & $check
 
     $invalid = @(
+        '[старый переход](../../../docs/standards.md#service-structure)',
+        '[GitHub](https://github.com/returnaction/fitness-platform/blob/branch/docs/standards.md#bad-shortcut)',
         '[путь](../../../docs/missing.md)',
         '[раздел](../../../docs/standards.md#wrong-section)',
         '[локальный](#wrong-local)',
@@ -45,7 +51,18 @@ try {
     Add-Content $guide $invalid
     $messages = & pwsh -NoProfile -File $check 2>&1 | Out-String
     if (!$LASTEXITCODE) { throw 'Invalid links were accepted' }
-    foreach ($expected in 'missing.md', 'wrong-section', 'wrong-local', '#example', '#L500', '63342', 'missing-reference') {
+    $diagnostics = @(
+        'standards.md#service-structure (IntelliJ preview'
+        '#bad-shortcut (missing heading or anchor)'
+        'missing.md (missing path)'
+        'wrong-section (missing heading'
+        'wrong-local (missing heading'
+        '#example (missing heading'
+        '#L500 (invalid line number)'
+        '63342'
+        'missing-reference (missing heading'
+    )
+    foreach ($expected in $diagnostics) {
         if (!$messages.Contains($expected)) { throw "Missing diagnostic for $expected. $messages" }
     }
     Write-Host 'Markdown link checker regression cases passed.'
