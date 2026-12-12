@@ -47,7 +47,7 @@
 | [challenge_tasks](../../services/challenge-service/src/main/resources/db/changelog/changes/003-create-challenge-tasks.sql) | ID задания, порядок, снимки инструкции и цели |
 | [challenge_participants](../../services/challenge-service/src/main/resources/db/changelog/changes/004-challenge-participants.sql) | Отбор по игроку, турниру и статусу участия |
 
-[Модель Challenge](../../system-design/services/challenge/38-challenge-data-model.md) и [модель Video Proof](../../system-design/services/video-proof/40-video-proof-service.md) — проектные материалы. В этом изменении миграций нет. Если появится сохраняемое разрешение или попытка, сначала дополнить [описание данных](spec.md#данные-и-конфиденциальность), затем определить миграции и тесты ограничений на PostgreSQL.
+[Модель Challenge](../../system-design/services/challenge/38-challenge-data-model.md) и [модель Video Proof](../../system-design/services/video-proof/40-video-proof-service.md) — проектные материалы. В этом изменении миграций нет. Для Video Proof согласованы [шесть таблиц и их связи](spec.md#модель-данных-video-proof). В T004 уточнить поля и ограничения. В T006 подготовить миграции и тесты PostgreSQL для конкурентного старта, повтора после сбоя и сверки полного комплекта частей.
 
 Старый монолит мог заблокировать строку сдачи в общей базе. В новой системе каждый сервис меняет только свои данные. Проверку конкурирующих записей обеспечить на уровне базы владельца. Сетевой вызов выполнять вне транзакции. При потере ответа восстанавливать результат той же операции.
 
