@@ -15,7 +15,7 @@ class ChallengePage {
   final String? nextCursor;
 }
 
-enum ChallengeSection { find, mine }
+enum ChallengeSection { find, mine, tasks }
 
 enum ParticipationStatus {
   joined,

@@ -3,8 +3,10 @@ package io.github.returnaction.fitness.challenge.discovery.controller;
 import io.github.returnaction.fitness.challenge.discovery.dto.ChallengeDetail;
 import io.github.returnaction.fitness.challenge.discovery.dto.ChallengePageResponse;
 import io.github.returnaction.fitness.challenge.discovery.dto.MyChallengePageResponse;
+import io.github.returnaction.fitness.challenge.discovery.dto.MyTasksResponse;
 import io.github.returnaction.fitness.challenge.discovery.service.ChallengeDetailService;
 import io.github.returnaction.fitness.challenge.discovery.service.ChallengeQueryService;
+import io.github.returnaction.fitness.challenge.discovery.service.MyTasksService;
 import io.github.returnaction.fitness.challenge.shared.web.RequestIdFilter;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -30,6 +32,8 @@ public class ChallengeDiscoveryController {
 
     private final ChallengeQueryService queryService;
     private final ChallengeDetailService details;
+    private final MyTasksService myTasksService;
+
 
     /**
      * Возвращает карточки после переданного курсора в порядке возрастания UUID.
@@ -56,8 +60,8 @@ public class ChallengeDiscoveryController {
      * Возвращает текущие челленджи игрока, включая те, которые он создал сам.
      * Если игрок выбыл, он всё ещё видит челлендж, пока тот идёт.
      *
-     * @param user ID игрока, который открыл список
-     * @param limit сколько челленджей показать на странице (от 20 до 100, по умолчанию 20)
+     * @param user   ID игрока, который открыл список
+     * @param limit  сколько челленджей показать на странице (от 20 до 100, по умолчанию 20)
      * @param cursor для первой страницы — null, для следующей — nextCursor из предыдущего ответа
      * @return страница челленджей игрока. На последней странице nextCursor равен null
      */
@@ -67,5 +71,13 @@ public class ChallengeDiscoveryController {
                                                    @RequestParam(required = false) UUID cursor) {
 
         return queryService.getMyChallenges(user, limit, cursor);
+    }
+
+    /**
+     * Возвращает текущие задания игрока во всех его активных турнирах.
+     */
+    @GetMapping("/me/tasks")
+    public MyTasksResponse getMyTasks(@AuthenticationPrincipal UUID playerId) {
+        return myTasksService.getMyTasks(playerId);
     }
 }

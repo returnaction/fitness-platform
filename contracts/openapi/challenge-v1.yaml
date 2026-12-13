@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Fitness Challenge API
-  version: 1.4.0
+  version: 1.5.0
   description: Публикация (021), поиск, карточка и вступление (024), личный список (026), автоматический старт и отмена при недоборе (027).
 servers:
   - url: http://127.0.0.1:8088
@@ -301,6 +301,103 @@ paths:
           description: service_unavailable при отказе чтения Challenge. Запрос страницы можно повторить.
           content:
             application/json: {schema: {$ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'}}
+  /api/v1/challenges/me/tasks:
+    get:
+      operationId: getMyTasks
+      tags: [Challenge]
+      summary: Получить открытые задания игрока
+      description: Все активные турниры с участием ACTIVE или AWAITING_DECISION на момент serverTime. Порядок групп по сроку и UUID, заданий по позиции. Параметры отсутствуют.
+      security: [{BearerAccess: []}]
+      responses:
+        '200':
+          description: Текущие задания на момент чтения.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [serverTime, items]
+                additionalProperties: false
+                properties:
+                  serverTime: {type: string, format: date-time}
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [challengeId, title, currentDay]
+                      properties:
+                        challengeId: {type: string, format: uuid}
+                        title: {type: string}
+                        currentDay:
+                          type: object
+                          additionalProperties: false
+                          required: [dayNumber, opensAt, deadlineAt, tasks]
+                          properties:
+                            dayNumber: {type: integer, minimum: 1, maximum: 30}
+                            opensAt: {type: string, format: date-time}
+                            deadlineAt: {type: string, format: date-time}
+                            tasks:
+                              type: array
+                              minItems: 1
+                              maxItems: 10
+                              items: {$ref: '#/components/schemas/PublishedTask'}
+              examples:
+                empty:
+                  value: {serverTime: '2026-12-11T17:00:00Z', items: []}
+                current:
+                  value:
+                    serverTime: '2026-12-11T17:00:00Z'
+                    items:
+                      - challengeId: 00000000-0000-4000-8000-000000000001
+                        title: Дуэль с Аней
+                        currentDay:
+                          dayNumber: 2
+                          opensAt: '2026-12-11T16:05:00Z'
+                          deadlineAt: '2026-12-12T16:05:00Z'
+                          tasks:
+                            - taskId: 10000000-0000-4000-8000-000000000011
+                              position: 1
+                              exerciseId: 2
+                              variationId: 4
+                              exerciseName: Отжимания
+                              variationName: Узкий хват
+                              description: Упражнение с собственным весом
+                              instructions: Поставьте ладони близко друг к другу
+                              target: {metric: REPETITIONS, value: 20, unit: REP}
+                      - challengeId: 00000000-0000-4000-8000-000000000002
+                        title: Вечерняя группа
+                        currentDay:
+                          dayNumber: 1
+                          opensAt: '2026-12-11T16:05:00Z'
+                          deadlineAt: '2026-12-12T16:05:00Z'
+                          tasks:
+                            - taskId: 10000000-0000-4000-8000-000000000021
+                              position: 1
+                              exerciseId: 2
+                              variationId: 4
+                              exerciseName: Отжимания
+                              variationName: Узкий хват
+                              description: Упражнение с собственным весом
+                              instructions: Поставьте ладони близко друг к другу
+                              target: {metric: REPETITIONS, value: 10, unit: REP}
+                            - taskId: 10000000-0000-4000-8000-000000000022
+                              position: 2
+                              exerciseId: 6
+                              variationId: 12
+                              exerciseName: Планка
+                              variationName: На локтях
+                              description: Статическое упражнение
+                              instructions: Держите корпус прямо
+                              target: {metric: DURATION, value: 60, unit: SECOND}
+        '400': {$ref: '#/paths/~1api~1v1~1challenges~1me/get/responses/400'}
+        '401': {$ref: '#/paths/~1api~1v1~1challenges/post/responses/401'}
+        '500': {$ref: '#/paths/~1api~1v1~1challenges/post/responses/500'}
+        '503':
+          description: Недоступна база Challenge. Чтение можно повторить.
+          content:
+            application/json:
+              schema: {$ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'}
+              example: {error: {code: service_unavailable, message: Challenge unavailable, requestId: '00000000-0000-4000-8000-000000000010'}}
   /api/v1/challenges/{challengeId}:
     $ref: '#/components/pathItems/ChallengeDetail'
   /api/v1/challenges/{challengeId}/joins:
@@ -569,25 +666,7 @@ components:
                     type: array
                     maxItems: 10
                     items:
-                      type: object
-                      required: [taskId, position, exerciseId, variationId, exerciseName, variationName, description, instructions, target]
-                      properties:
-                        taskId: {type: string, format: uuid}
-                        position: {type: integer, minimum: 1, maximum: 10}
-                        exerciseId: {$ref: './exercise-catalog-v1.yaml#/components/schemas/CatalogId'}
-                        variationId: {$ref: './exercise-catalog-v1.yaml#/components/schemas/CatalogId'}
-                        exerciseName: {type: string}
-                        variationName: {type: string}
-                        description: {type: string}
-                        instructions: {type: string}
-                        target:
-                          type: object
-                          required: [metric, value, unit]
-                          properties:
-                            value: {$ref: '#/components/schemas/PositiveInt64'}
-                          oneOf:
-                            - properties: {metric: {const: REPETITIONS}, unit: {const: REP}}
-                            - properties: {metric: {const: DURATION}, unit: {const: SECOND}}
+                      $ref: '#/components/schemas/PublishedTask'
             participants:
               type: array
               minItems: 1
@@ -600,6 +679,26 @@ components:
                   nickname: {type: string, minLength: 1, maxLength: 30}
                   isCreator: {type: boolean}
       unevaluatedProperties: false
+    PublishedTask:
+      type: object
+      required: [taskId, position, exerciseId, variationId, exerciseName, variationName, description, instructions, target]
+      properties:
+        taskId: {type: string, format: uuid}
+        position: {type: integer, minimum: 1, maximum: 10}
+        exerciseId: {$ref: './exercise-catalog-v1.yaml#/components/schemas/CatalogId'}
+        variationId: {$ref: './exercise-catalog-v1.yaml#/components/schemas/CatalogId'}
+        exerciseName: {type: string}
+        variationName: {type: string}
+        description: {type: string}
+        instructions: {type: string}
+        target:
+          type: object
+          required: [metric, value, unit]
+          properties:
+            value: {$ref: '#/components/schemas/PositiveInt64'}
+          oneOf:
+            - properties: {metric: {const: REPETITIONS}, unit: {const: REP}}
+            - properties: {metric: {const: DURATION}, unit: {const: SECOND}}
     Joined:
       type: object
       additionalProperties: false

@@ -1,0 +1,91 @@
+{
+  "challengeId": "17ed805a-3c2c-4063-b1f5-cef740a36035",
+  "title": "Evening group",
+  "description": null,
+  "mode": "GROUP",
+  "status": "ACTIVE",
+  "stakeAmount": 100,
+  "minParticipants": 3,
+  "maxParticipants": 6,
+  "joined": 3,
+  "startMode": "AT_SCHEDULE",
+  "scheduledAt": "2026-12-11T16:00:00Z",
+  "days": [
+    {
+      "dayNumber": 1,
+      "opensAt": "2026-12-11T16:05:00Z",
+      "deadlineAt": "2026-12-12T16:05:00Z",
+      "tasks": [
+        {
+          "taskId": "62637ac3-d7eb-4a69-84c5-a1493f4273a0",
+          "position": 1,
+          "exerciseId": 2,
+          "variationId": 4,
+          "exerciseName": "Push-ups",
+          "variationName": "Narrow Grip",
+          "description": "Push-ups with a narrow hand position.",
+          "instructions": "Place your palms closer than shoulder-width apart and perform controlled push-ups with a straight body.",
+          "target": {
+            "metric": "REPETITIONS",
+            "value": 10,
+            "unit": "REP"
+          }
+        },
+        {
+          "taskId": "aef0c887-3c82-4c23-bb92-497f0aec52de",
+          "position": 2,
+          "exerciseId": 6,
+          "variationId": 12,
+          "exerciseName": "Plank",
+          "variationName": "Forearm",
+          "description": "Standard forearm plank.",
+          "instructions": "Support yourself on your forearms and toes, keep your body straight, and hold the position for the specified number of seconds.",
+          "target": {
+            "metric": "DURATION",
+            "value": 60,
+            "unit": "SECOND"
+          }
+        }
+      ]
+    },
+    {
+      "dayNumber": 2,
+      "opensAt": "2026-12-12T16:05:00Z",
+      "deadlineAt": "2026-12-13T16:05:00Z",
+      "tasks": [
+        {
+          "taskId": "ec864d78-24f3-48e8-9b78-62bf353f05cd",
+          "position": 1,
+          "exerciseId": 2,
+          "variationId": 4,
+          "exerciseName": "Push-ups",
+          "variationName": "Narrow Grip",
+          "description": "Push-ups with a narrow hand position.",
+          "instructions": "Place your palms closer than shoulder-width apart and perform controlled push-ups with a straight body.",
+          "target": {
+            "metric": "REPETITIONS",
+            "value": 15,
+            "unit": "REP"
+          }
+        }
+      ]
+    }
+  ],
+  "participants": [
+    {
+      "publicProfileId": "1cd04af1-21a0-4c5c-976f-22c360562d69",
+      "nickname": "Player_371276307293",
+      "isCreator": true
+    },
+    {
+      "publicProfileId": "fac6e4cb-23c1-4e66-8c96-7f87c6f21190",
+      "nickname": "Player_123993516068",
+      "isCreator": false
+    },
+    {
+      "publicProfileId": "f043e55a-32d7-4e7a-a873-c2b400da6acc",
+      "nickname": "Player_913761107473",
+      "isCreator": false
+    }
+  ]
+}

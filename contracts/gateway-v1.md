@@ -19,6 +19,7 @@
 | POST /api/v1/coins/daily-reward/claims | ES256 JWT + CheckSession ACTIVE; Idempotency-Key проверяет Coins | Тот же путь Coins |
 | POST /api/v1/challenges | ES256 JWT + CheckSession ACTIVE, Idempotency-Key проверяет Challenge | Тот же путь Challenge (контракт 021) |
 | GET /api/v1/challenges/me | ES256 JWT + CheckSession ACTIVE | Тот же путь Challenge (контракт 026) |
+| GET /api/v1/challenges/me/tasks | ES256 JWT + CheckSession ACTIVE | Текущие задания игрока (контракт 028), без параметров |
 | GET /api/v1/challenge-operations/{operationId} | ES256 JWT + CheckSession ACTIVE, владельца проверяет Challenge | Тот же путь Challenge (контракт 021) |
 
 По [контракту Challenge](openapi/challenge-v1.yaml) POST возвращает 201 после публикации или 202 со ссылкой на операцию.

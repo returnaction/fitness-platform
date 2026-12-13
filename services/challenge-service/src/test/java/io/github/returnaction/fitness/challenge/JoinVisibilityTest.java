@@ -10,6 +10,7 @@ import io.github.returnaction.fitness.challenge.program.entity.ChallengeEntity;
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeVisibility;
 import io.github.returnaction.fitness.challenge.program.repository.ChallengeParticipantRepository;
 import io.github.returnaction.fitness.challenge.program.repository.ChallengeRepository;
+import io.github.returnaction.fitness.challenge.discovery.service.PublishedTaskReader;
 import java.time.Clock;
 import java.util.Optional;
 import java.util.UUID;
@@ -24,7 +25,7 @@ class JoinVisibilityTest {
     void missingChallengeDoesNotReadProgramOrMembers() {
         var challenges = mock(ChallengeRepository.class);
         var members = mock(ChallengeParticipantRepository.class);
-        ChallengeQueryService queryService = new ChallengeQueryService(challenges, members, new tools.jackson.databind.ObjectMapper());
+        ChallengeQueryService queryService = new ChallengeQueryService(challenges, members, mock(PublishedTaskReader.class));
         UUID groupId = UUID.randomUUID();
         when(challenges.findById(groupId)).thenReturn(Optional.empty());
 

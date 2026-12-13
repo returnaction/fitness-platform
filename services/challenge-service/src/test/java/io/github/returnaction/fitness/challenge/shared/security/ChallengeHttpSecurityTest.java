@@ -54,6 +54,7 @@ class ChallengeHttpSecurityTest {
 
     private static final UUID AUTHOR = UUID.randomUUID();
     private static final String PUBLICATION = "/api/v1/challenges";
+    private static final String MY_TASKS = "/api/v1/challenges/me/tasks";
     @MockitoBean
     private ChallengePublicationService publications;
     private MockMvc mvc;
@@ -84,6 +85,26 @@ class ChallengeHttpSecurityTest {
         mvc.perform(get("/api/v1/challenge-operations/" + UUID.randomUUID()).header("Authorization", bearer))
             .andExpect(status().isOk()).andExpect(content().string(AUTHOR.toString()));
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+    }
+
+    @Test
+    void securityAllowsMyTasksGetForAuthenticatedPlayer() throws Exception {
+        mvc.perform(get(MY_TASKS).header("Authorization", bearer(AUTHOR.toString())))
+            .andExpect(status().isOk()).andExpect(content().string(AUTHOR.toString()));
+    }
+
+    @Test
+    void securityRejectsMyTasksGetWithoutBearer() throws Exception {
+        mvc.perform(get(MY_TASKS))
+            .andExpect(status().isUnauthorized())
+            .andExpect(header().string("WWW-Authenticate", "Bearer"))
+            .andExpect(jsonPath("$.error.code").value("unauthenticated"));
+    }
+
+    @Test
+    void securityDeniesMyTasksPostForAuthenticatedPlayer() throws Exception {
+        mvc.perform(post(MY_TASKS).header("Authorization", bearer(AUTHOR.toString())))
+            .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value("forbidden"));
     }
 
     @ParameterizedTest
@@ -140,6 +161,11 @@ class ChallengeHttpSecurityTest {
     @TestComponent
     @RestController
     static class Probe {
+        @GetMapping(MY_TASKS)
+        String myTasks(@AuthenticationPrincipal UUID player) {
+            return player.toString();
+        }
+
         @PostMapping(PUBLICATION)
         String publish(@AuthenticationPrincipal UUID author) {
             return author.toString();

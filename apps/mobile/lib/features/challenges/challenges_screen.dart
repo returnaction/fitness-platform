@@ -5,6 +5,9 @@ import '../auth/auth_controller.dart';
 import '../home/wallet_balance.dart';
 import '../home/wallet_repository.dart';
 import 'challenge_list.dart';
+import 'my_task_screen.dart';
+import 'my_tasks_controller.dart';
+import 'my_tasks_list.dart';
 import 'challenge_page.dart';
 import 'challenge_draft.dart';
 import 'challenge_editor.dart';
@@ -30,16 +33,87 @@ class _SessionChallenges extends ConsumerStatefulWidget {
   ConsumerState<_SessionChallenges> createState() => _ChallengesScreenState();
 }
 
-class _ChallengesScreenState extends ConsumerState<_SessionChallenges> {
+class _ChallengesScreenState extends ConsumerState<_SessionChallenges>
+    with WidgetsBindingObserver {
   String? owner, error;
   ChallengeWorkspace? workspace;
   bool busy = false;
   ChallengeSection section = ChallengeSection.find;
+  ChallengeSection listSection = ChallengeSection.find;
   int refreshVersion = 0;
   final scroll = ScrollController();
 
+  late final MyTasksController tasks;
+  bool _background = false;
+  bool _taskPullStarted = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final auth = ref.read(authRepositoryProvider);
+    final generation = auth.sessionGeneration;
+    tasks = MyTasksController(
+      () => ref.read(challengeRepositoryProvider).getMyTasks(),
+      () =>
+          mounted &&
+          !_background &&
+          section == ChallengeSection.tasks &&
+          auth.sessionGeneration == generation,
+    );
+    WidgetsBinding.instance.addObserver(this);
+    load();
+  }
+
+  void resetTasks() {
+    _taskPullStarted = false;
+    tasks.reset();
+  }
+
+  bool trackTaskPull(ScrollNotification event) {
+    if (_background ||
+        section != ChallengeSection.tasks ||
+        !defaultScrollNotificationPredicate(event)) {
+      return false;
+    }
+    if (event is ScrollStartNotification && event.dragDetails != null) {
+      _taskPullStarted = true;
+    }
+    return true;
+  }
+
+  Future<void> finishTaskPull() async {
+    // The indicator animation can finish after the tab or app has been reopened.
+    if (!_taskPullStarted) return;
+    _taskPullStarted = false;
+    await tasks.refresh();
+  }
+
+  void selectSection(ChallengeSection next) {
+    if (next == section) return;
+    if (section == ChallengeSection.tasks) resetTasks();
+    setState(() {
+      section = next;
+      if (next != ChallengeSection.tasks) listSection = next;
+    });
+    if (next == ChallengeSection.tasks) tasks.refresh();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused) {
+      if (!_background && section == ChallengeSection.tasks) resetTasks();
+      _background = true;
+    } else if (state == AppLifecycleState.resumed && _background) {
+      _background = false;
+      if (section == ChallengeSection.tasks) tasks.refresh();
+    }
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    tasks.dispose();
     scroll.dispose();
     super.dispose();
   }
@@ -47,16 +121,11 @@ class _ChallengesScreenState extends ConsumerState<_SessionChallenges> {
   void showMyChallenges() {
     if (!mounted) return;
     if (scroll.hasClients) scroll.jumpTo(0);
+    if (section == ChallengeSection.tasks) resetTasks();
     setState(() {
-      section = ChallengeSection.mine;
+      section = listSection = ChallengeSection.mine;
       refreshVersion++;
     });
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    load();
   }
 
   Future<void> load() async {
@@ -177,6 +246,133 @@ class _ChallengesScreenState extends ConsumerState<_SessionChallenges> {
     final draft = data?.draft;
     final history = ref.watch(joinHistoryProvider).asData?.value;
     final balance = ref.watch(walletProvider).asData?.value;
+    final showingTasks = section == ChallengeSection.tasks;
+    final content = CustomScrollView(
+      physics: showingTasks ? const AlwaysScrollableScrollPhysics() : null,
+      controller: scroll,
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+          sliver: SliverList.list(
+            children: [
+              if (error != null) ...[
+                Text(error!),
+                TextButton(
+                  onPressed: busy ? null : load,
+                  child: const Text('Reload'),
+                ),
+              ],
+              if (data == null && error == null)
+                const LinearProgressIndicator(),
+              if (data != null) ...[
+                if (draft != null)
+                  ListTile(
+                    title: Text(draft.title.isEmpty ? 'Untitled' : draft.title),
+                    subtitle: Text('Draft · Days: ${draft.days.length}'),
+                    trailing: IconButton(
+                      tooltip: 'Discard draft',
+                      onPressed: busy ? null : () => run(discard),
+                      icon: const Icon(Icons.delete_outline),
+                    ),
+                  ),
+                FilledButton.icon(
+                  onPressed: busy ? null : () => run(edit),
+                  icon: Icon(draft == null ? Icons.add : Icons.edit),
+                  label: Text(draft == null ? 'Create challenge' : 'Continue'),
+                ),
+                for (final attempt in data.attempts.values.toList().reversed)
+                  Card(
+                    child: ListTile(
+                      title: Text(attempt.title),
+                      subtitle: Text(
+                        '${attempt.body['stakeAmount']} coins · ${_action(attempt)}',
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: busy
+                          ? null
+                          : () => run(() => showAttempt(attempt)),
+                    ),
+                  ),
+                if (history != null && history.owner == owner)
+                  for (final attempt in history.attempts)
+                    ListTile(
+                      title: Text(attempt.title),
+                      subtitle: Text(
+                        attempt.finished ? 'Entry result' : 'Check entry',
+                      ),
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute<void>(
+                          builder: (_) => JoinResultScreen(
+                            owner: history.owner,
+                            initial: attempt,
+                            onMyChallenges: showMyChallenges,
+                          ),
+                        ),
+                      ),
+                    ),
+              ],
+              const SizedBox(height: 12),
+              SegmentedButton<ChallengeSection>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(
+                    value: ChallengeSection.find,
+                    label: Text('Find'),
+                  ),
+                  ButtonSegment(
+                    value: ChallengeSection.mine,
+                    label: Text('My challenges'),
+                  ),
+                  ButtonSegment(
+                    value: ChallengeSection.tasks,
+                    label: Text('My Tasks'),
+                  ),
+                ],
+                selected: {section},
+                onSelectionChanged: (selection) =>
+                    selectSection(selection.single),
+              ),
+            ],
+          ),
+        ),
+        SliverOffstage(
+          offstage: showingTasks,
+          sliver: SliverPadding(
+            padding: const EdgeInsets.all(20),
+            sliver: ChallengeList(
+              key: ObjectKey(ref.watch(challengeListRevisionProvider)),
+              section: listSection,
+              refreshVersion: refreshVersion,
+              publicationRevision: ref.watch(
+                publishedChallengesRevisionProvider,
+              ),
+              onFind: () => selectSection(ChallengeSection.find),
+              onMyChallenges: showMyChallenges,
+            ),
+          ),
+        ),
+        if (showingTasks)
+          SliverPadding(
+            padding: const EdgeInsets.all(20),
+            sliver: MyTasksList(
+              controller: tasks,
+              onOpen: (taskId, deadlineAt) {
+                Navigator.push<void>(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) => MyTaskScreen(
+                      controller: tasks,
+                      taskId: taskId,
+                      deadlineAt: deadlineAt,
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+      ],
+    );
     return Scaffold(
       appBar: AppBar(
         title: const Text('Challenges'),
@@ -184,113 +380,18 @@ class _ChallengesScreenState extends ConsumerState<_SessionChallenges> {
           if (balance != null)
             Text('${formatCoins(balance.availableBalance)} coins'),
           IconButton(
-            tooltip: 'Refresh challenges',
+            tooltip: showingTasks ? 'Refresh tasks' : 'Refresh challenges',
             icon: const Icon(Icons.refresh),
-            onPressed: () => setState(() => refreshVersion++),
+            onPressed: showingTasks
+                ? tasks.refresh
+                : () => setState(() => refreshVersion++),
           ),
         ],
       ),
-      body: CustomScrollView(
-        controller: scroll,
-        slivers: [
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-            sliver: SliverList.list(
-              children: [
-                if (error != null) ...[
-                  Text(error!),
-                  TextButton(
-                    onPressed: busy ? null : load,
-                    child: const Text('Reload'),
-                  ),
-                ],
-                if (data == null && error == null)
-                  const LinearProgressIndicator(),
-                if (data != null) ...[
-                  if (draft != null)
-                    ListTile(
-                      title: Text(
-                        draft.title.isEmpty ? 'Untitled' : draft.title,
-                      ),
-                      subtitle: Text('Draft · Days: ${draft.days.length}'),
-                      trailing: IconButton(
-                        tooltip: 'Discard draft',
-                        onPressed: busy ? null : () => run(discard),
-                        icon: const Icon(Icons.delete_outline),
-                      ),
-                    ),
-                  FilledButton.icon(
-                    onPressed: busy ? null : () => run(edit),
-                    icon: Icon(draft == null ? Icons.add : Icons.edit),
-                    label: Text(
-                      draft == null ? 'Create challenge' : 'Continue',
-                    ),
-                  ),
-                  for (final attempt in data.attempts.values.toList().reversed)
-                    Card(
-                      child: ListTile(
-                        title: Text(attempt.title),
-                        subtitle: Text(
-                          '${attempt.body['stakeAmount']} coins · ${_action(attempt)}',
-                        ),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: busy
-                            ? null
-                            : () => run(() => showAttempt(attempt)),
-                      ),
-                    ),
-                  if (history != null && history.owner == owner)
-                    for (final attempt in history.attempts)
-                      ListTile(
-                        title: Text(attempt.title),
-                        subtitle: Text(
-                          attempt.finished ? 'Entry result' : 'Check entry',
-                        ),
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute<void>(
-                            builder: (_) => JoinResultScreen(
-                              owner: history.owner,
-                              initial: attempt,
-                              onMyChallenges: showMyChallenges,
-                            ),
-                          ),
-                        ),
-                      ),
-                ],
-                const SizedBox(height: 12),
-                SegmentedButton<ChallengeSection>(
-                  segments: const [
-                    ButtonSegment(
-                      value: ChallengeSection.find,
-                      label: Text('Find'),
-                    ),
-                    ButtonSegment(
-                      value: ChallengeSection.mine,
-                      label: Text('My challenges'),
-                    ),
-                  ],
-                  selected: {section},
-                  onSelectionChanged: (selection) =>
-                      setState(() => section = selection.single),
-                ),
-              ],
-            ),
-          ),
-          SliverPadding(
-            padding: const EdgeInsets.all(20),
-            sliver: ChallengeList(
-              key: ObjectKey(ref.watch(challengeListRevisionProvider)),
-              section: section,
-              refreshVersion: refreshVersion,
-              publicationRevision: ref.watch(
-                publishedChallengesRevisionProvider,
-              ),
-              onFind: () => setState(() => section = ChallengeSection.find),
-              onMyChallenges: showMyChallenges,
-            ),
-          ),
-        ],
+      body: RefreshIndicator(
+        notificationPredicate: trackTaskPull,
+        onRefresh: finishTaskPull,
+        child: content,
       ),
     );
   }

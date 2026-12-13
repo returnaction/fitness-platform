@@ -52,6 +52,7 @@ public class SecurityConfiguration {
                 .permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/challenges").authenticated()
                 .requestMatchers(HttpMethod.GET, "/api/v1/challenges/me").authenticated()
+                .requestMatchers(HttpMethod.GET, "/api/v1/challenges/me/tasks").authenticated()
                 .requestMatchers(HttpMethod.GET, "/api/v1/challenges/{challengeId}").authenticated()
                 .requestMatchers(HttpMethod.POST, "/api/v1/challenges").authenticated()
                 .requestMatchers(HttpMethod.POST, "/api/v1/challenges/{challengeId}/joins").authenticated()
