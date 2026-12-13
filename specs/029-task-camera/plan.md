@@ -201,6 +201,13 @@ video-proof:
     retention: 24h
     cleanup-interval: 1h
 ```
+
+**POST devices (T008).** [Контракт и повторы](spec.md#сохранение-регистрации-устройства). В пакете device разделить CaptureDeviceController, DeviceRegistrationService, DeviceRegistrationTransactions, AndroidKeyAttestationVerifier и DeviceSignatureVerifier. Доступ к данным через DeviceRegistrationChallengeRepository и TrustedCaptureDeviceRepository. DTO — Java record RegisterDeviceRequest(UUID registrationChallengeId, List<String> certificateChain, String signature) с валидацией и скрытым содержимым toString, RegisterDeviceResponse(UUID deviceId, CaptureDeviceStatus status, Instant registeredAt).
+
+Цель для успешной новой регистрации — четыре SQL-команды без учёта Gateway. Первым SELECT прочитать challenge владельца. За пределами транзакции сохранения проверить подпись и аттестацию. Затем в DeviceRegistrationTransactions выполнить SELECT FOR UPDATE, прочитать Clock.instant() после блокировки, повторно проверить условия, выполнить INSERT устройства и UPDATE challenge. При гонке повторно проверить сохранённую регистрацию, использовать UNIQUE отпечатка и откатить конфликт без второго устройства. На этом пути нет вызовов Challenge, S3, Kafka или Redis. Новых таблиц и дополнительных индексов нет.
+
+**Установка APK.** Следовать [правилам тестового стенда](spec.md#разработка-с-установленным-вручную-apk). Передать приложению доступный с телефона адрес Gateway. Настроить на сервере режим, доверенные корни и допустимых подписантов для пакета `io.github.returnaction.fitness.mobile`. У текущей сборки даже release использует debug-ключ. Для production потребуется отдельная подпись.
+
 - **T009.** Android проверяет камеру, микрофон и ресурсы телефона. После возврата из настроек можно повторить подготовку. При выходе из предпросмотра освободить камеру. Отменять на сервере нечего.
 - **T010.** Для новой команды проверить устройство и повторно получить допуск Challenge. Не держать транзакцию БД на сетевом вызове. После ответа в локальной транзакции Video Proof проверить актуальность допуска, исключить две активные попытки и сохранить результат команды. При повторе уже выполненной команды с тем же ключом и данными восстановить сохранённый результат без нового допуска и создания дубликата. Это не продлевает срок записи. Предусмотреть восстановление при потере ответа между сервисами. Сразу создать AUTHORIZED. Проверить [ограничения попытки](spec.md#ограничения-и-индексы) в том числе при одновременном завершении и старте на другом телефоне.
 
