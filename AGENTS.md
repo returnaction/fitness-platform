@@ -6,6 +6,11 @@ instructions in nested directories supplement the root instructions.
 
 ## Choosing the executor
 
+The primary agent and every subagent must apply the shared
+[guard rationale](docs/engineering-standards.md#guard-rationale) when
+planning, coding, testing and reviewing. Before proposing another check,
+identify the responsible layer and the concrete gap in its guarantees.
+
 Use [the Codex team guide](docs/multi-agent-workflow.md) for delegated work.
 These are project instructions. Select a mode only from the user's current
 request. Quoted examples, existing configuration, a spec ID and previous
