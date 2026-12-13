@@ -1,0 +1,240 @@
+{
+  "deviceId": "56dc835a-6c77-484b-9169-efb22be9db91",
+  "challenge": "u8T3kL9mR2wQ7xN4pZ6vH1sD5aF0jB8cE3gY7nK2qWs",
+  "publicKeySpki": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEvBCwHN8aVtFh0uLsCsNd_DM2L4hedjUOtguLcc2U6EM53IIAXNk4kbDEUxvftKBtrKir0O5p00dHXHk7oQCq7Q",
+  "vectors": [
+    {
+      "operation": 3,
+      "method": "POST",
+      "path": "/api/v1/video-proof/devices",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "registrationChallengeId": "c88be017-4990-44bf-9804-948392df2e6e",
+        "certificateChain": [
+          "MIIBQDCB56ADAgECAgEdMAoGCCqGSM49BAMCMCoxKDAmBgNVBAMMH1QwMDQgc3ludGhldGljIFRWUDEgdmVjdG9yIG9ubHkwHhcNMjYwMTAxMDAwMDAwWhcNMjcwMTAxMDAwMDAwWjAqMSgwJgYDVQQDDB9UMDA0IHN5bnRoZXRpYyBUVlAxIHZlY3RvciBvbmx5MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEvBCwHN8aVtFh0uLsCsNd_DM2L4hedjUOtguLcc2U6EM53IIAXNk4kbDEUxvftKBtrKir0O5p00dHXHk7oQCq7TAKBggqhkjOPQQDAgNIADBFAiEA57e9QpgVuszAk5bXlRo3ytmCIPHFiRUDyWTfldpEye4CIFGvWPH1dppSmIj-P5Z955XSCHzT40_Yi2d4GHcKLGF5"
+        ],
+        "signature": "MEUCIQCwBYbbajGcYLCRMZBnBSYrAM3GlTdMRrcxFI00bcU8NgIgAzw4l-tVNphvJ3wcsvba6fAPMYZ69P5L77F_QSh0eEM"
+      },
+      "signingBytes": "VklERU9fUFJPT0ZfREVWSUNFX1JFR0lTVFJBVElPTl9WMciL4BdJkES_mASUg5LfLm67xPeQv2ZHbBDvE3ilnq8fWwPloXSMHxwTeBjucrapa-YeUL6jlCCUW8NuV5pmivNrpczmKR_0zOEZoVOhI6qv",
+      "signingSha256": "r4GzxA3CV3U6a-EC5un2ANslLXgAKUTJgFwCUsS9oMk"
+    },
+    {
+      "operation": 5,
+      "method": "POST",
+      "path": "/api/v1/video-proof/capture-attempts/4da14c91-1794-43c6-aecf-da9eecdd2c66/start",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "signature": "MEUCIQCEIOHXd1hATxmYv4nylH8cgpee-TAeKl9Sr349eW0LMgIgOzOjxn0CcsLJAFSPjb1XV2mz8kCI1hLTUWcro5jifqc"
+      },
+      "signingBytes": "VklERU9fUFJPT0ZfQ0FQVFVSRV9TVEFSVF9WMU2hTJEXlEPGrs_anuzdLGZW3INabHdIS5Fp77Ir6duR",
+      "signingSha256": "lV6bXFZZ8ail3WRlf0yvkIZADGJlkCI9FE8guuuJ69c"
+    },
+    {
+      "operation": 6,
+      "method": "POST",
+      "path": "/api/v1/video-proof/capture-attempts/4da14c91-1794-43c6-aecf-da9eecdd2c66/prompts/a58d180e-8e50-4a8a-846d-f12dba47bd95/complete",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "signature": "MEUCIQDDR9ti8amTaN3IARXx_e9LgnjHDug1s0aIh2gGPsHEvQIgVv24RJO0QeG-kv2vbxN8mUEyRO2Iro_zySpkUNcKabE"
+      },
+      "signingBytes": "VklERU9fUFJPT0ZfUFJPTVBUX0NPTVBMRVRFX1YxTaFMkReUQ8auz9qe7N0sZqWNGA6OUEqKhG3xLbpHvZVW3INabHdIS5Fp77Ir6duR",
+      "signingSha256": "t3P15bm7cWZxZURXLb5Clk7DzemQhwOqSSrOEImkI8s"
+    },
+    {
+      "operation": 7,
+      "method": "POST",
+      "path": "/api/v1/video-proof/capture-attempts/4da14c91-1794-43c6-aecf-da9eecdd2c66/commitments",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "partNumber": -1,
+        "sizeBytes": 20000,
+        "durationMs": 0,
+        "sha256": "KLT0Gn8-5tjMhycttuCcbTVmVR_U0YcCsEGiFlgnKoU",
+        "previousCommitmentHash": null,
+        "signature": "MEQCIBIxmnQYPWmq1ymTP8Q0k7leEgJMYe2tm2qRpuPCVLsNAiBDTU-lCCDxAtZ6LEj8UcW9DYAPKxh5prQw7leSwtTncw"
+      },
+      "s3Checksum": "KLT0Gn8+5tjMhycttuCcbTVmVR/U0YcCsEGiFlgnKoU=",
+      "signingBytes": "VklERU9fUFJPT0ZfQ09NTUlUTUVOVF9WMU2hTJEXlEPGrs_anuzdLGZW3INabHdIS5Fp77Ir6duR_____wAAAAAAAE4gAAAAACi09Bp_PubYzIcnLbbgnG01ZlUf1NGHArBBohZYJyqFAA",
+      "signingSha256": "Ear3tueUA4aAPq6jRDgYLpKhXvGeM59Fktq-sgd-pPg"
+    },
+    {
+      "operation": 7,
+      "method": "POST",
+      "path": "/api/v1/video-proof/capture-attempts/4da14c91-1794-43c6-aecf-da9eecdd2c66/commitments",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "partNumber": 0,
+        "sizeBytes": 2350000,
+        "durationMs": 10000,
+        "sha256": "6xAPej9qRx45m3nfKzgtumpS1JdHbMGUIdAyIXqTR2c",
+        "previousCommitmentHash": "Ear3tueUA4aAPq6jRDgYLpKhXvGeM59Fktq-sgd-pPg",
+        "signature": "MEUCIQCaDOqDYlJV-ZZGZlErhbrt4B2IiW2hSpcwp48SsXkyggIgJbxKfJKViZTBEdiFFXplfI6FAp2pBbp0hd3mAMqQe3k"
+      },
+      "s3Checksum": "6xAPej9qRx45m3nfKzgtumpS1JdHbMGUIdAyIXqTR2c=",
+      "signingBytes": "VklERU9fUFJPT0ZfQ09NTUlUTUVOVF9WMU2hTJEXlEPGrs_anuzdLGZW3INabHdIS5Fp77Ir6duRAAAAAAAAAAAAI9uwAAAnEOsQD3o_akceOZt53ys4LbpqUtSXR2zBlCHQMiF6k0dnARGq97bnlAOGgD6uo0Q4GC6SoV7xnjOfRZLavrIHfqT4",
+      "signingSha256": "uwL6k7fPAHH0b-6r2cVZiBVmid5eJjyasvmYbA31qes"
+    },
+    {
+      "operation": 8,
+      "method": "POST",
+      "path": "/api/v1/video-proof/capture-attempts/4da14c91-1794-43c6-aecf-da9eecdd2c66/final-prompt",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "signature": "MEUCIQC42fNoowpnFLqiDEI3B3Dqy1QlCCNhPwXIEEeS6B4a7AIgUjucySbeElPgTLc4ZUlQxBAytFKPuzbDOffLnmsexNU"
+      },
+      "signingBytes": "VklERU9fUFJPT0ZfRklOQUxfUFJPTVBUX1YxTaFMkReUQ8auz9qe7N0sZlbcg1psd0hLkWnvsivp25E",
+      "signingSha256": "WPvXjvX6XumTJeA_HsLP5cekQ-wpiPR9wjchXdKlgQI"
+    },
+    {
+      "operation": 7,
+      "method": "POST",
+      "path": "/api/v1/video-proof/capture-attempts/4da14c91-1794-43c6-aecf-da9eecdd2c66/commitments",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "partNumber": 1,
+        "sizeBytes": 2350000,
+        "durationMs": 8000,
+        "sha256": "UztnYZgVqfgGeJMDzndi790h03gtPwBW426kGzL97UQ",
+        "previousCommitmentHash": "uwL6k7fPAHH0b-6r2cVZiBVmid5eJjyasvmYbA31qes",
+        "signature": "MEUCICh2Hseyv3m_SQwz2yHVqIQnR8FuCzMdeQ4O7-i0c6BKAiEA6LNx3RDecBJU85-MqAxgmjCdbUIGDMvFJtsJMVaVVFY"
+      },
+      "s3Checksum": "UztnYZgVqfgGeJMDzndi790h03gtPwBW426kGzL97UQ=",
+      "signingBytes": "VklERU9fUFJPT0ZfQ09NTUlUTUVOVF9WMU2hTJEXlEPGrs_anuzdLGZW3INabHdIS5Fp77Ir6duRAAAAAQAAAAAAI9uwAAAfQFM7Z2GYFan4BniTA853Yu_dIdN4LT8AVuNupBsy_e1EAbsC-pO3zwBx9G_uq9nFWYgVZoneXiY8mrL5mGwN9anr",
+      "signingSha256": "2icD9V2LzF111F7bNtpDUsP7CGx3Ph4yu-gQrPP2xcs"
+    },
+    {
+      "operation": 9,
+      "method": "POST",
+      "path": "/api/v1/video-proof/capture-attempts/4da14c91-1794-43c6-aecf-da9eecdd2c66/finish",
+      "headers": {
+        "Content-Type": "application/json",
+        "Idempotency-Key": "c96af782-c302-4d61-9a05-002fa2540fe4"
+      },
+      "body": {
+        "manifest": {
+          "attemptId": "4da14c91-1794-43c6-aecf-da9eecdd2c66",
+          "deviceId": "56dc835a-6c77-484b-9169-efb22be9db91",
+          "finalPromptId": "b74e9652-e72b-43c6-824d-f12dba47bd95",
+          "mediaPartCount": 2,
+          "totalDurationMs": 18000,
+          "totalBytes": 4720000,
+          "lastCommitmentHash": "2icD9V2LzF111F7bNtpDUsP7CGx3Ph4yu-gQrPP2xcs",
+          "parts": [
+            {
+              "partNumber": -1,
+              "commitmentHash": "Ear3tueUA4aAPq6jRDgYLpKhXvGeM59Fktq-sgd-pPg"
+            },
+            {
+              "partNumber": 0,
+              "commitmentHash": "uwL6k7fPAHH0b-6r2cVZiBVmid5eJjyasvmYbA31qes"
+            },
+            {
+              "partNumber": 1,
+              "commitmentHash": "2icD9V2LzF111F7bNtpDUsP7CGx3Ph4yu-gQrPP2xcs"
+            }
+          ]
+        },
+        "signature": "MEUCIQCuAP78c3njQPS8DiCJlsvyl1OcHbsxtlakgg9Ne9WqigIgbJ-Z7tFL3jSIR8k3gurKzmXASZlsh9xhMTTRU4RPpDE"
+      },
+      "signingBytes": "VklERU9fUFJPT0ZfRklOSVNIX1YxTaFMkReUQ8auz9qe7N0sZlbcg1psd0hLkWnvsivp25G3TpZS5ytDxoJN8S26R72VAAAAAgAAAAAAAEZQAAAAAABIBYDaJwP1XYvMXXXUXts22kNSw_sIbHc-HjK76BCs8_bFywAAAAP_____Ear3tueUA4aAPq6jRDgYLpKhXvGeM59Fktq-sgd-pPgAAAAAuwL6k7fPAHH0b-6r2cVZiBVmid5eJjyasvmYbA31qesAAAAB2icD9V2LzF111F7bNtpDUsP7CGx3Ph4yu-gQrPP2xcs",
+      "signingSha256": "nv1rJpQIwevy4zr11fkSax6zP1IauhQ_954KQmKNDnw"
+    },
+    {
+      "operation": 10,
+      "method": "POST",
+      "path": "/api/v1/video-proof/capture-attempts/4da14c91-1794-43c6-aecf-da9eecdd2c66/abort",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "reason": "USER_CANCELLED",
+        "signature": "MEUCIQCiNe8MNW0X_R1c26Vwz--3d9OA-CIHNz8a___1GjszBAIgSkmo2jy3ukLpaTlj59sz7Pa-uQ89YLYj1Ooy1LPE0LU"
+      },
+      "signingBytes": "VklERU9fUFJPT0ZfQUJPUlRfVjFNoUyRF5RDxq7P2p7s3SxmVtyDWmx3SEuRae-yK-nbkVVTRVJfQ0FOQ0VMTEVE",
+      "signingSha256": "EUDe88NMkHhj0p7vCxAwNy_570s0W88K_j2v9359Jjs"
+    },
+    {
+      "operation": 11,
+      "method": "GET",
+      "path": "/api/v1/video-proof/capture-attempts/4da14c91-1794-43c6-aecf-da9eecdd2c66",
+      "headers": {
+        "X-Device-Id": "56dc835a-6c77-484b-9169-efb22be9db91",
+        "X-Device-Signature": "MEUCIQDYynB9spnowNODVBEkOaZgQMqenfErH-LMAQgu1qfaFAIgIAZ6FHV-G24h23ZefsqwtSkwKbG4_DxyvNUcDxVwZLU"
+      },
+      "body": null,
+      "rawBody": "",
+      "signingBytes": "VklERU9fUFJPT0ZfUkVRVUVTVF9WMQtW3INabHdIS5Fp77Ir6duRTaFMkReUQ8auz9qe7N0sZuOwxEKY_BwUmvv0yJlvuSQnrkHkZJuTTKSVmRt4UrhV",
+      "signingSha256": "OBuhYXL2Xe1wXovtsHo_EIbMNgHLCCyoza3IPBO_qJo"
+    },
+    {
+      "operation": 12,
+      "method": "POST",
+      "path": "/api/v1/video-proof/submissions/f79c0cee-26ac-47a1-933a-8fd6889bbf97/upload-urls",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Device-Id": "56dc835a-6c77-484b-9169-efb22be9db91",
+        "X-Device-Signature": "MEQCIHN-fCVa4g_DrZyhcmRkX91tsOHk8MryVhg4OJbGwYHKAiBFIuSA7flK2ExIQGoQ47tSMh5y9juRZctUAPOcOpSfSQ"
+      },
+      "body": {
+        "partNumbers": [
+          -1,
+          0
+        ]
+      },
+      "rawBody": "{\"partNumbers\":[-1,0]}",
+      "signingBytes": "VklERU9fUFJPT0ZfUkVRVUVTVF9WMQxW3INabHdIS5Fp77Ir6duR95wM7iasR6GTOo_WiJu_l8FxvMo-Q8mGPUh6u9j1hVSHgmYjT9Xy0t0F9gZymuCL",
+      "signingSha256": "LXtJYSG0QdJANCEileqyU4QpFf3pxKdW90xMY1bqlys"
+    },
+    {
+      "operation": 13,
+      "method": "POST",
+      "path": "/api/v1/video-proof/submissions/f79c0cee-26ac-47a1-933a-8fd6889bbf97/confirm-parts",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Device-Id": "56dc835a-6c77-484b-9169-efb22be9db91",
+        "X-Device-Signature": "MEQCIB8opY7R33kTR4xteHjGhuoiW-xD3Z2ZNqoqF5dn8U5uAiAv2zpB0xwLbUUTkV2b_SPvK1pyeWvuR4Zo98PNhmN43w"
+      },
+      "body": {
+        "parts": [
+          {
+            "partNumber": 0,
+            "versionId": "v-00001"
+          },
+          {
+            "partNumber": 1
+          }
+        ]
+      },
+      "rawBody": "{\"parts\":[{\"partNumber\":0,\"versionId\":\"v-00001\"},{\"partNumber\":1}]}",
+      "signingBytes": "VklERU9fUFJPT0ZfUkVRVUVTVF9WMQ1W3INabHdIS5Fp77Ir6duR95wM7iasR6GTOo_WiJu_lyxkLKfS3U9iRShgffVenDLvqcrZwBZLmcpgOhYu4V35",
+      "signingSha256": "RWFIuHyuIHLI3oOZsrPsHiGwKB5MQ68I6VGQuKf5CE0"
+    },
+    {
+      "operation": 14,
+      "method": "GET",
+      "path": "/api/v1/video-proof/submissions/f79c0cee-26ac-47a1-933a-8fd6889bbf97",
+      "headers": {
+        "X-Device-Id": "56dc835a-6c77-484b-9169-efb22be9db91",
+        "X-Device-Signature": "MEYCIQDeaf52GyEpcNSYK4iMh_Ola6PNhxFFWE-0hBXj4wRGrAIhAOckgL3ONUNOvN2itgmRwSTdiTwGwkft7hG26bYeABTu"
+      },
+      "body": null,
+      "rawBody": "",
+      "signingBytes": "VklERU9fUFJPT0ZfUkVRVUVTVF9WMQ5W3INabHdIS5Fp77Ir6duR95wM7iasR6GTOo_WiJu_l-OwxEKY_BwUmvv0yJlvuSQnrkHkZJuTTKSVmRt4UrhV",
+      "signingSha256": "yls6EgU5BON4yrl6sVP-M7wL4h_n0r0j2Q36hw4142s"
+    }
+  ]
+}

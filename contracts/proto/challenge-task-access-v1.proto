@@ -1,0 +1,111 @@
+syntax = "proto3";
+
+package fitness.challenge.task.access.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_package = "io.github.returnaction.fitness.contracts.challenge.task.access.v1";
+option java_outer_classname = "ChallengeTaskAccessV1Proto";
+
+// Владелец — Challenge. Вызов по mTLS разрешён только Video Proof с правом на метод.
+// Отказ аутентификации — UNAUTHENTICATED, недостаточно прав — PERMISSION_DENIED.
+// Все ID — строки UUID. В запросах обязательны все поля, user_id берётся из
+// проверенной сессии. Некорректный запрос получает статус INVALID_ARGUMENT.
+service ChallengeTaskAccessService {
+  // Чтение без резервирования права. Для чужого или отсутствующего задания
+  // возвращается статус NOT_FOUND. Новая попытка требует повторного чтения.
+  rpc CheckTaskAccess(CheckTaskAccessRequest) returns (CheckTaskAccessResponse);
+
+  // Video Proof вызывает после фиксации SEALED. Challenge возвращает разрешение
+  // только после commit. При потере ответа повторить те же четыре ID, даже
+  // после дедлайна. Уже выданное разрешение сохраняет исходные ID и сроки.
+  rpc BeginProofUpload(BeginProofUploadRequest) returns (BeginProofUploadResponse);
+}
+
+message CheckTaskAccessRequest {
+  string user_id = 1;
+  string task_id = 2;
+}
+
+message CheckTaskAccessResponse {
+  // При gRPC OK обязательны известное ненулевое решение и время его принятия.
+  TaskAccessDecision decision = 1;
+  google.protobuf.Timestamp server_time = 2;
+  // Оба поля обязательны при ALLOWED и отсутствуют при остальных решениях.
+  google.protobuf.Timestamp deadline_at = 3;
+  optional string challenge_id = 4;
+}
+
+enum TaskAccessDecision {
+  TASK_ACCESS_DECISION_UNSPECIFIED = 0;
+  ALLOWED = 1;
+  // Задание сейчас недоступно игроку. Транспортный статус UNAVAILABLE
+  // означает технический сбой, при котором решение неизвестно.
+  UNAVAILABLE = 2;
+  DEADLINE_PASSED = 3;
+}
+
+message BeginProofUploadRequest {
+  // Ключ повтора, сохранённый в begin_operation_id вместе с pending_submission_id.
+  string operation_id = 1;
+  string submission_id = 2;
+  string task_id = 3;
+  string user_id = 4;
+}
+
+message BeginProofUploadResponse {
+  // При gRPC OK обязательны исходный operation_id и известный ненулевой outcome.
+  string operation_id = 1;
+  BeginProofUploadOutcome outcome = 2;
+  // Полностью заполнено только для AUTHORIZED. При других исходах поле отсутствует.
+  ProofUploadAuthorization authorization = 3;
+}
+
+enum BeginProofUploadOutcome {
+  BEGIN_PROOF_UPLOAD_OUTCOME_UNSPECIFIED = 0;
+  AUTHORIZED = 1;
+  TASK_NOT_FOUND = 2;
+  TASK_UNAVAILABLE = 3;
+  TASK_DEADLINE_PASSED = 4;
+  // По этому заданию участнику выдано разрешение с другими идентификаторами.
+  UPLOAD_ALREADY_STARTED = 5;
+  // operation_id или submission_id относится к иному запросу.
+  OPERATION_ID_CONFLICT = 6;
+}
+
+message ProofUploadAuthorization {
+  string authorization_id = 1;
+  string submission_id = 2;
+  string challenge_id = 3;
+  string participant_id = 4;
+  string task_id = 5;
+  // Время решения Challenge строго раньше срока задания.
+  google.protobuf.Timestamp upload_started_at = 6;
+  google.protobuf.Timestamp task_deadline_at = 7;
+  // Срок задания плюс час, независимо от времени повтора.
+  google.protobuf.Timestamp upload_deadline_at = 8;
+  // Версия формата передачи снимка в этом контракте равна 1.
+  int32 task_snapshot_version = 9;
+  ProofTaskSnapshot task_snapshot = 10;
+}
+
+// Для первой выдачи и повтора Challenge собирает снимок по task_id.
+// День берётся из challenge_days, остальные поля — из опубликованных
+// exercise_snapshot и target_snapshot без обращения к текущему каталогу.
+message ProofTaskSnapshot {
+  int32 day_number = 1;
+  int32 exercise_id = 2;
+  int32 variation_id = 3;
+  string exercise_name = 4;
+  string variation_name = 5;
+  string description = 6;
+  string instructions = 7;
+  ProofTaskTarget target = 8;
+}
+
+message ProofTaskTarget {
+  string metric = 1;
+  int64 value = 2;
+  string unit = 3;
+}

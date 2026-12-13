@@ -25,9 +25,20 @@
 ссылаются оба описания. Внутренние межсервисные операции публикуются через
 Gateway только при наличии отдельного клиентского контракта.
 
+Проект 029 на согласовании — [Video Proof HTTP v1](openapi/video-proof-v1.yaml),
+[Challenge Task Access gRPC v1](proto/challenge-task-access-v1.proto),
+[примеры подписей](examples/video-proof-v1/). Новые маршруты и RPC пока не реализованы.
+Версия 0.1.2 grpc-contracts добавляет два метода нового сервиса. Существующие клиенты
+остаются на своих версиях до подключения новых RPC. Пока пять сервисов используют
+0.1.1, [совместимая сборка](grpc-contracts/legacy/pom.xml) генерирует прежний набор
+из тех же пяти файлов по явному списку. Профиль корня включается при наличии этого POM.
+Иначе чистая сборка Maven потребовала бы неопубликованный JAR 0.1.1.
+Не включать новые протоколы в этот список. После перехода последнего потребителя
+удалить профиль и сборку 0.1.1.
+
 Текущие контракты:
 
-- [Challenge REST API v1](openapi/challenge-v1.yaml) — публикация PUBLIC (021), список доступных челленджей, подробная карточка и вступление (024), чтение результата своей операции и личный список текущих челленджей (026).
+- [Challenge REST API v1](openapi/challenge-v1.yaml) — публикация PUBLIC (021), список доступных челленджей, подробная карточка и вступление (024), чтение результата своей операции и личный список текущих челленджей (026), задания текущего дня (028).
 
 - [Coins own-wallet and daily-reward REST API v1](openapi/coins-wallet-v1.yaml) — баланс Spec 017 и ежедневная награда; runtime реализован, сквозная проверка через Gateway в работе;
 
@@ -129,6 +140,8 @@ python -m pip install -r contracts/openapi/requirements-validation.txt
 python -m openapi_spec_validator contracts/openapi/accounts-profile-v1.yaml
 python -m openapi_spec_validator contracts/openapi/challenge-v1.yaml
 python -m openapi_spec_validator contracts/openapi/coins-wallet-v1.yaml
+python -m openapi_spec_validator contracts/openapi/video-proof-v1.yaml
+python contracts/openapi/verify_video_proof.py
 python -m openapi_spec_validator contracts/openapi/gateway-v1.yaml
 python -m openapi_spec_validator contracts/openapi/identity-auth-v1.yaml
 ```

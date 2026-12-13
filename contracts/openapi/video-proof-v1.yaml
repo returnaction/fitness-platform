@@ -1,0 +1,1760 @@
+openapi: 3.1.0
+info:
+  title: Fitness Video Proof API
+  version: 1.0.0
+  description: |
+    Проект контракта 029. Управляющие запросы проходят через Gateway без query string.
+    Gateway проверяет Bearer и сессию. Video Proof проверяет владельца по доверенному контексту.
+    Для своей попытки использовать ключ исходной регистрации. Чужой ресурс неотличим от отсутствующего.
+    Повторы требуют повторной авторизации. Не журналировать ключи, подписи, сертификаты и подписанные ссылки.
+    Для всех подписей префикс ASCII, UUID по 16 байт в сетевом порядке, int32 и int64 со знаком,
+    старший байт первым. Конкатенация без разделителей. Хеши по 32 байта. JSON использует Base64URL
+    без дополнения, заголовок S3 использует стандартный Base64. Моменты времени передаются в UTC.
+    В операциях 11–14 подписать VIDEO_PROOF_REQUEST_V1 + номер операции одним байтом + deviceId +
+    UUID ресурса из пути + SHA-256 исходных байтов тела (для GET хеш пустой последовательности).
+    Номер определяет метод и шаблон пути. Gateway сохраняет байты. Повтор с изменённой партией подписать заново.
+    После отзыва ключа разрешено только подписанное чтение 11 и 14 для восстановления результата.
+    В STRICT ранее зарегистрированный в LOCAL ключ получает 409 device_registration_required на командах 3–10, 12 и 13.
+    Операции 12 и 13 требуют уникальных номеров из манифеста в пределах maxPartsPerRequest.
+    Проверять всю партию до обработки. Временный сбой не подтверждает утрату или доставку данных.
+    Точные примеры подписей и тел — contracts/examples/video-proof-v1/vectors.json.
+    Сертификат примера синтетический и не доказывает Android Key Attestation. URL примера не действует.
+servers:
+  - url: http://127.0.0.1:8088
+    description: Local Gateway
+tags:
+  - name: Video Proof
+    description: Съёмка и доставка фрагментов без оценки задания.
+paths:
+  /api/v1/video-proof/tasks/{taskId}/preparation:
+    $ref: '#/components/pathItems/TaskPreparation'
+  /api/v1/video-proof/devices/registration-challenges:
+    $ref: '#/components/pathItems/RegistrationChallenges'
+  /api/v1/video-proof/devices:
+    $ref: '#/components/pathItems/Devices'
+  /api/v1/video-proof/capture-attempts:
+    $ref: '#/components/pathItems/CaptureAttempts'
+  /api/v1/video-proof/capture-attempts/{attemptId}/start:
+    $ref: '#/components/pathItems/CaptureStart'
+  /api/v1/video-proof/capture-attempts/{attemptId}/prompts/{promptId}/complete:
+    $ref: '#/components/pathItems/InitialComplete'
+  /api/v1/video-proof/capture-attempts/{attemptId}/commitments:
+    $ref: '#/components/pathItems/Commitments'
+  /api/v1/video-proof/capture-attempts/{attemptId}/final-prompt:
+    $ref: '#/components/pathItems/FinalPrompt'
+  /api/v1/video-proof/capture-attempts/{attemptId}/finish:
+    $ref: '#/components/pathItems/CaptureFinish'
+  /api/v1/video-proof/capture-attempts/{attemptId}/abort:
+    $ref: '#/components/pathItems/CaptureAbort'
+  /api/v1/video-proof/capture-attempts/{attemptId}:
+    $ref: '#/components/pathItems/CaptureAttempt'
+  /api/v1/video-proof/submissions/{submissionId}/upload-urls:
+    $ref: '#/components/pathItems/UploadUrls'
+  /api/v1/video-proof/submissions/{submissionId}/confirm-parts:
+    $ref: '#/components/pathItems/ConfirmParts'
+  /api/v1/video-proof/submissions/{submissionId}:
+    $ref: '#/components/pathItems/Submission'
+components:
+  securitySchemes:
+    BearerAccess:
+      $ref: './identity-auth-v1.yaml#/components/securitySchemes/BearerAccess'
+  pathItems:
+    TaskPreparation:
+      get:
+        tags: [Video Proof]
+        operationId: getTaskPreparation
+        summary: Определить следующий экран для задания
+        description: >-
+          Повтор только читает текущее состояние. PREVIEW не резервирует право. После SEALED ждать разрешения с
+          attemptId, при разрешённой передаче возобновлять её до срока. После срока незавершённая передача даёт
+          VERIFYING до выяснения исхода. После окончательного отказа возвращать 409 без пересъёмки.
+        security: [{BearerAccess: []}]
+        parameters:
+          - {$ref: '#/components/parameters/TaskId'}
+        responses:
+          '200':
+            description: Успешное выполнение или повтор.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema: {$ref: '#/components/schemas/TaskPreparationResponse'}
+                example:
+                  {
+                    "taskId": "c58e1a60-9c4c-4c94-922e-b56fed705380",
+                    "nextAction": "PREVIEW",
+                    "serverTime": "2026-12-13T16:00:00Z",
+                    "deadlineAt": "2026-12-13T16:05:00Z",
+                    "maxDurationSeconds": 600
+                  }
+          '400': {$ref: '#/components/responses/InvalidRequest'}
+          '401': {$ref: '#/components/responses/InvalidAccessToken'}
+          '404':
+            description: task_not_found.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema:
+                  $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+                  properties: {error: {properties: {code: {enum: [task_not_found]}}}}
+          '409':
+            description: task_unavailable, task_deadline_passed, upload_deadline_passed, integrity_check_failed, proof_upload_denied, capture_already_active.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema:
+                  $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+                  properties: {error: {properties: {code: {enum: [task_unavailable, task_deadline_passed, upload_deadline_passed, integrity_check_failed, proof_upload_denied, capture_already_active]}}}}
+          '429': {$ref: '#/components/responses/RateLimit'}
+          '503': {$ref: '#/components/responses/Unavailable'}
+    RegistrationChallenges:
+      post:
+        tags: [Video Proof]
+        operationId: createDeviceRegistrationChallenge
+        summary: Выдать одноразовое значение регистрации
+        description: >-
+          Без тела. Срок по умолчанию 5 минут. До 10 новых значений за скользящий час на аккаунт. Повтор с прежним
+          ключом не расходует квоту, не продлевает срок и возвращает те же байты. Погашение приоритетнее истечения.
+          После истечения неиспользованного значения нужны новый ключ запроса и новая пара ключей устройства.
+        security: [{BearerAccess: []}]
+        parameters:
+          - {$ref: '#/components/parameters/IdempotencyKey'}
+        responses:
+          '200':
+            description: Подтверждённый повтор.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema: {$ref: '#/components/schemas/RegistrationChallengeResponse'}
+                example:
+                  {
+                    "registrationChallengeId": "c88be017-4990-44bf-9804-948392df2e6e",
+                    "challenge": "u8T3kL9mR2wQ7xN4pZ6vH1sD5aF0jB8cE3gY7nK2qWs",
+                    "expiresAt": "2026-12-13T05:05:00Z"
+                  }
+          '201':
+            description: Выдано новое значение.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema: {$ref: '#/components/schemas/RegistrationChallengeResponse'}
+                example:
+                  {
+                    "registrationChallengeId": "c88be017-4990-44bf-9804-948392df2e6e",
+                    "challenge": "u8T3kL9mR2wQ7xN4pZ6vH1sD5aF0jB8cE3gY7nK2qWs",
+                    "expiresAt": "2026-12-13T05:05:00Z"
+                  }
+          '400': {$ref: '#/components/responses/InvalidRequest'}
+          '401': {$ref: '#/components/responses/InvalidAccessToken'}
+          '409':
+            description: registration_challenge_consumed.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema:
+                  $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+                  properties: {error: {properties: {code: {enum: [registration_challenge_consumed]}}}}
+          '410': {$ref: '#/components/responses/ChallengeExpired'}
+          '429': {$ref: '#/components/responses/RegistrationRateLimit'}
+          '503': {$ref: '#/components/responses/Unavailable'}
+    Devices:
+      post:
+        tags: [Video Proof]
+        operationId: registerCaptureDevice
+        summary: Зарегистрировать ключ Android
+        description: >-
+          Тело до 65 536 байт. Подпись VIDEO_PROOF_DEVICE_REGISTRATION_V1 + registrationChallengeId + challenge (32
+          байта) + SHA-256 DER SubjectPublicKeyInfo. Проверить цепочку, challenge и подпись. STRICT требует доверенного
+          корня, проверки отзыва, TEE или StrongBox и разрешённых пакета и подписи APK. LOCAL допустим только на
+          изолированном стенде. Автоматического понижения нет. Создание и погашение атомарны. Для того же владельца,
+          значения и ключа при ACTIVE и совместимом режиме вернуть прежнюю регистрацию даже после истечения, пока запись
+          хранится. После удаления значения и потери ответа нужна новая регистрация. Квота выдачи не расходуется. В
+          STRICT повтор регистрации LOCAL требует новой регистрации. Отдельно до 10 запросов в минутном окне на игрока
+          на экземпляр сервиса, включая повторы.
+        security: [{BearerAccess: []}]
+        requestBody:
+          required: true
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RegisterDeviceRequest'}
+              example:
+                {
+                  "registrationChallengeId": "c88be017-4990-44bf-9804-948392df2e6e",
+                  "certificateChain": [
+                    "MIIBQDCB56ADAgECAgEdMAoGCCqGSM49BAMCMCoxKDAmBgNVBAMMH1QwMDQgc3ludGhldGljIFRWUDEgdmVjdG9yIG9ubHkwHhcNMjYwMTAxMDAwMDAwWhcNMjcwMTAxMDAwMDAwWjAqMSgwJgYDVQQDDB9UMDA0IHN5bnRoZXRpYyBUVlAxIHZlY3RvciBvbmx5MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEvBCwHN8aVtFh0uLsCsNd_DM2L4hedjUOtguLcc2U6EM53IIAXNk4kbDEUxvftKBtrKir0O5p00dHXHk7oQCq7TAKBggqhkjOPQQDAgNIADBFAiEA57e9QpgVuszAk5bXlRo3ytmCIPHFiRUDyWTfldpEye4CIFGvWPH1dppSmIj-P5Z955XSCHzT40_Yi2d4GHcKLGF5"
+                  ],
+                  "signature": "MEUCIQCwBYbbajGcYLCRMZBnBSYrAM3GlTdMRrcxFI00bcU8NgIgAzw4l-tVNphvJ3wcsvba6fAPMYZ69P5L77F_QSh0eEM"
+                }
+        responses:
+          '200':
+            description: Подтверждённый повтор.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema: {$ref: '#/components/schemas/RegisterDeviceResponse'}
+                example:
+                  {
+                    "deviceId": "56dc835a-6c77-484b-9169-efb22be9db91",
+                    "status": "ACTIVE",
+                    "registeredAt": "2026-12-13T05:00:03Z"
+                  }
+          '201':
+            description: Устройство зарегистрировано.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema: {$ref: '#/components/schemas/RegisterDeviceResponse'}
+                example:
+                  {
+                    "deviceId": "56dc835a-6c77-484b-9169-efb22be9db91",
+                    "status": "ACTIVE",
+                    "registeredAt": "2026-12-13T05:00:03Z"
+                  }
+          '400': {$ref: '#/components/responses/InvalidRequest'}
+          '401': {$ref: '#/components/responses/InvalidAccessToken'}
+          '404':
+            description: registration_challenge_not_found.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema:
+                  $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+                  properties: {error: {properties: {code: {enum: [registration_challenge_not_found]}}}}
+          '409':
+            description: registration_challenge_consumed, device_key_already_registered, device_revoked, device_registration_required.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema:
+                  $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+                  properties: {error: {properties: {code: {enum: [registration_challenge_consumed, device_key_already_registered, device_revoked, device_registration_required]}}}}
+          '410': {$ref: '#/components/responses/ChallengeExpired'}
+          '413':
+            description: request_too_large.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema:
+                  $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+                  properties: {error: {properties: {code: {enum: [request_too_large]}}}}
+          '422':
+            description: invalid_device_signature, device_attestation_failed.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema:
+                  $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+                  properties: {error: {properties: {code: {enum: [invalid_device_signature, device_attestation_failed]}}}}
+          '429': {$ref: '#/components/responses/RegistrationRateLimit'}
+          '503':
+            description: attestation_unavailable, service_unavailable.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema:
+                  $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+                  properties: {error: {properties: {code: {enum: [attestation_unavailable, service_unavailable]}}}}
+    CaptureAttempts:
+      post:
+        tags: [Video Proof]
+        operationId: createCaptureAttempt
+        summary: Разрешить новую попытку записи
+        description: >-
+          Для новой записи проверить устройство и допуск Challenge. После блокировки требуется не менее 60 секунд до
+          deadlineAt, при достижении дедлайна приоритет у task_deadline_passed. В STRICT для регистрации LOCAL вернуть
+          device_registration_required. Один игрок и ключ с теми же taskId и deviceId получают ту же попытку с текущим
+          состоянием и исходными настройками без нового допуска. Срок запуска — минимум из дедлайна и времени создания
+          плюс cameraStartTimeoutSeconds.
+        security: [{BearerAccess: []}]
+        parameters:
+          - {$ref: '#/components/parameters/IdempotencyKey'}
+        requestBody:
+          required: true
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CreateCaptureAttemptRequest'}
+              example:
+                {
+                  "taskId": "c58e1a60-9c4c-4c94-922e-b56fed705380",
+                  "deviceId": "56dc835a-6c77-484b-9169-efb22be9db91"
+                }
+        responses:
+          '200':
+            description: Подтверждённый повтор.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema: {$ref: '#/components/schemas/CaptureAttemptResponse'}
+                example:
+                  {
+                    "attemptId": "4da14c91-1794-43c6-aecf-da9eecdd2c66",
+                    "state": "AUTHORIZED",
+                    "taskDeadlineAt": "2026-12-13T16:05:00Z",
+                    "serverTime": "2026-12-13T16:04:00Z",
+                    "cameraStartDeadlineAt": "2026-12-13T16:04:30Z",
+                    "captureSettings": {
+                      "maxDurationSeconds": 600,
+                      "finishGracePeriodSeconds": 30,
+                      "fragmentDurationSeconds": 10,
+                      "maxCommitmentAgeSeconds": 10,
+                      "maxInitSizeBytes": 1000000,
+                      "maxMediaPartSizeBytes": 10000000,
+                      "cameraStartTimeoutSeconds": 30,
+                      "initialPromptTimeoutSeconds": 10,
+                      "countdownSeconds": 3,
+                      "networkTimeoutSeconds": 30,
+                      "warningBeforeEndSeconds": 60,
+                      "videoWidth": 1280,
+                      "videoHeight": 720,
+                      "videoBitrate": 2000000,
+                      "audioBitrate": 96000,
+                      "frameRate": 30
+                    }
+                  }
+          '201':
+            description: Попытка создана в AUTHORIZED.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema: {$ref: '#/components/schemas/CaptureAttemptResponse'}
+                example:
+                  {
+                    "attemptId": "4da14c91-1794-43c6-aecf-da9eecdd2c66",
+                    "state": "AUTHORIZED",
+                    "taskDeadlineAt": "2026-12-13T16:05:00Z",
+                    "serverTime": "2026-12-13T16:04:00Z",
+                    "cameraStartDeadlineAt": "2026-12-13T16:04:30Z",
+                    "captureSettings": {
+                      "maxDurationSeconds": 600,
+                      "finishGracePeriodSeconds": 30,
+                      "fragmentDurationSeconds": 10,
+                      "maxCommitmentAgeSeconds": 10,
+                      "maxInitSizeBytes": 1000000,
+                      "maxMediaPartSizeBytes": 10000000,
+                      "cameraStartTimeoutSeconds": 30,
+                      "initialPromptTimeoutSeconds": 10,
+                      "countdownSeconds": 3,
+                      "networkTimeoutSeconds": 30,
+                      "warningBeforeEndSeconds": 60,
+                      "videoWidth": 1280,
+                      "videoHeight": 720,
+                      "videoBitrate": 2000000,
+                      "audioBitrate": 96000,
+                      "frameRate": 30
+                    }
+                  }
+          '400': {$ref: '#/components/responses/InvalidRequest'}
+          '401': {$ref: '#/components/responses/InvalidAccessToken'}
+          '404':
+            description: device_not_found, task_not_found.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema:
+                  $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+                  properties: {error: {properties: {code: {enum: [device_not_found, task_not_found]}}}}
+          '409':
+            description: device_revoked, device_registration_required, capture_already_active, submission_already_exists, insufficient_time_to_start, task_deadline_passed, task_unavailable, idempotency_conflict.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema:
+                  $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+                  properties: {error: {properties: {code: {enum: [device_revoked, device_registration_required, capture_already_active, submission_already_exists, insufficient_time_to_start, task_deadline_passed, task_unavailable, idempotency_conflict]}}}}
+          '429': {$ref: '#/components/responses/RateLimit'}
+          '503': {$ref: '#/components/responses/Unavailable'}
+    CaptureStart:
+      post:
+        tags: [Video Proof]
+        operationId: startCapture
+        summary: Зафиксировать начало съёмки и выдать INITIAL
+        description: >-
+          Подпись VIDEO_PROOF_CAPTURE_START_V1 + attemptId + deviceId. После первого кадра и звука перейти из AUTHORIZED
+          строго до cameraStartDeadlineAt. Вместе сохранить startedAt и случайный INITIAL с тем же issuedAt. Повтор в
+          CAPTURING по attemptId возвращает прежние данные даже после срока запуска, без продления активности. При
+          потере ответа повторять до initialPromptTimeoutSeconds от запуска захвата.
+        security: [{BearerAccess: []}]
+        parameters:
+          - {$ref: '#/components/parameters/AttemptId'}
+        requestBody:
+          required: true
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SignedCaptureRequest'}
+              example:
+                {
+                  "signature": "MEUCIQCEIOHXd1hATxmYv4nylH8cgpee-TAeKl9Sr349eW0LMgIgOzOjxn0CcsLJAFSPjb1XV2mz8kCI1hLTUWcro5jifqc"
+                }
+        responses:
+          '200':
+            description: Успешное выполнение или повтор.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema: {$ref: '#/components/schemas/StartCaptureResponse'}
+                example:
+                  {
+                    "attemptId": "4da14c91-1794-43c6-aecf-da9eecdd2c66",
+                    "state": "CAPTURING",
+                    "startedAt": "2026-12-13T16:04:02Z",
+                    "serverTime": "2026-12-13T16:04:02Z",
+                    "prompt": {
+                      "promptId": "a58d180e-8e50-4a8a-846d-f12dba47bd95",
+                      "phase": "INITIAL",
+                      "action": "RAISE_OPEN_PALM",
+                      "issuedAt": "2026-12-13T16:04:02Z"
+                    }
+                  }
+          '400': {$ref: '#/components/responses/InvalidRequest'}
+          '401': {$ref: '#/components/responses/InvalidAccessToken'}
+          '404':
+            description: capture_attempt_not_found.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema:
+                  $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+                  properties: {error: {properties: {code: {enum: [capture_attempt_not_found]}}}}
+          '409':
+            description: device_revoked, capture_start_timeout, capture_attempt_aborted, capture_attempt_failed, invalid_capture_state, device_registration_required.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema:
+                  $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+                  properties: {error: {properties: {code: {enum: [device_revoked, capture_start_timeout, capture_attempt_aborted, capture_attempt_failed, invalid_capture_state, device_registration_required]}}}}
+          '422':
+            description: invalid_device_signature.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema:
+                  $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+                  properties: {error: {properties: {code: {enum: [invalid_device_signature]}}}}
+          '429': {$ref: '#/components/responses/RateLimit'}
+          '503': {$ref: '#/components/responses/Unavailable'}
+    InitialComplete:
+      post:
+        tags: [Video Proof]
+        operationId: completeInitialPrompt
+        summary: Зафиксировать ручное подтверждение INITIAL
+        description: >-
+          Подпись VIDEO_PROOF_PROMPT_COMPLETE_V1 + attemptId + promptId + deviceId. Первое подтверждение только в
+          CAPTURING в пределах сроков. Повтор по attemptId и promptId возвращает исходный completedAt даже после
+          закрытия. Отсчёт countdownSeconds начинается после ответа. FINAL подтверждается только в finish.
+        security: [{BearerAccess: []}]
+        parameters:
+          - {$ref: '#/components/parameters/AttemptId'}
+          - {$ref: '#/components/parameters/PromptId'}
+        requestBody:
+          required: true
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SignedCaptureRequest'}
+              example:
+                {
+                  "signature": "MEUCIQDDR9ti8amTaN3IARXx_e9LgnjHDug1s0aIh2gGPsHEvQIgVv24RJO0QeG-kv2vbxN8mUEyRO2Iro_zySpkUNcKabE"
+                }
+        responses:
+          '200':
+            description: Успешное выполнение или повтор.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema: {$ref: '#/components/schemas/CompleteInitialPromptResponse'}
+                example:
+                  {
+                    "attemptId": "4da14c91-1794-43c6-aecf-da9eecdd2c66",
+                    "promptId": "a58d180e-8e50-4a8a-846d-f12dba47bd95",
+                    "phase": "INITIAL",
+                    "completedAt": "2026-12-13T16:04:07Z",
+                    "serverTime": "2026-12-13T16:04:07Z"
+                  }
+          '400': {$ref: '#/components/responses/InvalidRequest'}
+          '401': {$ref: '#/components/responses/InvalidAccessToken'}
+          '404':
+            description: capture_attempt_not_found, capture_prompt_not_found.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema:
+                  $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+                  properties: {error: {properties: {code: {enum: [capture_attempt_not_found, capture_prompt_not_found]}}}}
+          '409':
+            description: device_revoked, invalid_prompt_phase, invalid_capture_state, capture_attempt_aborted, capture_attempt_failed, task_deadline_passed, capture_timeout, device_registration_required.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema:
+                  $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+                  properties: {error: {properties: {code: {enum: [device_revoked, invalid_prompt_phase, invalid_capture_state, capture_attempt_aborted, capture_attempt_failed, task_deadline_passed, capture_timeout, device_registration_required]}}}}
+          '422':
+            description: invalid_device_signature.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema:
+                  $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+                  properties: {error: {properties: {code: {enum: [invalid_device_signature]}}}}
+          '429': {$ref: '#/components/responses/RateLimit'}
+          '503': {$ref: '#/components/responses/Unavailable'}
+    Commitments:
+      post:
+        tags: [Video Proof]
+        operationId: acceptCaptureCommitment
+        summary: Принять подписанное описание части
+        description: >-
+          Подпись VIDEO_PROOF_COMMITMENT_V1 + attemptId + deviceId + partNumber + sizeBytes + durationMs + sha256 + байт
+          0 для init либо байт 1 и previousCommitmentHash для медиа. SHA-256 этих байтов без подписи связывает следующее
+          описание. Проверить пределы снимка настроек и сумму длительностей. Один запрос за раз по порядку. Повтор по
+          attemptId и partNumber с тем же хешем даже после закрытия возвращает первое время без продления активности.
+          При пропуске сначала дослать ожидаемый номер. При commitment_conflict прервать съёмку без замены части.
+        security: [{BearerAccess: []}]
+        parameters:
+          - {$ref: '#/components/parameters/AttemptId'}
+        requestBody:
+          required: true
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CommitmentRequest'}
+              example:
+                {
+                  "partNumber": 1,
+                  "sizeBytes": 2350000,
+                  "durationMs": 8000,
+                  "sha256": "UztnYZgVqfgGeJMDzndi790h03gtPwBW426kGzL97UQ",
+                  "previousCommitmentHash": "uwL6k7fPAHH0b-6r2cVZiBVmid5eJjyasvmYbA31qes",
+                  "signature": "MEUCICh2Hseyv3m_SQwz2yHVqIQnR8FuCzMdeQ4O7-i0c6BKAiEA6LNx3RDecBJU85-MqAxgmjCdbUIGDMvFJtsJMVaVVFY"
+                }
+        responses:
+          '200':
+            description: Успешное выполнение или повтор.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema: {$ref: '#/components/schemas/CommitmentResponse'}
+                example:
+                  {
+                    "attemptId": "4da14c91-1794-43c6-aecf-da9eecdd2c66",
+                    "partNumber": 1,
+                    "receivedAt": "2026-12-13T16:04:22Z",
+                    "serverTime": "2026-12-13T16:04:22Z"
+                  }
+          '400': {$ref: '#/components/responses/InvalidRequest'}
+          '401': {$ref: '#/components/responses/InvalidAccessToken'}
+          '404':
+            description: capture_attempt_not_found.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema:
+                  $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+                  properties: {error: {properties: {code: {enum: [capture_attempt_not_found]}}}}
+          '409':
+            description: unexpected_part_number, commitment_conflict, invalid_commitment_chain, device_revoked, invalid_capture_state, capture_timeout, task_deadline_passed, device_registration_required.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema:
+                  oneOf:
+                    - {$ref: '#/components/schemas/UnexpectedPartNumberResponse'}
+                    - $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+                      properties: {error: {properties: {code: {enum: [commitment_conflict, invalid_commitment_chain, device_revoked, invalid_capture_state, capture_timeout, task_deadline_passed, device_registration_required]}}}}
+                example:
+                  {
+                    "error": {
+                      "code": "unexpected_part_number",
+                      "message": "Сначала отправьте описание предыдущей части",
+                      "requestId": "40344ee2-931a-465b-8357-91f28a7351f0"
+                    },
+                    "expectedPartNumber": 0
+                  }
+          '422':
+            description: invalid_device_signature.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema:
+                  $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+                  properties: {error: {properties: {code: {enum: [invalid_device_signature]}}}}
+          '429': {$ref: '#/components/responses/RateLimit'}
+          '503': {$ref: '#/components/responses/Unavailable'}
+    FinalPrompt:
+      post:
+        tags: [Video Proof]
+        operationId: issueFinalPrompt
+        summary: Выдать отличное от INITIAL действие FINAL
+        description: >-
+          Подпись VIDEO_PROOF_FINAL_PROMPT_V1 + attemptId + deviceId. Первая выдача только в CAPTURING после
+          подтверждения INITIAL в пределах сроков. Возраст последнего медиа по первому receivedAt не больше
+          maxCommitmentAgeSeconds. При fresh_commitment_required ждать свежую часть без остановки съёмки. После обрыва
+          до первой отправки дождаться подтверждения нового медиа после восстановления. Повтор по attemptId возвращает
+          прежний FINAL и текущее состояние без проверки свежести и возобновления записи, даже после закрытия.
+        security: [{BearerAccess: []}]
+        parameters:
+          - {$ref: '#/components/parameters/AttemptId'}
+        requestBody:
+          required: true
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SignedCaptureRequest'}
+              example:
+                {
+                  "signature": "MEUCIQC42fNoowpnFLqiDEI3B3Dqy1QlCCNhPwXIEEeS6B4a7AIgUjucySbeElPgTLc4ZUlQxBAytFKPuzbDOffLnmsexNU"
+                }
+        responses:
+          '200':
+            description: Успешное выполнение или повтор.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema: {$ref: '#/components/schemas/FinalPromptResponse'}
+                example:
+                  {
+                    "attemptId": "4da14c91-1794-43c6-aecf-da9eecdd2c66",
+                    "state": "CAPTURING",
+                    "serverTime": "2026-12-13T16:04:17Z",
+                    "prompt": {
+                      "promptId": "b74e9652-e72b-43c6-824d-f12dba47bd95",
+                      "phase": "FINAL",
+                      "action": "TURN_HEAD_RIGHT",
+                      "issuedAt": "2026-12-13T16:04:17Z"
+                    }
+                  }
+          '400': {$ref: '#/components/responses/InvalidRequest'}
+          '401': {$ref: '#/components/responses/InvalidAccessToken'}
+          '404':
+            description: capture_attempt_not_found.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema:
+                  $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+                  properties: {error: {properties: {code: {enum: [capture_attempt_not_found]}}}}
+          '409':
+            description: device_revoked, invalid_capture_state, initial_prompt_not_completed, fresh_commitment_required, capture_timeout, task_deadline_passed, device_registration_required.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema:
+                  $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+                  properties: {error: {properties: {code: {enum: [device_revoked, invalid_capture_state, initial_prompt_not_completed, fresh_commitment_required, capture_timeout, task_deadline_passed, device_registration_required]}}}}
+          '422':
+            description: invalid_device_signature.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema:
+                  $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+                  properties: {error: {properties: {code: {enum: [invalid_device_signature]}}}}
+          '429': {$ref: '#/components/responses/RateLimit'}
+          '503': {$ref: '#/components/responses/Unavailable'}
+    CaptureFinish:
+      post:
+        tags: [Video Proof]
+        operationId: finishCapture
+        summary: Зафиксировать запись и запросить право передачи
+        description: >-
+          Сверить attemptId пути и манифеста, устройство, оба действия, порядок, хеши, суммы и сроки. Только после
+          выдачи FINAL на остаток описаний и finish действует finishGracePeriodSeconds сверх максимума без продления
+          задания и сетевого таймаута. Вместе сохранить подтверждение FINAL, SEALED, манифест и ID. После commit вызвать
+          BeginProofUpload. При неизвестном результате вернуть 202, сохранить файлы и читать состояние попытки. До
+          разрешения PUT запрещён. Повтор с тем же ключом и манифестом восстанавливает прежний результат до проверки
+          сроков первой фиксации. После SEALED пересъёмка запрещена даже при отказе. Срок доставки задаёт Challenge.
+        security: [{BearerAccess: []}]
+        parameters:
+          - {$ref: '#/components/parameters/AttemptId'}
+          - {$ref: '#/components/parameters/IdempotencyKey'}
+        requestBody:
+          required: true
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FinishCaptureRequest'}
+              example:
+                {
+                  "manifest": {
+                    "attemptId": "4da14c91-1794-43c6-aecf-da9eecdd2c66",
+                    "deviceId": "56dc835a-6c77-484b-9169-efb22be9db91",
+                    "finalPromptId": "b74e9652-e72b-43c6-824d-f12dba47bd95",
+                    "mediaPartCount": 2,
+                    "totalDurationMs": 18000,
+                    "totalBytes": 4720000,
+                    "lastCommitmentHash": "2icD9V2LzF111F7bNtpDUsP7CGx3Ph4yu-gQrPP2xcs",
+                    "parts": [
+                      {
+                        "partNumber": -1,
+                        "commitmentHash": "Ear3tueUA4aAPq6jRDgYLpKhXvGeM59Fktq-sgd-pPg"
+                      },
+                      {
+                        "partNumber": 0,
+                        "commitmentHash": "uwL6k7fPAHH0b-6r2cVZiBVmid5eJjyasvmYbA31qes"
+                      },
+                      {
+                        "partNumber": 1,
+                        "commitmentHash": "2icD9V2LzF111F7bNtpDUsP7CGx3Ph4yu-gQrPP2xcs"
+                      }
+                    ]
+                  },
+                  "signature": "MEUCIQCuAP78c3njQPS8DiCJlsvyl1OcHbsxtlakgg9Ne9WqigIgbJ-Z7tFL3jSIR8k3gurKzmXASZlsh9xhMTTRU4RPpDE"
+                }
+        responses:
+          '200':
+            description: Успешное выполнение или повтор.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema: {$ref: '#/components/schemas/FinishCaptureResponse'}
+                example:
+                  {
+                    "attemptId": "4da14c91-1794-43c6-aecf-da9eecdd2c66",
+                    "state": "UPLOAD_STARTED",
+                    "submissionId": "f79c0cee-26ac-47a1-933a-8fd6889bbf97",
+                    "submissionStatus": "UPLOADING",
+                    "uploadStartedAt": "2026-12-13T16:04:23Z",
+                    "uploadDeadlineAt": "2026-12-13T17:05:00Z",
+                    "maxPartsPerRequest": 5,
+                    "totalParts": 3,
+                    "totalBytes": 4720000,
+                    "serverTime": "2026-12-13T16:04:23Z"
+                  }
+          '202':
+            description: Запись зафиксирована. Разрешение ещё не получено. PUT запрещён.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema: {$ref: '#/components/schemas/FinishPendingResponse'}
+                example:
+                  {
+                    "attemptId": "4da14c91-1794-43c6-aecf-da9eecdd2c66",
+                    "state": "SEALED",
+                    "serverTime": "2026-12-13T16:04:23Z"
+                  }
+          '400': {$ref: '#/components/responses/InvalidRequest'}
+          '401': {$ref: '#/components/responses/InvalidAccessToken'}
+          '404':
+            description: capture_attempt_not_found.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema:
+                  $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+                  properties: {error: {properties: {code: {enum: [capture_attempt_not_found]}}}}
+          '409':
+            description: device_revoked, invalid_capture_state, idempotency_conflict, capture_timeout, task_deadline_passed, proof_upload_denied, device_registration_required.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema:
+                  $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+                  properties: {error: {properties: {code: {enum: [device_revoked, invalid_capture_state, idempotency_conflict, capture_timeout, task_deadline_passed, proof_upload_denied, device_registration_required]}}}}
+          '422':
+            description: invalid_device_signature, invalid_manifest.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema:
+                  $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+                  properties: {error: {properties: {code: {enum: [invalid_device_signature, invalid_manifest]}}}}
+          '429': {$ref: '#/components/responses/RateLimit'}
+          '503': {$ref: '#/components/responses/Unavailable'}
+    CaptureAbort:
+      post:
+        tags: [Video Proof]
+        operationId: abortCapture
+        summary: Сообщить об отмене или техническом прерывании
+        description: >-
+          Подпись VIDEO_PROOF_ABORT_V1 + attemptId + deviceId + ASCII reason. Только из AUTHORIZED или CAPTURING.
+          Истечение задания под блокировкой приоритетнее отмены. При гонке с finish действует первый commit. Повтор для
+          ABORTED или FAILED возвращает исходный итог, включая FAILED после фиксации. При неизвестном результате
+          сохранить файлы и прочитать состояние.
+        security: [{BearerAccess: []}]
+        parameters:
+          - {$ref: '#/components/parameters/AttemptId'}
+        requestBody:
+          required: true
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AbortCaptureRequest'}
+              example:
+                {
+                  "reason": "USER_CANCELLED",
+                  "signature": "MEUCIQCiNe8MNW0X_R1c26Vwz--3d9OA-CIHNz8a___1GjszBAIgSkmo2jy3ukLpaTlj59sz7Pa-uQ89YLYj1Ooy1LPE0LU"
+                }
+        responses:
+          '200':
+            description: Успешное выполнение или повтор.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema: {$ref: '#/components/schemas/AbortCaptureResponse'}
+                example:
+                  {
+                    "attemptId": "4da14c91-1794-43c6-aecf-da9eecdd2c66",
+                    "state": "ABORTED",
+                    "finishedAt": "2026-12-13T16:04:20Z",
+                    "serverTime": "2026-12-13T16:04:20Z"
+                  }
+          '400': {$ref: '#/components/responses/InvalidRequest'}
+          '401': {$ref: '#/components/responses/InvalidAccessToken'}
+          '404':
+            description: capture_attempt_not_found.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema:
+                  $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+                  properties: {error: {properties: {code: {enum: [capture_attempt_not_found]}}}}
+          '409':
+            description: device_revoked, invalid_capture_state, device_registration_required.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema:
+                  $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+                  properties: {error: {properties: {code: {enum: [device_revoked, invalid_capture_state, device_registration_required]}}}}
+          '422':
+            description: invalid_device_signature.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema:
+                  $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+                  properties: {error: {properties: {code: {enum: [invalid_device_signature]}}}}
+          '429': {$ref: '#/components/responses/RateLimit'}
+          '503': {$ref: '#/components/responses/Unavailable'}
+    CaptureAttempt:
+      get:
+        tags: [Video Proof]
+        operationId: getCaptureAttempt
+        summary: Прочитать состояние своей попытки
+        description: >-
+          Подписанная операция 11. Только чтение, включая повтор после потери ответа. Без вызовов S3 или Challenge,
+          выдачи ссылок и продления активности. В SEALED при блокировке восстановления прекратить автоматический повтор
+          и частый опрос. При наличии передачи восстановить её по submissionId.
+        security: [{BearerAccess: []}]
+        parameters:
+          - {$ref: '#/components/parameters/AttemptId'}
+          - {$ref: '#/components/parameters/DeviceId'}
+          - {$ref: '#/components/parameters/DeviceSignature'}
+        responses:
+          '200':
+            description: Успешное выполнение или повтор.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema: {$ref: '#/components/schemas/CaptureAttemptStatusResponse'}
+                example:
+                  {
+                    "attemptId": "4da14c91-1794-43c6-aecf-da9eecdd2c66",
+                    "taskId": "c58e1a60-9c4c-4c94-922e-b56fed705380",
+                    "state": "CAPTURING",
+                    "startedAt": "2026-12-13T16:04:02Z",
+                    "sealedAt": null,
+                    "finishedAt": null,
+                    "lastAcceptedPartNumber": 0,
+                    "taskDeadlineAt": "2026-12-13T16:05:00Z",
+                    "serverTime": "2026-12-13T16:04:15Z"
+                  }
+          '400': {$ref: '#/components/responses/InvalidRequest'}
+          '401': {$ref: '#/components/responses/InvalidAccessToken'}
+          '404':
+            description: capture_attempt_not_found.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema:
+                  $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+                  properties: {error: {properties: {code: {enum: [capture_attempt_not_found]}}}}
+          '409':
+            description: device_mismatch.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema:
+                  $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+                  properties: {error: {properties: {code: {enum: [device_mismatch]}}}}
+          '422':
+            description: invalid_device_signature.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema:
+                  $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+                  properties: {error: {properties: {code: {enum: [invalid_device_signature]}}}}
+          '429': {$ref: '#/components/responses/RateLimit'}
+          '503': {$ref: '#/components/responses/Unavailable'}
+    UploadUrls:
+      post:
+        tags: [Video Proof]
+        operationId: createUploadUrls
+        summary: Получить ссылки для условных PUT
+        description: >-
+          Подписанная операция 12. Только UPLOADING до uploadDeadlineAt. Каждый номер возвращается ровно один раз в
+          одном из массивов. Повтор может перевыпустить ссылку на тот же путь, по умолчанию на 5 минут, максимум до
+          дедлайна. Передавать исходные байты прямо в S3 со всеми requiredHeaders без Bearer и заголовков устройства.
+          Допуск к выдаче сериализуется с отзывом ключа. В requiredHeaders только четыре условия PUT.
+          После потери ответа PUT, 409 или 412 сначала сверить объект через confirm-parts.
+        security: [{BearerAccess: []}]
+        parameters:
+          - {$ref: '#/components/parameters/SubmissionId'}
+          - {$ref: '#/components/parameters/DeviceId'}
+          - {$ref: '#/components/parameters/DeviceSignature'}
+        requestBody:
+          required: true
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UploadUrlsRequest'}
+              example:
+                {
+                  "partNumbers": [
+                    -1,
+                    0
+                  ]
+                }
+        responses:
+          '200':
+            description: Успешное выполнение или повтор.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema: {$ref: '#/components/schemas/UploadUrlsResponse'}
+                example:
+                  {
+                    "submissionId": "f79c0cee-26ac-47a1-933a-8fd6889bbf97",
+                    "uploadDeadlineAt": "2026-12-13T17:05:00Z",
+                    "uploads": [
+                      {
+                        "partNumber": 0,
+                        "url": "http://minio.test:9000/video-proof/v1/submissions/f79c0cee-26ac-47a1-933a-8fd6889bbf97/parts/00000.m4s?X-Amz-Signature=example",
+                        "expiresAt": "2026-12-13T16:10:00Z",
+                        "requiredHeaders": {
+                          "Content-Type": "video/iso.segment",
+                          "Content-Length": "2350000",
+                          "If-None-Match": "*",
+                          "x-amz-checksum-sha256": "6xAPej9qRx45m3nfKzgtumpS1JdHbMGUIdAyIXqTR2c="
+                        }
+                      }
+                    ],
+                    "alreadyConfirmedPartNumbers": [
+                      -1
+                    ]
+                  }
+          '400': {$ref: '#/components/responses/InvalidRequest'}
+          '401': {$ref: '#/components/responses/InvalidAccessToken'}
+          '404':
+            description: submission_not_found.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema:
+                  $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+                  properties: {error: {properties: {code: {enum: [submission_not_found]}}}}
+          '409':
+            description: device_mismatch, device_revoked, upload_deadline_passed, invalid_submission_state, device_registration_required.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema:
+                  $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+                  properties: {error: {properties: {code: {enum: [device_mismatch, device_revoked, upload_deadline_passed, invalid_submission_state, device_registration_required]}}}}
+          '422':
+            description: invalid_device_signature.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema:
+                  $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+                  properties: {error: {properties: {code: {enum: [invalid_device_signature]}}}}
+          '429': {$ref: '#/components/responses/RateLimit'}
+          '503': {$ref: '#/components/responses/Unavailable'}
+    ConfirmParts:
+      post:
+        tags: [Video Proof]
+        operationId: confirmUploadParts
+        summary: Сверить версии объектов и подтвердить доставку
+        description: >-
+          Подписанная операция 13. Независимый результат для каждого номера. При потере ответа PUT опустить versionId.
+          Проверить точную версию, размер, SHA-256 и доказанное время сохранения вне транзакции. Повторная сверка
+          допустима после срока и не заменяет подтверждённую версию. При MISSING повторить PUT только в UPLOADING до
+          срока, при VERIFYING сохранить файл, при CONFLICT не перезаписывать. При доказанном опоздании, отсутствии
+          обязательной части после срока или неустранимом нарушении целостности зафиксировать FAILED и вернуть 409
+          invalid_submission_state. После таймаута перечитать передачу.
+          Сохранение клиентского подтверждения после S3 сериализуется с отзывом регистрации.
+        security: [{BearerAccess: []}]
+        parameters:
+          - {$ref: '#/components/parameters/SubmissionId'}
+          - {$ref: '#/components/parameters/DeviceId'}
+          - {$ref: '#/components/parameters/DeviceSignature'}
+        requestBody:
+          required: true
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ConfirmPartsRequest'}
+              example:
+                {
+                  "parts": [
+                    {
+                      "partNumber": 0,
+                      "versionId": "v-00001"
+                    },
+                    {
+                      "partNumber": 1
+                    }
+                  ]
+                }
+        responses:
+          '200':
+            description: Успешное выполнение или повтор.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema: {$ref: '#/components/schemas/ConfirmPartsResponse'}
+                example:
+                  {
+                    "status": "UPLOADING",
+                    "totalParts": 3,
+                    "confirmedParts": 2,
+                    "totalBytes": 4720000,
+                    "confirmedBytes": 2370000,
+                    "results": [
+                      {
+                        "partNumber": 0,
+                        "status": "CONFIRMED"
+                      },
+                      {
+                        "partNumber": 1,
+                        "status": "VERIFYING"
+                      }
+                    ]
+                  }
+          '400': {$ref: '#/components/responses/InvalidRequest'}
+          '401': {$ref: '#/components/responses/InvalidAccessToken'}
+          '404':
+            description: submission_not_found.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema:
+                  $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+                  properties: {error: {properties: {code: {enum: [submission_not_found]}}}}
+          '409':
+            description: device_mismatch, device_revoked, invalid_submission_state, device_registration_required.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema:
+                  $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+                  properties: {error: {properties: {code: {enum: [device_mismatch, device_revoked, invalid_submission_state, device_registration_required]}}}}
+          '422':
+            description: invalid_device_signature.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema:
+                  $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+                  properties: {error: {properties: {code: {enum: [invalid_device_signature]}}}}
+          '429': {$ref: '#/components/responses/RateLimit'}
+          '503': {$ref: '#/components/responses/Unavailable'}
+    Submission:
+      get:
+        tags: [Video Proof]
+        operationId: getVideoSubmission
+        summary: Восстановить состояние передачи
+        description: >-
+          Подписанная операция 14. Повторное чтение без изменений, выдачи ссылок или вызовов S3. Оба списка по
+          возрастанию без пересечений покрывают весь манифест с init. Неподтверждённый номер не доказывает отсутствие
+          объекта. Доставка завершена только при UPLOADED.
+        security: [{BearerAccess: []}]
+        parameters:
+          - {$ref: '#/components/parameters/SubmissionId'}
+          - {$ref: '#/components/parameters/DeviceId'}
+          - {$ref: '#/components/parameters/DeviceSignature'}
+        responses:
+          '200':
+            description: Успешное выполнение или повтор.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema: {$ref: '#/components/schemas/SubmissionResponse'}
+                example:
+                  {
+                    "submissionId": "f79c0cee-26ac-47a1-933a-8fd6889bbf97",
+                    "status": "UPLOADING",
+                    "serverTime": "2026-12-13T16:06:00Z",
+                    "uploadDeadlineAt": "2026-12-13T17:05:00Z",
+                    "maxPartsPerRequest": 5,
+                    "totalParts": 3,
+                    "confirmedParts": 2,
+                    "confirmedPartNumbers": [
+                      -1,
+                      0
+                    ],
+                    "unconfirmedPartNumbers": [
+                      1
+                    ],
+                    "totalBytes": 4720000,
+                    "confirmedBytes": 2370000,
+                    "failureCode": null
+                  }
+          '400': {$ref: '#/components/responses/InvalidRequest'}
+          '401': {$ref: '#/components/responses/InvalidAccessToken'}
+          '404':
+            description: submission_not_found.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema:
+                  $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+                  properties: {error: {properties: {code: {enum: [submission_not_found]}}}}
+          '409':
+            description: device_mismatch.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema:
+                  $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+                  properties: {error: {properties: {code: {enum: [device_mismatch]}}}}
+          '422':
+            description: invalid_device_signature.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema:
+                  $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+                  properties: {error: {properties: {code: {enum: [invalid_device_signature]}}}}
+          '429': {$ref: '#/components/responses/RateLimit'}
+          '503': {$ref: '#/components/responses/Unavailable'}
+  responses:
+    InvalidRequest:
+      description: invalid_request
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema:
+            $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+            properties: {error: {properties: {code: {const: invalid_request}}}}
+    InvalidAccessToken:
+      description: invalid_access_token
+      headers:
+        WWW-Authenticate:
+          required: true
+          schema: {type: string, const: Bearer}
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema:
+            $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+            properties: {error: {properties: {code: {const: invalid_access_token}}}}
+    ChallengeExpired:
+      description: registration_challenge_expired
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema:
+            $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+            properties: {error: {properties: {code: {const: registration_challenge_expired}}}}
+          example:
+            {
+              "error": {
+                "code": "registration_challenge_expired",
+                "message": "Срок действия запроса регистрации истёк.",
+                "requestId": "e30dd338-3ec1-49c5-bccd-29e46f671a5d"
+              }
+            }
+    RegistrationRateLimit:
+      description: registration_rate_limit_exceeded
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+        Retry-After:
+          required: true
+          description: Время ожидания в секундах.
+          schema: {type: integer, minimum: 1}
+      content:
+        application/json:
+          schema:
+            $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+            properties: {error: {properties: {code: {const: registration_rate_limit_exceeded}}}}
+    RateLimit:
+      description: rate_limit_exceeded
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema:
+            $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+            properties: {error: {properties: {code: {const: rate_limit_exceeded}}}}
+    Unavailable:
+      description: service_unavailable
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema:
+            $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+            properties: {error: {properties: {code: {const: service_unavailable}}}}
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: UUID одной команды. Сохранить для повтора при потере ответа.
+      schema: {type: string, format: uuid}
+    DeviceId:
+      name: X-Device-Id
+      in: header
+      required: true
+      schema: {type: string, format: uuid}
+    DeviceSignature:
+      name: X-Device-Signature
+      in: header
+      required: true
+      description: Подпись запроса исходным ключом по правилам операций 11–14.
+      schema: {$ref: '#/components/schemas/Signature'}
+    TaskId:
+      name: taskId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    AttemptId:
+      name: attemptId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    PromptId:
+      name: promptId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    SubmissionId:
+      name: submissionId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+  headers:
+    NoStore:
+      required: true
+      schema: {type: string, const: no-store}
+  schemas:
+    Instant:
+      type: string
+      format: date-time
+      pattern: 'Z$'
+    NullableInstant:
+      oneOf:
+        - {$ref: '#/components/schemas/Instant'}
+        - {type: 'null'}
+    Hash:
+      type: string
+      pattern: '^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$'
+      description: Ровно 32 байта в Base64URL без дополнения.
+    Signature:
+      type: string
+      pattern: '^[A-Za-z0-9_-]+$'
+      minLength: 1
+      description: Подпись SHA256withECDSA с ключом P-256, DER в Base64URL без дополнения.
+    AttemptState:
+      type: string
+      enum: [AUTHORIZED, CAPTURING, SEALED, UPLOAD_STARTED, COMPLETED, ABORTED, FAILED]
+    SubmissionStatus:
+      type: string
+      enum: [UPLOADING, VERIFYING, UPLOADED, FAILED]
+      description: Состояние всей передачи. Значение status в операциях 13 и 14 соответствует submissionStatus в 9 и 11.
+    PartNumber:
+      type: integer
+      format: int32
+      minimum: -1
+      description: Номер −1 обозначает init, номера медиа начинаются с 0.
+    PartNumbers:
+      type: array
+      uniqueItems: true
+      items: {$ref: '#/components/schemas/PartNumber'}
+    TaskPreparationResponse:
+      type: object
+      additionalProperties: false
+      required: [taskId, nextAction, serverTime, deadlineAt]
+      properties:
+        taskId: {type: string, format: uuid}
+        nextAction: {type: string, enum: [PREVIEW, WAIT_FOR_AUTHORIZATION, RESUME_UPLOAD, VERIFYING, UPLOADED]}
+        serverTime: {$ref: '#/components/schemas/Instant'}
+        deadlineAt: {$ref: '#/components/schemas/Instant'}
+        maxDurationSeconds: {type: integer, format: int32, minimum: 1}
+        attemptId: {type: string, format: uuid}
+        uploadDeadlineAt: {$ref: '#/components/schemas/Instant'}
+      oneOf:
+        - properties: {nextAction: {const: PREVIEW}, attemptId: false, uploadDeadlineAt: false}
+          required: [maxDurationSeconds]
+        - properties: {nextAction: {const: WAIT_FOR_AUTHORIZATION}, maxDurationSeconds: false, uploadDeadlineAt: false}
+          required: [attemptId]
+        - properties: {nextAction: {const: RESUME_UPLOAD}, maxDurationSeconds: false}
+          required: [attemptId, uploadDeadlineAt]
+        - properties: {nextAction: {enum: [VERIFYING, UPLOADED]}, maxDurationSeconds: false, attemptId: false, uploadDeadlineAt: false}
+    RegistrationChallengeResponse:
+      type: object
+      additionalProperties: false
+      required: [registrationChallengeId, challenge, expiresAt]
+      properties:
+        registrationChallengeId: {type: string, format: uuid}
+        challenge: {$ref: '#/components/schemas/Hash', description: Случайные 32 байта.}
+        expiresAt: {$ref: '#/components/schemas/Instant'}
+    RegisterDeviceRequest:
+      type: object
+      additionalProperties: false
+      required: [registrationChallengeId, certificateChain, signature]
+      properties:
+        registrationChallengeId: {type: string, format: uuid}
+        certificateChain:
+          description: X.509 DER в Base64URL без дополнения от сертификата ключа к корню.
+          type: array
+          minItems: 1
+          maxItems: 10
+          items: {type: string, minLength: 1, pattern: '^[A-Za-z0-9_-]+$'}
+        signature: {$ref: '#/components/schemas/Signature'}
+    RegisterDeviceResponse:
+      type: object
+      additionalProperties: false
+      required: [deviceId, status, registeredAt]
+      properties:
+        deviceId: {type: string, format: uuid}
+        status: {type: string, const: ACTIVE}
+        registeredAt: {$ref: '#/components/schemas/Instant'}
+    CreateCaptureAttemptRequest:
+      type: object
+      additionalProperties: false
+      required: [taskId, deviceId]
+      properties:
+        taskId: {type: string, format: uuid}
+        deviceId: {type: string, format: uuid}
+    CaptureAttemptResponse:
+      type: object
+      additionalProperties: false
+      required: [attemptId, state, taskDeadlineAt, serverTime, cameraStartDeadlineAt, captureSettings]
+      properties:
+        attemptId: {type: string, format: uuid}
+        state: {$ref: '#/components/schemas/AttemptState'}
+        taskDeadlineAt: {$ref: '#/components/schemas/Instant'}
+        serverTime: {$ref: '#/components/schemas/Instant'}
+        cameraStartDeadlineAt: {$ref: '#/components/schemas/Instant'}
+        captureSettings: {$ref: '#/components/schemas/CaptureSettings'}
+    CaptureSettings:
+      type: object
+      description: Неизменяемый снимок параметров попытки. Размеры в байтах, битрейты в битах в секунду.
+      additionalProperties: false
+      required: [maxDurationSeconds, finishGracePeriodSeconds, fragmentDurationSeconds, maxCommitmentAgeSeconds,
+        maxInitSizeBytes, maxMediaPartSizeBytes, cameraStartTimeoutSeconds, initialPromptTimeoutSeconds,
+        countdownSeconds, networkTimeoutSeconds, warningBeforeEndSeconds, videoWidth, videoHeight, videoBitrate, audioBitrate, frameRate]
+      properties:
+        maxDurationSeconds: {type: integer, format: int32, minimum: 1}
+        finishGracePeriodSeconds: {type: integer, format: int32, minimum: 1}
+        fragmentDurationSeconds: {type: integer, format: int32, minimum: 1}
+        maxCommitmentAgeSeconds: {type: integer, format: int32, minimum: 1}
+        maxInitSizeBytes: {type: integer, format: int64, minimum: 1}
+        maxMediaPartSizeBytes: {type: integer, format: int64, minimum: 1}
+        cameraStartTimeoutSeconds: {type: integer, format: int32, minimum: 1}
+        initialPromptTimeoutSeconds: {type: integer, format: int32, minimum: 1}
+        countdownSeconds: {type: integer, format: int32, minimum: 1}
+        networkTimeoutSeconds: {type: integer, format: int32, minimum: 1}
+        warningBeforeEndSeconds: {type: integer, format: int32, minimum: 1}
+        videoWidth: {type: integer, format: int32, minimum: 1}
+        videoHeight: {type: integer, format: int32, minimum: 1}
+        videoBitrate: {type: integer, format: int32, minimum: 1}
+        audioBitrate: {type: integer, format: int32, minimum: 1}
+        frameRate: {type: integer, format: int32, minimum: 1}
+    SignedCaptureRequest:
+      type: object
+      additionalProperties: false
+      required: [signature]
+      properties:
+        signature: {$ref: '#/components/schemas/Signature'}
+    CapturePrompt:
+      type: object
+      additionalProperties: false
+      required: [promptId, phase, action, issuedAt]
+      properties:
+        promptId: {type: string, format: uuid}
+        phase: {type: string, enum: [INITIAL, FINAL]}
+        action: {type: string, enum: [TURN_HEAD_LEFT, TURN_HEAD_RIGHT, BLINK_TWICE, RAISE_OPEN_PALM]}
+        issuedAt: {$ref: '#/components/schemas/Instant'}
+    StartCaptureResponse:
+      type: object
+      additionalProperties: false
+      required: [attemptId, state, startedAt, serverTime, prompt]
+      properties:
+        attemptId: {type: string, format: uuid}
+        state: {type: string, const: CAPTURING}
+        startedAt: {$ref: '#/components/schemas/Instant'}
+        serverTime: {$ref: '#/components/schemas/Instant'}
+        prompt:
+          $ref: '#/components/schemas/CapturePrompt'
+          properties: {phase: {const: INITIAL}}
+    CompleteInitialPromptResponse:
+      type: object
+      additionalProperties: false
+      required: [attemptId, promptId, phase, completedAt, serverTime]
+      properties:
+        attemptId: {type: string, format: uuid}
+        promptId: {type: string, format: uuid}
+        phase: {type: string, const: INITIAL}
+        completedAt: {$ref: '#/components/schemas/Instant'}
+        serverTime: {$ref: '#/components/schemas/Instant'}
+    CommitmentRequest:
+      type: object
+      additionalProperties: false
+      required: [partNumber, sizeBytes, durationMs, sha256, previousCommitmentHash, signature]
+      properties:
+        partNumber: {$ref: '#/components/schemas/PartNumber'}
+        sizeBytes: {type: integer, format: int64, minimum: 1}
+        durationMs: {type: integer, format: int32, minimum: 0}
+        sha256: {$ref: '#/components/schemas/Hash', description: SHA-256 исходных байтов части до шифрования.}
+        previousCommitmentHash:
+          oneOf:
+            - {$ref: '#/components/schemas/Hash'}
+            - {type: 'null'}
+        signature: {$ref: '#/components/schemas/Signature'}
+      oneOf:
+        - properties: {partNumber: {const: -1}, durationMs: {const: 0}, previousCommitmentHash: {type: 'null'}}
+        - properties: {partNumber: {minimum: 0}, durationMs: {minimum: 1}, previousCommitmentHash: {type: string}}
+    CommitmentResponse:
+      type: object
+      additionalProperties: false
+      required: [attemptId, partNumber, receivedAt, serverTime]
+      properties:
+        attemptId: {type: string, format: uuid}
+        partNumber: {$ref: '#/components/schemas/PartNumber'}
+        receivedAt: {$ref: '#/components/schemas/Instant'}
+        serverTime: {$ref: '#/components/schemas/Instant'}
+    UnexpectedPartNumberResponse:
+      type: object
+      additionalProperties: false
+      required: [error, expectedPartNumber]
+      properties:
+        error:
+          $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse/properties/error'
+          properties: {code: {const: unexpected_part_number}}
+        expectedPartNumber: {$ref: '#/components/schemas/PartNumber'}
+    FinalPromptResponse:
+      type: object
+      additionalProperties: false
+      required: [attemptId, state, serverTime, prompt]
+      properties:
+        attemptId: {type: string, format: uuid}
+        state: {$ref: '#/components/schemas/AttemptState', not: {const: AUTHORIZED}}
+        serverTime: {$ref: '#/components/schemas/Instant'}
+        prompt:
+          $ref: '#/components/schemas/CapturePrompt'
+          properties: {phase: {const: FINAL}}
+    FinishCaptureRequest:
+      type: object
+      additionalProperties: false
+      required: [manifest, signature]
+      properties:
+        manifest: {$ref: '#/components/schemas/CaptureManifest'}
+        signature: {$ref: '#/components/schemas/Signature'}
+    CaptureManifest:
+      type: object
+      description: |
+        Подписать VIDEO_PROOF_FINISH_V1 и поля в порядке ниже. После lastCommitmentHash записать число элементов
+        как int32 (mediaPartCount + 1), затем пары partNumber и commitmentHash по порядку от −1 без пропусков.
+        Итоговый хеш равен последнему в parts. Суммы по неизменным описаниям включают init.
+      additionalProperties: false
+      required: [attemptId, deviceId, finalPromptId, mediaPartCount, totalDurationMs, totalBytes, lastCommitmentHash, parts]
+      properties:
+        attemptId: {type: string, format: uuid}
+        deviceId: {type: string, format: uuid}
+        finalPromptId: {type: string, format: uuid}
+        mediaPartCount: {type: integer, format: int32, minimum: 1}
+        totalDurationMs: {type: integer, format: int64, minimum: 1}
+        totalBytes: {type: integer, format: int64, minimum: 1}
+        lastCommitmentHash: {$ref: '#/components/schemas/Hash'}
+        parts:
+          type: array
+          minItems: 2
+          uniqueItems: true
+          items:
+            type: object
+            additionalProperties: false
+            required: [partNumber, commitmentHash]
+            properties:
+              partNumber: {$ref: '#/components/schemas/PartNumber'}
+              commitmentHash: {$ref: '#/components/schemas/Hash'}
+    FinishCaptureResponse:
+      description: Если передача уже создана, повтор возвращает текущие состояния, включая окончательный FAILED доставки.
+      type: object
+      additionalProperties: false
+      required: [attemptId, state, submissionId, submissionStatus, uploadStartedAt, uploadDeadlineAt,
+        maxPartsPerRequest, totalParts, totalBytes, serverTime]
+      properties:
+        attemptId: {type: string, format: uuid}
+        state: {type: string, enum: [UPLOAD_STARTED, COMPLETED, FAILED]}
+        submissionId: {type: string, format: uuid}
+        submissionStatus: {$ref: '#/components/schemas/SubmissionStatus'}
+        uploadStartedAt: {$ref: '#/components/schemas/Instant'}
+        uploadDeadlineAt: {$ref: '#/components/schemas/Instant'}
+        maxPartsPerRequest: {type: integer, format: int32, minimum: 1}
+        totalParts: {type: integer, format: int32, minimum: 2}
+        totalBytes: {type: integer, format: int64, minimum: 1}
+        serverTime: {$ref: '#/components/schemas/Instant'}
+      oneOf:
+        - properties: {state: {const: UPLOAD_STARTED}, submissionStatus: {enum: [UPLOADING, VERIFYING]}}
+        - properties: {state: {const: COMPLETED}, submissionStatus: {const: UPLOADED}}
+        - properties: {state: {const: FAILED}, submissionStatus: {const: FAILED}}
+    FinishPendingResponse:
+      type: object
+      additionalProperties: false
+      required: [attemptId, state, serverTime]
+      properties:
+        attemptId: {type: string, format: uuid}
+        state: {type: string, const: SEALED}
+        serverTime: {$ref: '#/components/schemas/Instant'}
+    AbortCaptureRequest:
+      type: object
+      additionalProperties: false
+      required: [reason, signature]
+      properties:
+        reason:
+          type: string
+          enum: [USER_CANCELLED, APP_BACKGROUNDED, SCREEN_LOCKED, CAMERA_START_FAILED, CAMERA_INTERRUPTED,
+            MICROPHONE_INTERRUPTED, INSUFFICIENT_STORAGE, DEVICE_OVERHEATED, NETWORK_TIMEOUT, CAPTURE_TIMEOUT,
+            INITIAL_PROMPT_TIMEOUT, COMMITMENT_CONFLICT, TASK_DEADLINE_PASSED]
+        signature: {$ref: '#/components/schemas/Signature'}
+    CaptureFailure:
+      type: string
+      enum: [CAMERA_START_FAILED, CAMERA_INTERRUPTED, MICROPHONE_INTERRUPTED, APP_BACKGROUNDED, SCREEN_LOCKED,
+        INSUFFICIENT_STORAGE, DEVICE_OVERHEATED, NETWORK_TIMEOUT, CAPTURE_TIMEOUT, ACTIVITY_TIMEOUT,
+        INITIAL_PROMPT_TIMEOUT, COMMITMENT_CONFLICT, TASK_DEADLINE_PASSED, INTEGRITY_CHECK_FAILED,
+        UPLOAD_DEADLINE_PASSED, TASK_NOT_FOUND, TASK_UNAVAILABLE]
+    FailureSeal:
+      description: Отказ Challenge или передачи возможен только после фиксации манифеста.
+      if:
+        required: [failureCode]
+        properties:
+          failureCode: {enum: [TASK_NOT_FOUND, TASK_UNAVAILABLE, UPLOAD_DEADLINE_PASSED, INTEGRITY_CHECK_FAILED]}
+      then:
+        required: [sealedAt]
+        properties: {sealedAt: {type: string}}
+    AbortCaptureResponse:
+      allOf:
+        - $ref: '#/components/schemas/FailureSeal'
+      type: object
+      additionalProperties: false
+      required: [attemptId, state, finishedAt, serverTime]
+      properties:
+        attemptId: {type: string, format: uuid}
+        state: {type: string, enum: [ABORTED, FAILED]}
+        finishedAt: {$ref: '#/components/schemas/Instant'}
+        serverTime: {$ref: '#/components/schemas/Instant'}
+        failureCode: {$ref: '#/components/schemas/CaptureFailure'}
+        sealedAt: {$ref: '#/components/schemas/NullableInstant'}
+      oneOf:
+        - properties: {state: {const: ABORTED}, failureCode: false, sealedAt: false}
+        - properties: {state: {const: FAILED}}
+          required: [failureCode, sealedAt]
+    CaptureAttemptStatusResponse:
+      type: object
+      additionalProperties: false
+      required: [attemptId, taskId, state, taskDeadlineAt, serverTime, startedAt, sealedAt, finishedAt, lastAcceptedPartNumber]
+      properties:
+        attemptId: {type: string, format: uuid}
+        taskId: {type: string, format: uuid}
+        state: {$ref: '#/components/schemas/AttemptState'}
+        taskDeadlineAt: {$ref: '#/components/schemas/Instant'}
+        serverTime: {$ref: '#/components/schemas/Instant'}
+        startedAt: {$ref: '#/components/schemas/NullableInstant'}
+        sealedAt: {$ref: '#/components/schemas/NullableInstant'}
+        finishedAt: {$ref: '#/components/schemas/NullableInstant'}
+        lastAcceptedPartNumber: {type: [integer, 'null'], format: int32, minimum: -1}
+        failureCode: {$ref: '#/components/schemas/CaptureFailure'}
+        authorizationRecoveryBlocked: {type: boolean}
+        submissionId: {type: string, format: uuid}
+        submissionStatus: {$ref: '#/components/schemas/SubmissionStatus'}
+        uploadDeadlineAt: {$ref: '#/components/schemas/Instant'}
+      allOf:
+        - $ref: '#/components/schemas/FailureSeal'
+        - if: {properties: {state: {const: SEALED}}}
+          then: {required: [authorizationRecoveryBlocked]}
+          else: {properties: {authorizationRecoveryBlocked: false}}
+        - if: {properties: {state: {const: FAILED}}}
+          then: {required: [failureCode]}
+          else: {properties: {failureCode: false}}
+        - if: {properties: {state: {enum: [COMPLETED, ABORTED, FAILED]}}}
+          then: {properties: {finishedAt: {type: string}}}
+          else: {properties: {finishedAt: {type: 'null'}}}
+        - if: {properties: {state: {enum: [AUTHORIZED, CAPTURING, ABORTED]}}}
+          then: {properties: {sealedAt: {type: 'null'}}}
+        - if: {properties: {state: {enum: [SEALED, UPLOAD_STARTED, COMPLETED]}}}
+          then: {properties: {sealedAt: {type: string}}}
+        - if: {properties: {state: {const: AUTHORIZED}}}
+          then: {properties: {startedAt: {type: 'null'}, lastAcceptedPartNumber: {type: 'null'}}}
+        - if: {properties: {state: {const: CAPTURING}}}
+          then: {properties: {startedAt: {type: string}}}
+        - if: {properties: {sealedAt: {type: string}}}
+          then: {properties: {startedAt: {type: string}, lastAcceptedPartNumber: {type: integer, minimum: 0}}}
+        - if:
+            anyOf:
+              - properties: {state: {enum: [UPLOAD_STARTED, COMPLETED]}}
+              - required: [failureCode]
+                properties: {failureCode: {enum: [UPLOAD_DEADLINE_PASSED, INTEGRITY_CHECK_FAILED]}}
+          then:
+            required: [submissionId, submissionStatus, uploadDeadlineAt]
+            properties: {sealedAt: {type: string}}
+            oneOf:
+              - properties: {state: {const: UPLOAD_STARTED}, submissionStatus: {enum: [UPLOADING, VERIFYING]}}
+              - properties: {state: {const: COMPLETED}, submissionStatus: {const: UPLOADED}}
+              - properties: {state: {const: FAILED}, submissionStatus: {const: FAILED}}
+          else:
+            properties: {submissionId: false, submissionStatus: false, uploadDeadlineAt: false}
+    UploadUrlsRequest:
+      type: object
+      additionalProperties: false
+      required: [partNumbers]
+      properties:
+        partNumbers:
+          $ref: '#/components/schemas/PartNumbers'
+          minItems: 1
+          description: До maxPartsPerRequest номеров из манифеста включительно.
+    UploadUrlsResponse:
+      type: object
+      additionalProperties: false
+      required: [submissionId, uploadDeadlineAt, uploads, alreadyConfirmedPartNumbers]
+      properties:
+        submissionId: {type: string, format: uuid}
+        uploadDeadlineAt: {$ref: '#/components/schemas/Instant'}
+        uploads:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [partNumber, url, expiresAt, requiredHeaders]
+            properties:
+              partNumber: {$ref: '#/components/schemas/PartNumber'}
+              url: {type: string, format: uri}
+              expiresAt: {$ref: '#/components/schemas/Instant'}
+              requiredHeaders:
+                type: object
+                required: [Content-Type, Content-Length, If-None-Match, x-amz-checksum-sha256]
+                additionalProperties: false
+                properties:
+                  Content-Type: {type: string, enum: [video/mp4, video/iso.segment]}
+                  Content-Length: {type: string, pattern: '^[1-9][0-9]*$'}
+                  If-None-Match: {type: string, const: '*'}
+                  x-amz-checksum-sha256: {type: string, pattern: '^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$'}
+            if: {properties: {partNumber: {const: -1}}}
+            then: {properties: {requiredHeaders: {properties: {Content-Type: {const: video/mp4}}}}}
+            else: {properties: {requiredHeaders: {properties: {Content-Type: {const: video/iso.segment}}}}}
+        alreadyConfirmedPartNumbers: {$ref: '#/components/schemas/PartNumbers'}
+    ConfirmPartsRequest:
+      type: object
+      additionalProperties: false
+      required: [parts]
+      properties:
+        parts:
+          type: array
+          description: До maxPartsPerRequest объектов. Номера уникальны даже при разных версиях.
+          minItems: 1
+          uniqueItems: true
+          items:
+            type: object
+            additionalProperties: false
+            required: [partNumber]
+            properties:
+              partNumber: {$ref: '#/components/schemas/PartNumber'}
+              versionId: {type: string, minLength: 1, pattern: '\S'}
+    ConfirmPartsResponse:
+      type: object
+      additionalProperties: false
+      required: [status, totalParts, confirmedParts, totalBytes, confirmedBytes, results]
+      properties:
+        status: {$ref: '#/components/schemas/SubmissionStatus', enum: [UPLOADING, VERIFYING, UPLOADED]}
+        totalParts: {type: integer, format: int32, minimum: 2}
+        confirmedParts: {type: integer, format: int32, minimum: 0}
+        totalBytes: {type: integer, format: int64, minimum: 1}
+        confirmedBytes: {type: integer, format: int64, minimum: 0}
+        results:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            additionalProperties: false
+            required: [partNumber, status]
+            properties:
+              partNumber: {$ref: '#/components/schemas/PartNumber'}
+              status: {type: string, enum: [CONFIRMED, MISSING, VERIFYING, CONFLICT]}
+    SubmissionResponse:
+      type: object
+      additionalProperties: false
+      required: [submissionId, status, serverTime, uploadDeadlineAt, maxPartsPerRequest, totalParts, confirmedParts,
+        confirmedPartNumbers, unconfirmedPartNumbers, totalBytes, confirmedBytes, failureCode]
+      properties:
+        submissionId: {type: string, format: uuid}
+        status: {$ref: '#/components/schemas/SubmissionStatus'}
+        serverTime: {$ref: '#/components/schemas/Instant'}
+        uploadDeadlineAt: {$ref: '#/components/schemas/Instant'}
+        maxPartsPerRequest: {type: integer, format: int32, minimum: 1}
+        totalParts: {type: integer, format: int32, minimum: 2}
+        confirmedParts: {type: integer, format: int32, minimum: 0}
+        confirmedPartNumbers: {$ref: '#/components/schemas/PartNumbers'}
+        unconfirmedPartNumbers: {$ref: '#/components/schemas/PartNumbers'}
+        totalBytes: {type: integer, format: int64, minimum: 1}
+        confirmedBytes: {type: integer, format: int64, minimum: 0}
+        failureCode: {type: [string, 'null'], enum: [UPLOAD_DEADLINE_PASSED, INTEGRITY_CHECK_FAILED, null]}
+      if: {properties: {status: {const: FAILED}}}
+      then: {properties: {failureCode: {type: string}}}
+      else: {properties: {failureCode: {type: 'null'}}}

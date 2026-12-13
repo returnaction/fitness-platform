@@ -62,6 +62,19 @@
         <module>services/exercise-catalog-service</module>
         <module>services/notifications-service</module>
     </modules>
+
+    <!-- Старые потребители используют 0.1.1. Часть Docker-сборок копирует только POM нового модуля. -->
+    <profiles>
+        <profile>
+            <id>grpc-contracts-0.1.1</id>
+            <activation>
+                <file><exists>contracts/grpc-contracts/legacy/pom.xml</exists></file>
+            </activation>
+            <modules>
+                <module>contracts/grpc-contracts/legacy</module>
+            </modules>
+        </profile>
+    </profiles>
   <!-- ====================================================================== -->
   <!-- ГЛОБАЛЬНЫЕ ПЕРЕМЕННЫЕ (Версии)                                         -->
   <!-- Меняем версию здесь — она меняется ВО ВСЕХ сервисах сразу.             -->
