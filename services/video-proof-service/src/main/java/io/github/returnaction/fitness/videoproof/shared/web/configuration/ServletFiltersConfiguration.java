@@ -1,7 +1,7 @@
 package io.github.returnaction.fitness.videoproof.shared.web.configuration;
 
-import io.github.returnaction.fitness.videoproof.shared.web.ControlRequestFilter;
 import io.github.returnaction.fitness.videoproof.shared.web.RequestIdFilter;
+import io.github.returnaction.fitness.videoproof.shared.web.VideoProofRequestFilter;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
@@ -10,10 +10,11 @@ import org.springframework.context.annotation.Lazy;
 import org.springframework.core.Ordered;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 
-/** Назначает идентификатор до Spring Security и проверяет размер тела после проверки доступа. */
+/** Назначает ID до Spring Security и применяет правила Video Proof после проверки доступа. */
 @Configuration
 public class ServletFiltersConfiguration {
 
+    /** ID нужен и для ответов 401 и 403. */
     @Bean
     FilterRegistrationBean<RequestIdFilter> requestIdFilterRegistration() {
         FilterRegistrationBean<RequestIdFilter> registration = new FilterRegistrationBean<>(new RequestIdFilter());
@@ -23,12 +24,13 @@ public class ServletFiltersConfiguration {
         return registration;
     }
 
+    /** До этого фильтра доходят только операции, явно разрешённые в SecurityConfiguration. */
     @Bean
-    FilterRegistrationBean<ControlRequestFilter> controlRequestFilterRegistration(
+    FilterRegistrationBean<VideoProofRequestFilter> videoProofRequestFilterRegistration(
             @Lazy @Qualifier("handlerExceptionResolver") HandlerExceptionResolver handlerExceptionResolver) {
-        ControlRequestFilter filter = new ControlRequestFilter(handlerExceptionResolver);
-        FilterRegistrationBean<ControlRequestFilter> registration = new FilterRegistrationBean<>(filter);
-        registration.setName("controlRequestFilter");
+        VideoProofRequestFilter filter = new VideoProofRequestFilter(handlerExceptionResolver);
+        FilterRegistrationBean<VideoProofRequestFilter> registration = new FilterRegistrationBean<>(filter);
+        registration.setName("videoProofRequestFilter");
         registration.addUrlPatterns("/api/v1/video-proof/*");
         registration.setOrder(0);
         return registration;

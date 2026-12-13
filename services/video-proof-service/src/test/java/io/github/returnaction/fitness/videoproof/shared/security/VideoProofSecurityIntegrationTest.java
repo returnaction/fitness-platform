@@ -125,13 +125,13 @@ class VideoProofSecurityIntegrationTest {
     }
 
     @Test
-    void mvcAndInterceptorUseTheSameErrorResponse() throws Exception {
+    void mvcAndFilterUseTheSameErrorResponse() throws Exception {
         HttpResponse<byte[]> mvc = send("GET", API + "/tasks/invalid-uuid/preparation", EMPTY, false, bearer);
-        HttpResponse<byte[]> interceptor = send("GET", API + "/tasks/" + UUID.randomUUID() + "/preparation?extra=1",
+        HttpResponse<byte[]> filterResponse = send("GET", API + "/tasks/" + UUID.randomUUID() + "/preparation?extra=1",
             EMPTY, false, bearer);
         assertError(mvc, 400, "invalid_request");
-        assertError(interceptor, 400, "invalid_request");
-        assertThat(mvc.body()).isEqualTo(interceptor.body());
+        assertError(filterResponse, 400, "invalid_request");
+        assertThat(mvc.body()).isEqualTo(filterResponse.body());
     }
 
     @Test
@@ -140,6 +140,15 @@ class VideoProofSecurityIntegrationTest {
         assertError(send("POST", API + "/capture-attempts", body, false), 401, "invalid_access_token");
         assertError(send("POST", API + "/unknown", body, false, bearer), 403, "forbidden");
         assertError(send("POST", API + "/capture-attempts", body, false, bearer), 413, "request_too_large");
+    }
+
+    @Test
+    void checksAccessAndSizeBeforeQueryParameters() throws Exception {
+        String path = API + "/capture-attempts?extra=1";
+        byte[] oversized = new byte[16_385];
+        assertError(send("POST", path, oversized, true), 401, "invalid_access_token");
+        assertError(send("POST", path, oversized, true, bearer), 413, "request_too_large");
+        assertError(send("POST", path, EMPTY, true, bearer), 400, "invalid_request");
     }
 
     @Test
