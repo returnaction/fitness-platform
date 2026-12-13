@@ -2,6 +2,3 @@ databaseChangeLog:
   - include:
       file: changes/001-create-video-proof.yaml
       relativeToChangelogFile: true
-  - include:
-      file: changes/002-attempt-failure-phase.yaml
-      relativeToChangelogFile: true

@@ -27,8 +27,8 @@ java -jar services/video-proof-service/target/video-proof-service-0.1.1.jar --sp
 SELECT id, author, dateexecuted FROM databasechangelog ORDER BY orderexecuted;
 ```
 
-После первого и повторного запуска в истории должно быть по одной записи
-для `001-create-video-proof` и `002-attempt-failure-phase`.
+После первого и повторного запуска в истории должна быть одна запись
+`001-create-video-proof`.
 Для Hibernate задано `ddl-auto: validate`. Сущностей пока нет, физическая
 схема проверяется интеграционными тестами.
 

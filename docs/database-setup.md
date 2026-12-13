@@ -801,8 +801,7 @@ FROM public.databasechangelog
 ORDER BY dateexecuted;
 ```
 
-После повторного запуска в истории должно быть по одной записи для
-`001-create-video-proof` и `002-attempt-failure-phase`.
+После повторного запуска в истории должна остаться одна запись `001-create-video-proof`.
 
 ## Правило для следующих сервисов
 
