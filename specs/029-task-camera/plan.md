@@ -49,7 +49,7 @@
 
 [Модель Challenge](../../system-design/services/challenge/38-challenge-data-model.md) и [модель Video Proof](../../system-design/services/video-proof/40-video-proof-service.md) — проектные материалы. В этом изменении миграций нет. Для Video Proof согласованы [семь таблиц и их связи](spec.md#модель-данных-video-proof). В T004 уточнить поля и ограничения. В T006 подготовить миграции и тесты PostgreSQL для конкурентного старта, повтора после сбоя и сверки полного комплекта частей. В миграциях 029 оставить ограничения PK, UNIQUE, FK и проверки данных. Дополнительные индексы для оптимизации не добавлять.
 
-Для Challenge предусмотрена отдельная [таблица разрешений](spec.md#challenge_proof_authorizations). Существующие таблицы программы не меняются. В T004 проверить проект ограничений, в T013 подготовить миграцию Challenge. В разрешение не добавлять task_snapshot или task_snapshot_version.
+Для Challenge предусмотрена отдельная [таблица разрешений](spec.md#challenge_proof_authorizations). Существующие таблицы программы не меняются. В T004 сверить контракт с согласованной схемой. В T013 подготовить Liquibase-миграцию Challenge с русскими комментариями к таблице и восьми полям. В разрешение не добавлять task_snapshot или task_snapshot_version.
 
 Старый монолит мог заблокировать строку сдачи в общей базе. В новой системе каждый сервис меняет только свои данные. Проверку конкурирующих записей обеспечить на уровне базы владельца. Сетевой вызов выполнять вне транзакции. При потере ответа восстанавливать результат той же операции.
 
@@ -334,9 +334,71 @@ ORDER BY part_number
 
 Для 029 использовать время разрешения Challenge. Срок передачи считать от дедлайна задания плюс час даже при позднем восстановлении ответа. Если нового разрешения до дедлайна не было, после подтверждённого окончательного отказа сохранить FAILED и sealed_at без создания передачи. Ни локальный таймер Android, ни таймаут gRPC не могут установить отсутствие разрешения.
 
-**Источник данных BeginProofUpload.** При выдаче и восстановлении разрешения читать challenge_tasks по task_id и challenge_days по challenge_day_id. Использовать сохранённые exercise_snapshot и target_snapshot, как в [PublishedTaskReader](../../services/challenge-service/src/main/java/io/github/returnaction/fitness/challenge/discovery/service/PublishedTaskReader.java), и day_number связанного дня. Для повтора использовать исходное задание даже после смены дня. ID и сроки брать из сохранённого разрешения. Повтор не зависит от списка текущих My Tasks или доступности Catalog.
+**Источник данных BeginProofUpload.** При выдаче и восстановлении разрешения читать challenge_tasks по task_id и challenge_days по challenge_day_id. Использовать сохранённые exercise_snapshot и target_snapshot, как в [PublishedTaskReader](../../services/challenge-service/src/main/java/io/github/returnaction/fitness/challenge/discovery/service/PublishedTaskReader.java), и day_number связанного дня. Для повтора использовать исходное задание даже после смены дня. ID разрешения, передачи, участия, задания и сроки брать из разрешения. Челлендж и владельца определять по участию. Повтор не зависит от списка текущих My Tasks или доступности Catalog.
 
 В T004 описать преобразование в task_snapshot и версию формата ответа v1. Не подменять версию формата gRPC внутренней версией JSON упражнения без согласованного соответствия. В Video Proof записать task_snapshot и task_snapshot_version вместе с созданием video_submissions. При повторе не перезаписывать сохранённые условия.
+
+#### Выдача разрешения в Challenge
+
+[BeginProofUpload](spec.md#разрешение-на-загрузку) · T013. В пакете proof сервиса Challenge разместить ChallengeProofGrpcService для приёма gRPC, ProofAuthorizationService для транзакционного решения, ChallengeProofAuthorizationRepository для Spring Data JPA, ChallengeProofAuthorizationEntity для [таблицы разрешений](spec.md#challenge_proof_authorizations), проекцию ProofTaskContext для первой выборки и ProofAuthorizationMapper для ответа без дополнительных запросов.
+
+Одна локальная транзакция READ COMMITTED на методе выдачи. SQL с блокировками оформить через native query в JPA-репозитории. Сетевых вызовов внутри транзакции нет. Для выдачи не нужны Kafka, Redis или распределённая транзакция.
+
+**1. Найти контекст игрока и заблокировать его до принятия решения.**
+
+```sql
+SELECT c.id AS challenge_id, c.status AS challenge_status,
+       p.id AS participant_id, p.status AS participant_status,
+       d.day_number, d.opens_at, d.deadline_at,
+       t.id AS task_id, t.exercise_snapshot, t.target_snapshot
+FROM challenge_tasks t
+JOIN challenge_days d ON d.id = t.challenge_day_id
+JOIN challenges c ON c.id = d.challenge_id
+JOIN challenge_participants p
+  ON p.challenge_id = c.id AND p.user_id = :userId
+WHERE t.id = :taskId
+FOR SHARE OF c, d
+FOR UPDATE OF p
+```
+
+Нет строки — завершить с NOT_FOUND. Связь через день исключает участие в другом турнире. Участник может выбыть во время выдачи, поэтому блокируем его строку, а турнир и день защищаем от изменения статуса и расписания общими блокировками. Другие игроки могут получать разрешения одновременно. Условия опубликованного задания неизменны. Фильтры текущего дня и статусов на этом шаге скрыли бы законный повтор после смены дня.
+
+**2. После получения блокировки отдельным SELECT найти все совпадения.**
+
+```sql
+SELECT id, operation_id, submission_id, participant_id, task_id,
+       upload_started_at, task_deadline_at, upload_deadline_at
+FROM challenge_proof_authorizations
+WHERE operation_id = :operationId
+   OR submission_id = :submissionId
+   OR (participant_id = :participantId AND task_id = :taskId)
+```
+
+В READ COMMITTED отдельный запрос увидит результат транзакции, которую ждали на первом шаге. Не ограничивать выборку одной строкой. Несколько совпавших строк или изменённые данные при совпадении ID означают конфликт. Если совпала только пара участника и задания с другими ID, загрузка уже начата. Для одной полностью совпавшей записи восстановить исходное разрешение без нового допуска и пересчёта сроков. Владелец уже связан с participant_id первым запросом.
+
+**3. Только при отсутствии разрешения проверить допуск и выполнить INSERT.**
+
+После ожидания блокировок и поиска повтора один раз получить Clock.instant(), привести к микросекундам без округления вверх, как в 028. Проверить статусы и обе границы по [правилам выдачи](spec.md#разрешение-на-загрузку). Для разрешённой команды назначить UUID разрешения, использовать проверенное время как upload_started_at и прибавить час к deadline_at дня для upload_deadline_at.
+
+```sql
+INSERT INTO challenge_proof_authorizations (
+    id, operation_id, submission_id, participant_id, task_id,
+    upload_started_at, task_deadline_at, upload_deadline_at
+) VALUES (
+    :id, :operationId, :submissionId, :participantId, :taskId,
+    :uploadStartedAt, :taskDeadlineAt, :uploadDeadlineAt
+)
+```
+
+Возвращать разрешение только после успешного commit. При гонке за уникальный ID между разными участниками откатить транзакцию и отдельно перечитать результат с проверкой контекста и всех совпадений. Восстановить точный повтор либо вернуть конфликт. Не считать произвольную ошибку БД подтверждённым отказом.
+
+| Сценарий без конкурентного нарушения UNIQUE | SELECT | INSERT |
+| --- | ---: | ---: |
+| Новое разрешение | 2 | 1 |
+| Совпадающий повтор, конфликт существующих данных или отказ по сроку | 2 | 0 |
+| Задание или участие не найдено | 1 | 0 |
+
+Это целевые количества SQL-команд без управления транзакцией. Проверить фактическое число на PostgreSQL, включая отсутствие лишнего SELECT по заранее назначенному UUID при вставке.
 
 #### 06–08. Завершение записи, передача одной партии и результат
 
