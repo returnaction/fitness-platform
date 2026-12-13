@@ -70,17 +70,17 @@ For every new or revised specification, describe each new database table and eac
 
 ### Active specification
 
-Specification 029 — Task Camera remains in progress. No development step is currently authorized.
+Specification 029 — Task Camera remains in progress. No further development step is authorized.
 
 - [Specification](specs/029-task-camera/spec.md)
 - [Implementation plan](specs/029-task-camera/plan.md)
 - [Tasks](specs/029-task-camera/tasks.md)
 
 T004 and T005 were accepted through 426783d and T006.1 through e91c6e1.
-Only T006.2 was authorized for the next step. Its local Gateway and Video Proof
-Security changes are [verified](specs/029-task-camera/gateway-verification.md)
-and pending user review. T006 remains open. Do not start T006.3 or later work
-without explicit user approval.
+[T006.2](specs/029-task-camera/gateway-verification.md) was accepted through 6e0ef38.
+[T006.3](specs/029-task-camera/preparation-verification.md) is verified locally
+and awaiting user review. T006 remains open.
+Do not start T007 or any other work without explicit user approval.
 
 [Completed specification 028 and Android verification](specs/028-my-tasks/verification.md).
 

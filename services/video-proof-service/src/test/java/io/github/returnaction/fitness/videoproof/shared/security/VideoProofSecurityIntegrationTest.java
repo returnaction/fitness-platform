@@ -2,7 +2,11 @@ package io.github.returnaction.fitness.videoproof.shared.security;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
+import com.google.protobuf.Timestamp;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.crypto.ECDSASigner;
@@ -10,6 +14,10 @@ import com.nimbusds.jose.jwk.Curve;
 import com.nimbusds.jose.jwk.gen.ECKeyGenerator;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
+import io.github.returnaction.fitness.contracts.challenge.task.access.v1.CheckTaskAccessResponse;
+import io.github.returnaction.fitness.contracts.challenge.task.access.v1.TaskAccessDecision;
+import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeAccessClient;
+import io.github.returnaction.fitness.videoproof.preparation.repository.TaskPreparationRepository;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.ByteArrayInputStream;
 import java.net.URI;
@@ -28,6 +36,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestComponent;
@@ -40,6 +49,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -62,6 +72,11 @@ class VideoProofSecurityIntegrationTest {
     private static final String PLAYER = UUID.randomUUID().toString();
     private static final String REQUEST_ID = UUID.randomUUID().toString();
     private static final byte[] EMPTY = new byte[0];
+
+    @MockitoBean
+    private TaskPreparationRepository taskPreparationRepo;
+    @MockitoBean
+    private ChallengeAccessClient challengeAccessClient;
 
     @LocalServerPort
     private int port;
@@ -99,7 +114,6 @@ class VideoProofSecurityIntegrationTest {
 
     @ParameterizedTest
     @CsvSource({
-            "GET, /tasks/{id}/preparation",
             "POST, /devices/registration-challenges",
             "POST, /devices",
             "POST, /capture-attempts",
@@ -123,9 +137,34 @@ class VideoProofSecurityIntegrationTest {
         assertError(send(wrongMethod, path, EMPTY, false, bearer), 403, "forbidden");
     }
 
+    /** Проверяет настоящий контроллер с подставленным X-User-Id и лимитом тестового окружения. */
     @Test
-    void rejectsMalformedTaskId() throws Exception {
-        assertError(send("GET", API + "/tasks/invalid-uuid/preparation", EMPTY, false, bearer), 400, "invalid_request");
+    void preparationUsesBearerSubjectAndConfiguredDuration() throws Exception {
+        UUID playerId = UUID.fromString(PLAYER);
+        UUID taskId = UUID.randomUUID();
+        String path = API + "/tasks/" + taskId + "/preparation";
+        when(challengeAccessClient.checkTaskAccess(playerId, taskId, null)).thenReturn(
+                CheckTaskAccessResponse.newBuilder()
+                        .setDecision(TaskAccessDecision.ALLOWED)
+                        .setChallengeId(UUID.randomUUID().toString())
+                        .setServerTime(Timestamp.newBuilder().setSeconds(1))
+                        .setDeadlineAt(Timestamp.newBuilder().setSeconds(301))
+                        .build());
+
+        assertError(send("GET", path, EMPTY, false), 401, "invalid_access_token");
+        assertError(send("GET", path, EMPTY, false, "Bearer invalid"), 401, "invalid_access_token");
+        assertError(send("POST", path, EMPTY, false, bearer), 403, "forbidden");
+        HttpResponse<byte[]> response = send("GET", path, EMPTY, false, bearer);
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(objectMapper.readTree(response.body()).get("maxDurationSeconds").asInt()).isEqualTo(600);
+        verify(taskPreparationRepo).findBlockingAttempt(playerId, taskId);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"invalid-uuid", "1-2-3-4-5"})
+    void rejectsMalformedTaskId(String taskId) throws Exception {
+        assertError(send("GET", API + "/tasks/" + taskId + "/preparation", EMPTY, false, bearer), 400, "invalid_request");
+        verifyNoInteractions(taskPreparationRepo, challengeAccessClient);
     }
 
     @Test
@@ -220,7 +259,7 @@ class VideoProofSecurityIntegrationTest {
     static class Probe {
 
         /** Возвращает результаты наблюдения в MVC без данных авторизации и исходного JSON. */
-        @RequestMapping({"/tasks/{id}/preparation", "/devices/registration-challenges", "/devices",
+        @RequestMapping({"/devices/registration-challenges", "/devices",
                 "/capture-attempts", "/capture-attempts/{id}/start", "/capture-attempts/{id}/prompts/{prompt}/complete",
                 "/capture-attempts/{id}/commitments", "/capture-attempts/{id}/final-prompt",
                 "/capture-attempts/{id}/finish", "/capture-attempts/{id}/abort", "/capture-attempts/{id}",

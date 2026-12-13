@@ -1,13 +1,19 @@
 package io.github.returnaction.fitness.videoproof.shared.web.error;
 
+import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeUnavailableException;
+import io.github.returnaction.fitness.videoproof.preparation.exception.TaskPreparationConflictException;
 import io.github.returnaction.fitness.videoproof.shared.web.RequestIdFilter;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
+import java.util.NoSuchElementException;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
+import org.springframework.transaction.TransactionException;
+import org.springframework.web.bind.ServletRequestBindingException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -17,6 +23,25 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 public class ApiExceptionHandler {
 
     private static final String NO_STORE = "no-store";
+
+    /** Для чужого и отсутствующего задания ответ одинаковый. */
+    @ExceptionHandler(NoSuchElementException.class)
+    ResponseEntity<ApiErrorResponse> handleTaskNotFound(HttpServletRequest request) {
+        return response(HttpStatus.NOT_FOUND, "task_not_found", "Task not found.", List.of(), request);
+    }
+
+    /** Возвращает подтверждённую причину отказа при подготовке задания. */
+    @ExceptionHandler(TaskPreparationConflictException.class)
+    ResponseEntity<ApiErrorResponse> handlePreparationConflict(TaskPreparationConflictException failure,
+                                                              HttpServletRequest request) {
+        return response(HttpStatus.CONFLICT, failure.getCode(), failure.getMessage(), List.of(), request);
+    }
+
+    /** При сбое чтения или проверки допуска скрывает детали БД и gRPC. */
+    @ExceptionHandler({DataAccessException.class, TransactionException.class, ChallengeUnavailableException.class})
+    ResponseEntity<ApiErrorResponse> handleUnavailable(HttpServletRequest request) {
+        return response(HttpStatus.SERVICE_UNAVAILABLE, "service_unavailable", "Service unavailable.", List.of(), request);
+    }
 
     /**
      * Возвращает HTTP 401 и указывает схему аутентификации Bearer.
@@ -39,7 +64,7 @@ public class ApiExceptionHandler {
     /**
      * Возвращает HTTP 400 при неверном формате запроса.
      */
-    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    @ExceptionHandler({MethodArgumentTypeMismatchException.class, ServletRequestBindingException.class})
     ResponseEntity<ApiErrorResponse> handleInvalidRequest(HttpServletRequest request) {
         return response(HttpStatus.BAD_REQUEST, "invalid_request", "Check the request format.", List.of(), request);
     }

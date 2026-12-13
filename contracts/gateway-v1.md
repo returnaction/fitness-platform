@@ -126,6 +126,9 @@ HTTP transport failure — 502 upstream_unavailable, timeout — 504 upstream_ti
 Маршруты подключены в T006.2. Путь, метод, статус, тело и коды владельца сохраняются.
 Для всех маршрутов обязательны Bearer и CheckSession ACTIVE. Gateway не добавляет userId
 из запроса клиента, не принимает query string и не повторяет команды. Бюджет 7 с общий.
+В Video Proof только для GET подготовки Gateway передаёт `X-Request-Deadline-Millis`,
+абсолютный срок в миллисекундах Unix-времени из остатка общего бюджета.
+Значение клиента отбрасывается. Video Proof ограничивает этим сроком вызов CheckTaskAccess.
 Сетевой сбой или 504 не доказывают откат. Сохранять no-store, Retry-After и WWW-Authenticate.
 
 Публичные схемы 429 и 503 учитывают источник ошибки для всех 14 операций.

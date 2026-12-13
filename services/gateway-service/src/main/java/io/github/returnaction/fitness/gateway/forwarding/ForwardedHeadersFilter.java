@@ -35,7 +35,9 @@ public final class ForwardedHeadersFilter implements RequestHttpHeadersFilter {
         if (accessPolicy.publicRequests().matches(request.servletRequest())) {
             forwarded.remove(HttpHeaders.AUTHORIZATION);
         }
-        if (request.method().name().equals("GET") && request.pathVariables().containsKey("challengeId")) {
+        // В каталоге GET с taskId — подготовка задания, с challengeId — карточка турнира.
+        if (request.method().name().equals("GET")
+                && (request.pathVariables().containsKey("challengeId") || request.pathVariables().containsKey("taskId"))) {
             long remaining = RequestDeadlineFilter.requireDeadline(request.servletRequest()).remainingNanos();
             forwarded.set("X-Request-Deadline-Millis", Long.toString(Instant.now().plusNanos(remaining).toEpochMilli()));
         }

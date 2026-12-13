@@ -7,6 +7,7 @@ import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.mockito.ArgumentMatchers;
 
@@ -424,6 +425,8 @@ class JwtValidationTest {
             "POST, /submissions/{submissionId}/confirm-parts",
             "GET, /submissions/{submissionId}"})
     void videoProofRequiresActiveSession(String method, String template) throws Exception {
+        boolean preparation = template.equals("/tasks/{taskId}/preparation");
+        AtomicReference<Instant> sessionDeadline = new AtomicReference<>();
         String path = "/api/v1/video-proof" + template.replaceAll("\\{[a-zA-Z]+}", UUID.randomUUID().toString());
         URI uri = URI.create("http://127.0.0.1:" + port + path);
         Map<String, Object> expired = claims();
@@ -437,6 +440,7 @@ class JwtValidationTest {
             HttpRequest.Builder request = HttpRequest.newBuilder(uri)
                     .method(method, HttpRequest.BodyPublishers.noBody())
                     .header("X-User-Id", UUID.randomUUID().toString())
+                    .header("X-Request-Deadline-Millis", "1")
                     .header("X-Device-Id", "test-device")
                     .header("X-Device-Signature", "test-signature");
             for (String invalid : List.of("", "invalid", sign(valid, key(), "trusted"), sign(expired))) {
@@ -452,6 +456,11 @@ class JwtValidationTest {
                     .thenAnswer(invocation -> {
                         RequestDeadline deadline = invocation.getArgument(3);
                         assertThat(deadline.remainingNanos()).isPositive().isLessThanOrEqualTo(7_000_000_000L);
+                        if (preparation) {
+                            sessionDeadline.set(Instant.now().plusNanos(deadline.remainingNanos()));
+                            // Имитируем задержку ответа Identity, чтобы отличить остаток от новых семи секунд.
+                            TimeUnit.MILLISECONDS.sleep(200);
+                        }
                         return true;
                     });
             HttpRequest authorized = request.setHeader("Authorization", "Bearer " + token).build();
@@ -466,6 +475,13 @@ class JwtValidationTest {
             assertThat(received.path()).isEqualTo(path);
             assertThat(received.method()).isEqualTo(method);
             assertAbsentHeaders(received, "X-User-Id");
+            if (preparation) {
+                long deadline = Long.parseLong(received.header("X-Request-Deadline-Millis"));
+                long expected = sessionDeadline.get().toEpochMilli();
+                assertThat(deadline).isBetween(expected - 50, expected + 50);
+            } else {
+                assertAbsentHeaders(received, "X-Request-Deadline-Millis");
+            }
             if (!template.startsWith("/submissions/") && !template.equals("/capture-attempts/{attemptId}")) {
                 assertAbsentHeaders(received, "X-Device-Id", "X-Device-Signature");
             }
