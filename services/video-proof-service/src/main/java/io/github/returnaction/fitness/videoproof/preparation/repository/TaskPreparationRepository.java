@@ -1,6 +1,6 @@
 package io.github.returnaction.fitness.videoproof.preparation.repository;
 
-import io.github.returnaction.fitness.videoproof.preparation.entity.VideoCaptureAttemptEntity;
+import io.github.returnaction.fitness.videoproof.capture.entity.VideoCaptureAttemptEntity;
 import io.github.returnaction.fitness.videoproof.preparation.repository.projection.TaskPreparationRow;
 import java.util.Optional;
 import java.util.UUID;

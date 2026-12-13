@@ -24,4 +24,4 @@
 | Java | [Язык](knowledge/java/language.md) · [Производительность](knowledge/java/performance.md) · [Паттерны GoF](knowledge/java/design-patterns.md) |
 | Spring | [Spring Boot](knowledge/spring/boot.md) · [Выполнение операций](knowledge/spring/execution.md) · [HTTP-клиенты](knowledge/spring/http-client.md) |
 | Базы данных | [Hibernate и JPA](knowledge/database/hibernate-jpa.md) · [Запросы](knowledge/database/hibernate-queries.md) · [PostgreSQL](knowledge/database/postgresql.md) |
-| Архитектура | [Распределённые операции](knowledge/architecture/distributed-systems.md) · [Проверка результата по SDD](knowledge/architecture/review-and-delivery.md) |
+| Архитектура | [Образцы реализации микросервисов](knowledge/architecture/implementation-references.md) · [Распределённые операции](knowledge/architecture/distributed-systems.md) · [Проверка результата по SDD](knowledge/architecture/review-and-delivery.md) |

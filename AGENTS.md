@@ -154,10 +154,18 @@ server does not make separate servers fault tolerant.
   task, related contracts, code, tests, migrations, and configuration, if they
   exist.
 - Before implementing a technical task, find the closest working example in
-  the repository. For HTTP services behind Gateway, follow `challenge-service`
+  the repository for each affected layer. Use the
+  [implementation examples and handoff checks](docs/agents/knowledge/architecture/implementation-references.md)
+  for controllers, clients, persistence, configuration and local startup.
+  For HTTP services behind Gateway, follow `challenge-service`
   for `SecurityConfiguration`, the authentication filter, `SecurityExceptionHandler`
   and `ApiExceptionHandler`. Keep the same structure, names and error flow for
   equivalent behavior. Keep routes explicit as in `GatewayRouteCatalog`.
+- When changing service settings, the implementing agent must sync the
+  affected local `.env` alongside `.env.example` when available. Preserve existing
+  values and comments. Never print secrets or stage a local `.env`. Report if
+  the developer's environment is inaccessible. The primary agent checks this
+  before handoff, even when the ignored file is absent from the Git diff.
 - During review, compare the result with that example. Keep differences only
   for a concrete service requirement or a demonstrated gap. Explain the
   difference and verify it with a focused test.

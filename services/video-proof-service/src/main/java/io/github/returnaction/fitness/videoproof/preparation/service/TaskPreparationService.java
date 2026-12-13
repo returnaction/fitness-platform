@@ -16,11 +16,10 @@ import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataRetrievalFailureException;
 import org.springframework.stereotype.Service;
-import org.springframework.util.Assert;
 
 /** Выбирает продолжение начатой попытки или запрашивает допуск к предпросмотру. */
 @Service
-public class TaskPreparationService {
+public final class TaskPreparationService {
 
     private final TaskPreparationRepository taskPreparationRepo;
     private final ChallengeAccessClient challengeAccessClient;
@@ -33,7 +32,9 @@ public class TaskPreparationService {
             ChallengeAccessClient challengeAccessClient,
             Clock clock,
             @Value("${video-proof.max-duration-seconds}") int maxDurationSeconds) {
-        Assert.isTrue(maxDurationSeconds > 0, "Длительность записи должна быть положительной");
+        if (maxDurationSeconds <= 0) {
+            throw new IllegalArgumentException("Длительность записи должна быть положительной");
+        }
         this.taskPreparationRepo = taskPreparationRepo;
         this.challengeAccessClient = challengeAccessClient;
         this.clock = clock;

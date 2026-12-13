@@ -21,6 +21,7 @@ import io.github.returnaction.fitness.contracts.challenge.task.access.v1.CheckTa
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.TaskAccessDecision;
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeAccessClient;
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeUnavailableException;
+import io.github.returnaction.fitness.videoproof.preparation.exception.TaskNotFoundException;
 import io.github.returnaction.fitness.videoproof.preparation.repository.TaskPreparationRepository;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -29,7 +30,6 @@ import java.net.http.HttpResponse;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.NoSuchElementException;
 import java.util.Queue;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -157,7 +157,7 @@ class TaskPreparationIntegrationTest {
             seal(otherPlayer);
         }
         when(challengeAccessClient.checkTaskAccess(userId, taskId, BUDGET_END))
-            .thenThrow(new NoSuchElementException("internal diagnostic"));
+            .thenThrow(new TaskNotFoundException(new IllegalStateException("internal diagnostic")));
         JsonNode expected = objectMapper.readTree("""
             {
                 "error": {

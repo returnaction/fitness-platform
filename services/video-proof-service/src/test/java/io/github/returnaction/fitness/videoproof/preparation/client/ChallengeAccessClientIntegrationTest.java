@@ -8,6 +8,7 @@ import io.github.returnaction.fitness.contracts.challenge.task.access.v1.Challen
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.CheckTaskAccessRequest;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.CheckTaskAccessResponse;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.TaskAccessDecision;
+import io.github.returnaction.fitness.videoproof.preparation.exception.TaskNotFoundException;
 import io.grpc.Context;
 import io.grpc.Server;
 import io.grpc.Status;
@@ -28,7 +29,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.Date;
 import java.util.List;
-import java.util.NoSuchElementException;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -149,7 +149,7 @@ class ChallengeAccessClientIntegrationTest {
     void mapsOnlyNotFoundToMissingTask() {
         challenge.status = Status.NOT_FOUND;
         assertThatThrownBy(() -> client.checkTaskAccess(PLAYER, TASK, null))
-            .isInstanceOf(NoSuchElementException.class);
+            .isInstanceOf(TaskNotFoundException.class);
         assertThat(challenge.calls.get()).isOne();
     }
 

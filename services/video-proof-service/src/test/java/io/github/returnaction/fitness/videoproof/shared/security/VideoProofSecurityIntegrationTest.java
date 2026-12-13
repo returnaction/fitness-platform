@@ -161,10 +161,24 @@ class VideoProofSecurityIntegrationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"invalid-uuid", "1-2-3-4-5"})
+    @ValueSource(strings = {"invalid-uuid", "00000001-0002-0003-0004-00000000000z"})
     void rejectsMalformedTaskId(String taskId) throws Exception {
         assertError(send("GET", API + "/tasks/" + taskId + "/preparation", EMPTY, false, bearer), 400, "invalid_request");
         verifyNoInteractions(taskPreparationRepo, challengeAccessClient);
+    }
+
+    /** MVC приводит сокращённый UUID к полному виду. Проверка доступа к заданию сохраняется. */
+    @Test
+    void checksAccessForNormalizedTaskId() throws Exception {
+        UUID playerId = UUID.fromString(PLAYER);
+        UUID taskId = UUID.fromString("00000001-0002-0003-0004-000000000005");
+        when(challengeAccessClient.checkTaskAccess(playerId, taskId, null)).thenReturn(
+                CheckTaskAccessResponse.newBuilder().setDecision(TaskAccessDecision.UNAVAILABLE)
+                        .setServerTime(Timestamp.newBuilder().setSeconds(1)).build());
+
+        assertError(send("GET", API + "/tasks/1-2-3-4-5/preparation", EMPTY, false, bearer), 409, "task_unavailable");
+        verify(taskPreparationRepo).findBlockingAttempt(playerId, taskId);
+        verify(challengeAccessClient).checkTaskAccess(playerId, taskId, null);
     }
 
     @Test

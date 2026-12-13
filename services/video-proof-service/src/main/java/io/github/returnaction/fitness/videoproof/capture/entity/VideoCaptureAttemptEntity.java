@@ -1,4 +1,4 @@
-package io.github.returnaction.fitness.videoproof.preparation.entity;
+package io.github.returnaction.fitness.videoproof.capture.entity;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;

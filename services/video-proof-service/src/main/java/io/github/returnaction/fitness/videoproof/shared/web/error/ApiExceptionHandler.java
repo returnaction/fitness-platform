@@ -1,11 +1,11 @@
 package io.github.returnaction.fitness.videoproof.shared.web.error;
 
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeUnavailableException;
+import io.github.returnaction.fitness.videoproof.preparation.exception.TaskNotFoundException;
 import io.github.returnaction.fitness.videoproof.preparation.exception.TaskPreparationConflictException;
 import io.github.returnaction.fitness.videoproof.shared.web.RequestIdFilter;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
-import java.util.NoSuchElementException;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -25,7 +25,7 @@ public class ApiExceptionHandler {
     private static final String NO_STORE = "no-store";
 
     /** Для чужого и отсутствующего задания ответ одинаковый. */
-    @ExceptionHandler(NoSuchElementException.class)
+    @ExceptionHandler(TaskNotFoundException.class)
     ResponseEntity<ApiErrorResponse> handleTaskNotFound(HttpServletRequest request) {
         return response(HttpStatus.NOT_FOUND, "task_not_found", "Task not found.", List.of(), request);
     }

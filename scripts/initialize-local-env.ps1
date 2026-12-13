@@ -14,6 +14,7 @@ $certificates = @{
     'identity-client' = 'URI:spiffe://fitness.local/identity-service'
     'gateway-client' = 'URI:spiffe://fitness.local/gateway-service'
     'challenge-client' = 'URI:spiffe://fitness.local/challenge-service'
+    'video-proof-client' = 'URI:spiffe://fitness.local/video-proof-service'
 }
 $tlsFiles = @('ca.crt', 'ca.key')
 foreach ($name in $certificates.Keys) {
@@ -156,13 +157,46 @@ if (-not $hasTls -or -not $hasJwt) {
     }
 }
 
-foreach ($service in $services) {
-    $envFile = Join-Path $service.FullName '.env'
+# Append only missing template keys. Preserve the original file, including comments and local secrets.
+function Update-LocalEnv([string]$Directory) {
+    $template = Join-Path $Directory '.env.example'
+    $envFile = Join-Path $Directory '.env'
     if (-not (Test-Path -LiteralPath $envFile)) {
-        [IO.File]::Copy((Join-Path $service.FullName '.env.example'), $envFile)
+        [IO.File]::Copy($template, $envFile)
+        return
     }
+
+    $existing = [IO.File]::ReadAllText($envFile)
+    $keys = @{}
+    foreach ($line in ($existing -split '\r?\n')) {
+        if ($line -match '^\s*([A-Z0-9_]+)\s*[:=]') { $keys[$Matches[1]] = $true }
+    }
+
+    $pending = @()
+    $additions = @()
+    foreach ($line in [IO.File]::ReadAllLines($template)) {
+        if ($line -notmatch '^([A-Z0-9_]+)=') {
+            $pending += $line
+            continue
+        }
+        $key = $Matches[1]
+        if (-not $keys.ContainsKey($key)) {
+            $additions += $pending + $line
+            $keys[$key] = $true
+        }
+        $pending = @()
+    }
+
+    if ($additions.Count -gt 0) {
+        $newline = if ($existing.Contains("`r`n")) { "`r`n" } else { "`n" }
+        $prefix = if ($existing.Length -gt 0 -and -not $existing.EndsWith("`n")) { $newline } else { '' }
+        [IO.File]::AppendAllText($envFile, $prefix + ($additions -join $newline) + $newline)
+    }
+}
+
+foreach ($service in $services) {
+    Update-LocalEnv $service.FullName
     Write-Output "Ready: services/$($service.Name)/.env"
 }
 
-Write-Output 'Set DATABASE_PASSWORD in the Accounts, Coins and Identity .env files.'
-Write-Output 'Build and start the four services from the repository root. See apps/mobile/README.md.'
+Write-Output 'Check local database credentials in the service .env files before starting the services.'
