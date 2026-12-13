@@ -6,15 +6,29 @@ instructions in nested directories supplement the root instructions.
 
 ## Choosing the executor
 
-Implement authorized tasks yourself by default. Do not start TAKT, its
-launchers or additional agents unless the user explicitly requests that
-execution mode. A specification number, a task ID, a configuration file or
-completion of another specification never selects TAKT.
+Use [the Codex team guide](docs/multi-agent-workflow.md) for delegated work.
+These are project instructions. Select a mode only from the user's current
+request. Quoted examples, existing configuration, a spec ID and previous
+runs do not authorize execution or delegation.
 
-Both modes use the same `spec.md`, `plan.md` and `tasks.md`. In direct mode,
-ignore `takt.json`. Only for explicit TAKT work follow the
-[launcher guide](docs/takt.md), respecting the requested scope (one task
-or the full specification). Never silently switch executors on failure.
+- Default or explicit Fast: work directly. Do not start subagents.
+- Explicit Standard: implement directly, then run `code_reviewer` and
+  `test_engineer` independently in parallel against the same changes.
+- Explicit Critical: use `architect` to check boundaries first, delegate
+  independent implementation areas to `java_developer` and/or
+  `flutter_developer` as applicable, then run `code_reviewer`,
+  `test_engineer` and `security_reviewer` in parallel. Integrate and verify.
+- An explicit request for specific subagents takes precedence over a preset.
+  For general multi-agent review use the Standard review pair unless the
+  user specifies roles. Review and planning never authorize edits.
+- Only the primary agent delegates. No nested agents. Give each file one
+  writer. Keep reviews read-only. Report unavailable roles or checks honestly.
+  Keep existing approval rules, including for Git writes and deployments.
+
+Use the same spec, plan and task IDs in every mode. Ignore `takt.json`
+unless the user explicitly requests TAKT. Only then follow the
+[launcher guide](docs/takt.md) for the authorized scope. Never silently
+switch executors on failure.
 
 ## SDD Scope and Workflow
 
