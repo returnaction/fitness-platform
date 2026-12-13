@@ -217,6 +217,16 @@ endpoints могут понадобиться пагинация и фильтр
 
 - Имена классов, методов и переменных отражают их назначение и предметную
   область. Избегаем сокращений и названий, из которых непонятно действие.
+- Во всех сервисах именуем поля зависимостей и соответствующие параметры
+  конструктора по типу в lowerCamelCase. Для репозитория заменяем только
+  окончание `Repository` на `Repo`. Например, `ChallengeRepository` →
+  `challengeRepo`, `ChallengeParticipantRepository` → `challengeParticipantRepo`,
+  `MyTasksRepository` → `myTasksRepo`. Сам тип сохраняет суффикс `Repository`.
+  Избегаем имён `repository`, `repo`, `challengeRepository` и `cr`.
+  Для остальных зависимостей сохраняем полное имя, например `challengeService`,
+  `challengeMapper`, `challengeClient`, `challengeProperties`, `clock`.
+  При нескольких зависимостях одного типа уточняем роль каждой.
+  Применяем правило к новым и переименовываемым зависимостям в пределах задачи.
 - В Java-коде, включая тесты, тип переменной указываем явно. Объявления
   с `var` не используем, в том числе в циклах и `try-with-resources`.
   Например: `List<String> names = new ArrayList<>();`.
