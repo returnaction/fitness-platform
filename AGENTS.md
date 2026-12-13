@@ -37,9 +37,11 @@ switch executors on failure.
 
 Before writing or reviewing Java, including tests, the primary agent and
 every participating subagent in Fast, Standard or Critical must read the
-[engineering standards](docs/engineering-standards.md) and sections 00–06
+[engineering standards](docs/engineering-standards.md) and sections 00–07
 of the [Java developer guide](docs/agents/java-developer.md). Consult the
 [GoF reference](docs/agents/java-design-patterns.md) only as needed.
+Never use Java preview features or preview APIs, including in tests.
+Never enable preview for compilation, testing or execution.
 Read additional sections as relevant. This does not authorize delegation or change SDD scope.
 
 ## SDD Scope and Workflow
