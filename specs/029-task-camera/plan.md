@@ -213,7 +213,7 @@ video-proof:
 
 #### Создание попытки и конкуренция
 
-DTO Java — `CreateCaptureAttemptRequest(UUID taskId, UUID deviceId)`, `CreateCaptureAttemptResponse(UUID attemptId, CaptureAttemptState state, Instant taskDeadlineAt, Instant serverTime, Instant cameraStartDeadlineAt, CaptureSettings captureSettings)`. В CaptureSettings четырнадцать целочисленных полей по JSON контракта. Собирать настройки из сохранённого снимка. Не пересчитывать по новой конфигурации.
+DTO Java — `CreateCaptureAttemptRequest(UUID taskId, UUID deviceId)`, `CreateCaptureAttemptResponse(UUID attemptId, CaptureAttemptState state, Instant taskDeadlineAt, Instant serverTime, Instant cameraStartDeadlineAt, CaptureSettings captureSettings)`. В CaptureSettings пятнадцать целочисленных полей по JSON контракта. Собирать настройки из сохранённого снимка. Не пересчитывать по новой конфигурации.
 
 Gateway отвечает за авторизацию запроса, Video Proof — за принадлежность регистрации и попытки. Допуск PREVIEW мог устареть, если за время установки телефона игрок выбыл из турнира. Поэтому при новой команде Challenge заново проверяет участие. Первичное чтение в Video Proof позволяет вернуть сохранённый результат без RPC и отсеять чужое устройство до обращения в Challenge. Пока идёт RPC, устройство могут отозвать, а другой экземпляр может создать попытку. Поэтому после блокировки повторно читаем только изменяемое локальное состояние и проверяем фактический остаток времени. Эти проверки не требуют второго вызова Challenge.
 
@@ -258,6 +258,28 @@ WHERE id = :promptId
 ```
 
 Flutter обрабатывает успешный ответ только при переходе из ожидания подтверждения текущей подсказки в отсчёт. Повторный ответ и перерисовка экрана не создают новый таймер. Общий таймер продолжает идти.
+
+#### Выдача FINAL
+
+[Операция 8](spec.md#выдача-финального-действия) · T006 и T012. CapturePromptController принимает FinalPromptRequest с обязательной строкой signature, исключённой из toString. FinalPromptResponse содержит UUID attemptId, CaptureAttemptState state, Instant serverTime и существующий CapturePromptResponse prompt.
+
+1. CapturePromptService получает попытку владельца с привязанным ключом и вызывает DeviceSignatureVerifier вне транзакции записи.
+2. CapturePromptTransactions блокирует попытку и регистрацию в порядке start. Во время проверки подписи устройство могли отозвать, а другой экземпляр мог принять часть, выдать FINAL или закрыть попытку. Сверить привязку ключа и отзыв. После блокировки через CapturePromptRepository прочитать обе фазы. Существующий FINAL вернуть без записи и запроса к фрагментам.
+3. Для новой выдачи проверить CAPTURING и completed_at у INITIAL. Через CaptureCommitmentRepository выбрать последнюю медиафрагмент. Использовать составной PK без нового индекса.
+
+```sql
+SELECT part_number, received_at, commitment_hash
+FROM capture_commitments
+WHERE attempt_id = :attemptId
+  AND part_number >= 0
+ORDER BY part_number DESC
+LIMIT 1
+```
+
+4. По Clock после блокировок проверить общие сроки до возврата ошибки ожидания. Сравнить время без округления с received_at плюс maxCommitmentAgeSeconds. После разрыва учитывать результат операции 12. При отсутствии подходящей части сразу вернуть 409 и освободить блокировки. Не ждать поступления части внутри транзакции.
+5. Исключить INITIAL из списка CaptureActionProvider, выбрать действие через SecureRandom и выполнить один INSERT в capture_prompts. Использовать UNIQUE (attempt_id, phase). Ответить после коммита. Обращений к Challenge и S3 нет.
+
+Flutter связывает ожидание с текущей попыткой. Если новое подходящее подтверждение пришло, пока запрос был в пути, обработать его при получении 409. Для одного подтверждения планировать не более одного автоматического повтора, не дублировать параллельные запросы.
 
 #### 04–06. Одна непрерывная запись
 
