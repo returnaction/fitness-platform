@@ -6,6 +6,7 @@ import org.jspecify.annotations.NonNull;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpHeaders;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.InsufficientAuthenticationException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.access.AccessDeniedHandler;
@@ -37,7 +38,7 @@ public class SecurityExceptionHandler implements AuthenticationEntryPoint, Acces
     public void commence(@NonNull HttpServletRequest request,
                          @NonNull HttpServletResponse response,
                          @NonNull AuthenticationException exception) {
-        if (exception instanceof org.springframework.security.authentication.InsufficientAuthenticationException) {
+        if (exception instanceof InsufficientAuthenticationException) {
             // Аутентификационный фильтр сам обрабатывает отсутствующий Bearer на маршрутах API.
             // Здесь denyAll отклонил запрос к закрытому пути.
             resolve(request, response, new AccessDeniedException("Access denied"));
