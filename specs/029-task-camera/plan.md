@@ -59,7 +59,7 @@
 | --- | --- | --- | --- |
 | Flutter → Gateway → Challenge | HTTP v1 | [Чтение My Tasks из 028](../028-my-tasks/spec.md#api-и-контракты) | Не добавлять побочных эффектов в GET |
 | Flutter → Gateway → Video Proof | HTTP v1 | [15 согласованных операций](spec.md#rest-api-video-proof) | Авторизованные маршруты с одинаковыми путями, без передачи видео через Gateway |
-| Video Proof → Challenge | gRPC | `CheckTaskAccess` при подготовке и повторно для новой попытки. `BeginProofUpload` при завершении | [Проверка допуска](spec.md#api-и-контракты) согласована. Остальные операции уточняются в T004. |
+| Video Proof → Challenge | gRPC | `CheckTaskAccess` при подготовке и повторно для новой попытки. `BeginProofUpload` при завершении | [Проверка допуска](spec.md#api-и-контракты) согласована. [BeginProofUpload](spec.md#контракт-beginproofupload) согласован для того же сервиса v1. |
 | Android → S3 | HTTP PUT | После съёмки отправлять по одному объекту на фрагмент по Presigned URL | Без передачи постоянных ключей. Проверить ограничения на выбранном провайдере. |
 
 ### Группы REST API и количество запросов
@@ -336,7 +336,21 @@ ORDER BY part_number
 
 **Источник данных BeginProofUpload.** При выдаче и восстановлении разрешения читать challenge_tasks по task_id и challenge_days по challenge_day_id. Использовать сохранённые exercise_snapshot и target_snapshot, как в [PublishedTaskReader](../../services/challenge-service/src/main/java/io/github/returnaction/fitness/challenge/discovery/service/PublishedTaskReader.java), и day_number связанного дня. Для повтора использовать исходное задание даже после смены дня. ID разрешения, передачи, участия, задания и сроки брать из разрешения. Челлендж и владельца определять по участию. Повтор не зависит от списка текущих My Tasks или доступности Catalog.
 
-В T004 описать преобразование в task_snapshot и версию формата ответа v1. Не подменять версию формата gRPC внутренней версией JSON упражнения без согласованного соответствия. В Video Proof записать task_snapshot и task_snapshot_version вместе с созданием video_submissions. При повторе не перезаписывать сохранённые условия.
+В T004 перенести [контракт BeginProofUpload](spec.md#контракт-beginproofupload) в общий proto3-файл с CheckTaskAccess. Включить импорт google/protobuf/timestamp.proto. Не копировать сгенерированные классы в сервисы. В ProofAuthorizationMapper взять day_number из challenge_days, exercise_id, variation_id, exercise_name, variation_name, description и instructions из опубликованного упражнения, target.metric, target.value и target.unit из сохранённой цели. Для ProofTaskSnapshot v1 передать task_snapshot_version = 1. В Video Proof записать снимок и версию вместе с созданием video_submissions. При повторе не перезаписывать сохранённые условия.
+
+**Обработка результата в Video Proof.** Сверять operation_id до применения любого бизнес-решения. При AUTHORIZED проверить submission_id, challenge_id и task_id по зафиксированной попытке, наличие authorization_id и participant_id, времена и поддерживаемую версию снимка. Неверный ответ не должен создать передачу или удалить запись. Соблюдать [таблицу исходов](spec.md#результаты-и-восстановление-beginproofupload). Перехватывать технические статусы отдельно от outcome. Первый вызов выполнять после commit SEALED с одним дедлайном без дополнительных попыток внутри finish. GET не запускает повтор.
+
+```yaml
+video-proof:
+  challenge:
+    grpc:
+      deadline: 3s
+    authorization-recovery:
+      fixed-delay: 15s
+      batch-size: 20
+```
+
+Настройки относятся к BeginProofUpload и его восстановлению. Установить положительные значения. В T004 описать устойчивое к перезапуску исключение из фоновой выборки случаев, требующих разбора. Не использовать окончательный FAILED для технических сбоев.
 
 #### Выдача разрешения в Challenge
 
@@ -361,7 +375,7 @@ FOR SHARE OF c, d
 FOR UPDATE OF p
 ```
 
-Нет строки — завершить с NOT_FOUND. Связь через день исключает участие в другом турнире. Участник может выбыть во время выдачи, поэтому блокируем его строку, а турнир и день защищаем от изменения статуса и расписания общими блокировками. Другие игроки могут получать разрешения одновременно. Условия опубликованного задания неизменны. Фильтры текущего дня и статусов на этом шаге скрыли бы законный повтор после смены дня.
+Нет строки — вернуть gRPC OK с outcome TASK_NOT_FOUND. Связь через день исключает участие в другом турнире. Участник может выбыть во время выдачи, поэтому блокируем его строку, а турнир и день защищаем от изменения статуса и расписания общими блокировками. Другие игроки могут получать разрешения одновременно. Условия опубликованного задания неизменны. Фильтры текущего дня и статусов на этом шаге скрыли бы законный повтор после смены дня.
 
 **2. После получения блокировки отдельным SELECT найти все совпадения.**
 
@@ -484,7 +498,7 @@ Video Proof генерирует ID передачи до [BeginProofUpload](spe
 | --- | --- | --- |
 | `RegistrationChallengeCleanupJob` | 1 ч | Партиями удалять [запросы регистрации](spec.md#device_registration_challenges) по истечении retention от expires_at. Сохранить устройства и действующие запросы |
 | `CaptureAttemptCleanupJob` | 15 с | Закрывать зависшие попытки съёмки по правилам T010–T012 |
-| `UploadAuthorizationRecoveryJob` | 15 с | Восстанавливать разрешение для SEALED с сохранёнными ID. Повторять BeginProofUpload с прежними данными даже после дедлайна для выяснения исхода |
+| `UploadAuthorizationRecoveryJob` | 15 с после прохода | До 20 SEALED в партии. Пропускать случаи на разборе. Повторять BeginProofUpload с исходными ID даже после дедлайна. Соблюдать [правила восстановления](spec.md#результаты-и-восстановление-beginproofupload) |
 | `UploadDeadlineJob` | 30 с | Находить просроченные UPLOADING и переводить в VERIFYING для сверки. Запрет новых ссылок действует с дедлайна независимо от планировщика |
 | `UploadVerificationJob` | 30 с | Сверять VERIFYING с манифестом и версиями S3, применять [переходы передачи](spec.md#состояния-передачи) |
 

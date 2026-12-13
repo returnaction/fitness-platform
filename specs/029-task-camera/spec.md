@@ -346,7 +346,7 @@ Authorization: Bearer <access_token>
 
 ### Проверка допуска к предпросмотру и записи — gRPC v1
 
-Согласован внутренний вызов только для чтения `ChallengeTaskAccessService.CheckTaskAccess`. Владелец — Challenge. Вызывает только аутентифицированный Video Proof с правом на эту операцию. Идентификатор игрока берётся из проверенной сессии. Планируемый файл `contracts/proto/challenge-task-access-v1.proto` пока не создан. Точные номера полей и параметры транспорта описать в T004. Вызывать повторно при создании новой попытки. Допуск к предпросмотру не резервирует право на запись.
+Согласован внутренний вызов только для чтения `ChallengeTaskAccessService.CheckTaskAccess`. Владелец — Challenge. Вызывает только аутентифицированный Video Proof с правом на эту операцию. Идентификатор игрока берётся из проверенной сессии. В T004 описать этот метод и [BeginProofUpload](#контракт-beginproofupload) в одном планируемом файле `contracts/proto/challenge-task-access-v1.proto`. Номера полей CheckTaskAccess и параметры транспорта уточнить в T004. Вызывать повторно при создании новой попытки. Допуск к предпросмотру не резервирует право на запись.
 
 | Сообщение | Обязательные поля |
 | --- | --- |
@@ -867,7 +867,7 @@ Spring Boot задаёт `video-proof.capture.finish-grace-period-seconds` (по
 | Направление | Поля |
 | --- | --- |
 | Запрос | `operation_id` из `begin_operation_id`, `submission_id` из `pending_submission_id`, проверенные `task_id` и `user_id` |
-| Успешный ответ gRPC | `authorization_id`, `submission_id`, `challenge_id`, `participant_id`, `task_id`, `upload_started_at`, `task_deadline_at`, `upload_deadline_at`, `task_snapshot_version`, `task_snapshot` |
+| Поле authorization при AUTHORIZED | `authorization_id`, `submission_id`, `challenge_id`, `participant_id`, `task_id`, `upload_started_at`, `task_deadline_at`, `upload_deadline_at`, `task_snapshot_version`, `task_snapshot` |
 
 **Источник условий задания.** При публикации Challenge уже сохраняет упражнение и цель в [challenge_tasks](../../services/challenge-service/src/main/resources/db/changelog/changes/003-create-challenge-tasks.sql). Для первой выдачи и повтора BeginProofUpload читать по task_id опубликованные exercise_snapshot и target_snapshot, номер дня брать из связанной строки challenge_days. Правки Catalog не меняют опубликованную программу. Не запрашивать текущие данные Catalog и не принимать условия с телефона.
 
@@ -881,7 +881,106 @@ Challenge выдаёт разрешение в одной локальной т�
 
 Повтор тех же ID и данных возвращает сохранённый результат, включая восстановление после дедлайна. Другие данные с тем же ID дают конфликт. Другая операция не создаёт второго разрешения. При таймауте сохраняем SEALED и исходные ID, восстанавливаем результат без выдачи ссылок до подтверждения. Это отдельный случай от VERIFYING, где разрешение уже известно.
 
-При успехе Video Proof сверяет возвращённые идентификаторы с исходной операцией и сохраняет [передачу](#video_submissions). Телефону возвращаются ID загрузки и срок. Точные схемы сообщений, ошибки и формат снимка согласовать в T004.
+При успехе Video Proof сверяет возвращённые идентификаторы с исходной операцией и сохраняет [передачу](#video_submissions). Телефону возвращаются ID загрузки и срок.
+
+#### Контракт BeginProofUpload
+
+**Согласовано для 029.** Владелец — Challenge. В T004 перенести обе операции в один `contracts/proto/challenge-task-access-v1.proto` и сгенерировать классы через общий модуль grpc-contracts. Ниже фрагмент схемы v1. Сообщения CheckTaskAccess описаны в разделе подготовки. Все UUID передаются строками, моменты времени — через google.protobuf.Timestamp.
+
+```proto
+service ChallengeTaskAccessService {
+  rpc CheckTaskAccess(CheckTaskAccessRequest) returns (CheckTaskAccessResponse);
+  rpc BeginProofUpload(BeginProofUploadRequest) returns (BeginProofUploadResponse);
+}
+
+message BeginProofUploadRequest {
+  string operation_id = 1;
+  string submission_id = 2;
+  string task_id = 3;
+  string user_id = 4;
+}
+
+message BeginProofUploadResponse {
+  string operation_id = 1;
+  BeginProofUploadOutcome outcome = 2;
+  ProofUploadAuthorization authorization = 3;
+}
+
+enum BeginProofUploadOutcome {
+  BEGIN_PROOF_UPLOAD_OUTCOME_UNSPECIFIED = 0;
+  AUTHORIZED = 1;
+  TASK_NOT_FOUND = 2;
+  TASK_UNAVAILABLE = 3;
+  TASK_DEADLINE_PASSED = 4;
+  UPLOAD_ALREADY_STARTED = 5;
+  OPERATION_ID_CONFLICT = 6;
+}
+
+message ProofUploadAuthorization {
+  string authorization_id = 1;
+  string submission_id = 2;
+  string challenge_id = 3;
+  string participant_id = 4;
+  string task_id = 5;
+  google.protobuf.Timestamp upload_started_at = 6;
+  google.protobuf.Timestamp task_deadline_at = 7;
+  google.protobuf.Timestamp upload_deadline_at = 8;
+  int32 task_snapshot_version = 9;
+  ProofTaskSnapshot task_snapshot = 10;
+}
+
+message ProofTaskSnapshot {
+  int32 day_number = 1;
+  int32 exercise_id = 2;
+  int32 variation_id = 3;
+  string exercise_name = 4;
+  string variation_name = 5;
+  string description = 6;
+  string instructions = 7;
+  ProofTaskTarget target = 8;
+}
+
+message ProofTaskTarget {
+  string metric = 1;
+  int64 value = 2;
+  string unit = 3;
+}
+```
+
+Все четыре ID запроса обязательны. В любом ответе с gRPC OK обязательны исходный operation_id и определённый outcome. Полный блок authorization обязателен только для AUTHORIZED и отсутствует у остальных исходов. Для версии 1 передать task_snapshot_version = 1, номер дня, опубликованное упражнение и вариант с их текстами, цель с метрикой, значением и единицей измерения. Внутреннюю версию JSON упражнения не использовать как версию протокола.
+
+**Пример отказа после дедлайна** в JSON-представлении protobuf при gRPC OK.
+
+```json
+{
+  "operationId": "11111111-1111-4111-8111-111111111111",
+  "outcome": "TASK_DEADLINE_PASSED"
+}
+```
+
+#### Результаты и восстановление BeginProofUpload
+
+Для этого RPC в 029 бизнес-решение передаётся в outcome по образцу [Coins](../../contracts/proto/coins-challenge-reservations-v1.proto). Это уточнение предварительной [таблицы исходов](../../system-design/interactions/41-challenge-video-authorization.md#предлагаемые-исходы-grpc) касается только BeginProofUpload. Договорённости CheckTaskAccess остаются прежними.
+
+| outcome при gRPC OK | Действие Video Proof |
+| --- | --- |
+| AUTHORIZED | Сверить ID и полноту разрешения, сохранить передачу и UPLOAD_STARTED |
+| TASK_NOT_FOUND | Сверить контекст команды. При подтверждённом отсутствии задания или участия зафиксировать окончательный отказ |
+| TASK_UNAVAILABLE | Участие или состояние турнира не допускает выдачу. Зафиксировать окончательный отказ |
+| TASK_DEADLINE_PASSED | Для новой выдачи истёк срок. Зафиксировать окончательный отказ |
+| UPLOAD_ALREADY_STARTED | Сверить существующую передачу. Не создавать дубль и не присваивать чужое разрешение |
+| OPERATION_ID_CONFLICT | Остановить автоматические повторы и передать конфликт на разбор |
+| Нулевой, неизвестный outcome, несовпадение operation_id или некорректный блок authorization | Исход неизвестен. Сохранить SEALED и файлы, не давать PUT |
+
+| Технический gRPC Status | Действие Video Proof |
+| --- | --- |
+| UNAVAILABLE, DEADLINE_EXCEEDED, INTERNAL | Сохранить неопределённый исход и восстановить той же командой |
+| RESOURCE_EXHAUSTED | Повторить с задержкой в фоне |
+| INVALID_ARGUMENT, UNAUTHENTICATED, PERMISSION_DENIED | Зафиксировать проблему контракта или сервисного доступа для разбора. Не считать отказом игроку |
+
+После commit SEALED первая команда finish вызывает BeginProofUpload один раз с настраиваемым таймаутом 3 с. Немедленных повторов внутри finish нет. При неизвестном результате вернуть 202, сохранить файлы и исходные ID. Телефон читает состояние через GET попытки. Сам GET не вызывает Challenge. Пока исход неизвестен, не устанавливать FAILED из-за таймаута или истечения срока на телефоне.
+
+UploadAuthorizationRecoveryJob в Video Proof по умолчанию запускается через 15 с после предыдущего прохода и выбирает до 20 попыток за проход. Интервал и размер партии настраиваются. При восстановлении повторять тот же BeginProofUpload с теми же четырьмя ID даже после дедлайна. Дополнительного RPC для запроса результата нет. Исключить из автоматических повторов конфликты и ошибки, ожидающие разбора. Если совпадение передачи установить нельзя, сохранить файлы до выяснения результата.
 
 ### Передача частей в S3
 
@@ -1065,6 +1164,7 @@ stateDiagram-v2
 | Сворачивание или блокировка, недостаток места | `APP_BACKGROUNDED`, `INSUFFICIENT_STORAGE` |
 | Потеря сети, лимит съёмки, зависшая попытка | `NETWORK_TIMEOUT`, `CAPTURE_TIMEOUT`, `ACTIVITY_TIMEOUT` |
 | Срок задания, нарушение целостности, пропуск срока доставки | `TASK_DEADLINE_PASSED`, `INTEGRITY_CHECK_FAILED`, `UPLOAD_DEADLINE_PASSED` |
+| Подтверждённое отсутствие задания или недоступность участия при BeginProofUpload | `TASK_NOT_FOUND`, `TASK_UNAVAILABLE` |
 
 ##### Ограничения и индексы
 
@@ -1201,6 +1301,8 @@ PK `(submission_id, part_number)`, UNIQUE `(bucket, object_key)`. CHECK для �
 
 ## Критерии готовности
 
+- [ ] Проверены все значения BeginProofUploadOutcome, ошибочные и неполные ответы и технические gRPC-статусы. После потери успешного ответа повтор с теми же ID восстанавливает прежнее разрешение. Таймаут не приводит к удалению записи, выдаче PUT или повторному RPC в том же finish.
+
 - [ ] Два экземпляра Challenge при одновременной выдаче создают одну строку. Идентичный повтор получает то же разрешение даже после дедлайна. Изменённые параметры и другие ID для занятой пары участника и задания не создают новую передачу. Если ожидание блокировки пересекло дедлайн, новая выдача запрещена.
 
 - [ ] Изменение Catalog после публикации не влияет на BeginProofUpload. При первом вызове и повторе после дедлайна получены те же условия, версия формата, идентификаторы и сроки. В разрешении Challenge есть task_id без копии снимка. В video_submissions сохранены оба поля ответа.
@@ -1250,4 +1352,4 @@ PK `(submission_id, part_number)`, UNIQUE `(bucket, object_key)`. CHECK для �
 1. Как уточнить запас свободного места для разных битрейтов и порог заряда на физическом Android?
 2. Как на выбранном S3 доказать время завершения PUT, однозначно восстановить версию при потере ответа и проверить принудительные ограничения записи?
 3. Какое S3-совместимое хранилище использовать при развёртывании? Локально используем MinIO.
-4. Как определить точное отображение полей опубликованного задания в версионированный снимок gRPC и распределять длительные сверки между экземплярами Video Proof после освобождения блокировки?
+4. Как распределять длительные сверки между экземплярами Video Proof после освобождения блокировки и сохранять признак остановки автоматических повторов для операций, требующих разбора?
