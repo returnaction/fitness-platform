@@ -189,11 +189,10 @@ Spring Security, не регистрируем дополнительно как
 задаём явно по контракту endpoint; отсутствие NoStoreResponseInterceptor
 само по себе не гарантирует кешируемый ответ — остаются настройки Security и Gateway.
 
-В Video Proof все 14 операций имеют единый контракт. Список разрешённых операций
-задан в `SecurityConfiguration`. После проверки доступа `VideoProofRequestFilter`
-проверяет размер тела, отклоняет параметры URL и выставляет `Cache-Control: no-store`.
-Дублировать этот список и правила в MVC не нужно. Если новой операции понадобятся
-другие правила, уточняем область действия фильтра и проверяем обе группы операций.
+В локальной версии 029 лимиты тела запросов и запрет параметров URL проверяет Gateway.
+Он же устанавливает `Cache-Control: no-store` для клиента. В Video Proof, как в Challenge,
+`ServletFiltersConfiguration` регистрирует только `RequestIdFilter`.
+Условия такого разделения описаны в [границе доверия Video Proof](../services/video-proof-service/README.md#граница-доверия-при-локальном-запуске).
 
 Обработчики ошибок самостоятельно устанавливают `Cache-Control: no-store`:
 ошибка может возникнуть до MVC-interceptor. SecurityExceptionHandler передаёт

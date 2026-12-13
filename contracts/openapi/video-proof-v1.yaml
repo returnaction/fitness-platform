@@ -18,7 +18,8 @@ info:
     Операции 12 и 13 требуют уникальных номеров из манифеста в пределах maxPartsPerRequest.
     Проверять всю партию до обработки. Временный сбой не подтверждает утрату или доставку данных.
     Для POST /api/v1/video-proof/devices лимит тела 65 536 байт, для остальных операций 16 384 байта.
-    При превышении лимита Gateway и Video Proof возвращают 413 request_too_large.
+    При превышении лимита Gateway возвращает 413 request_too_large до вызова Video Proof.
+    Для всех операций Gateway отклоняет параметры URL и задаёт Cache-Control: no-store в ответе клиенту.
     Код ошибки зависит от источника ответа. Для всех операций Gateway может вернуть 429 rate_limited
     или 503 identity_unavailable до передачи запроса в Video Proof. Сохранять локальные данные.
     Точные примеры подписей и тел — contracts/examples/video-proof-v1/vectors.json.
@@ -1230,7 +1231,7 @@ components:
               }
             }
     RequestTooLarge:
-      description: request_too_large.
+      description: Gateway отклонил запрос из-за размера тела (request_too_large).
       headers:
         Cache-Control: {$ref: '#/components/headers/NoStore'}
       content:

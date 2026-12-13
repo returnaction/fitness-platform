@@ -29,7 +29,10 @@ final class TestUpstream implements AutoCloseable {
                 received.set(new Received(exchange.getRequestMethod(), exchange.getRequestURI().toString(), headers,
                         body));
                 exchange.getResponseHeaders().set("Content-Type", "application/json");
-                if (!exchange.getRequestURI().getPath().equals("/api/v1/exercise-catalog") || status.get() != 200) {
+                String path = exchange.getRequestURI().getPath();
+                // Проверяем, что Gateway сам задаёт no-store для успешных ответов Video Proof.
+                boolean omitCacheControl = path.equals("/api/v1/exercise-catalog") || path.startsWith("/api/v1/video-proof/");
+                if (status.get() != 200 || !omitCacheControl) {
                     exchange.getResponseHeaders().set("Cache-Control", "no-store");
                 }
                 exchange.getResponseHeaders().set("X-Request-Id", "upstream-id");

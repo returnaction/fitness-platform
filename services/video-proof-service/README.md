@@ -13,6 +13,9 @@ Gateway проверяет подпись ES256, claims и срок JWT, зат�
 из `sub` переданного Bearer на время одного запроса. Клиентские заголовки ролей
 и идентификаторов игрока полномочий не дают. Video Proof сохраняет X-Request-Id от Gateway.
 
+Gateway ограничивает размер тела запроса, отклоняет параметры URL и задаёт
+`Cache-Control: no-store` для клиента. Прямой запрос к порту Video Proof обходит
+проверки Gateway. В `ServletFiltersConfiguration` регистрируется только `RequestIdFilter`.
 Spring Security подключает фильтр аутентификации независимо от адреса и профиля.
 В профиле `local` HTTP слушает `127.0.0.1`. Не переопределяйте этот адрес и не публикуйте
 порт 8084 через прокси или туннель. По [локальной модели](../../system-design/architecture/access/15-auth-gateway-draft.md)

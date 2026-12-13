@@ -44,7 +44,7 @@ def check_errors(number, op, policy):
     registration = number in (2, 3)
     gateway_errors = {**policy["errors"], "413": policy["video-proof"]["body-limit-error"]}
     codes = {
-        "413": {"request_too_large"},
+        "413": set(),  # Только Gateway.
         "429": {"registration_rate_limit_exceeded" if registration else "rate_limit_exceeded"},
         "503": {"service_unavailable"},
     }

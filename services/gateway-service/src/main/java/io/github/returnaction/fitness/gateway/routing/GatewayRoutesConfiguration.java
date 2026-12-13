@@ -78,7 +78,9 @@ public class GatewayRoutesConfiguration {
             }
             request.attributes().put(DEVICE_HEADERS_ALLOWED, deviceHeaders);
             MvcUtils.putAttribute(request, MvcUtils.CACHED_REQUEST_BODY_ATTR, new ByteArrayInputStream(body));
-            return next.handle(adaptCachedBody().apply(request));
+            ServerResponse response = next.handle(adaptCachedBody().apply(request));
+            response.headers().setCacheControl("no-store");
+            return response;
         };
     }
 

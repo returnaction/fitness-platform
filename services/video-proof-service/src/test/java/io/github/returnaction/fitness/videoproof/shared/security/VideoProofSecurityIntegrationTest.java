@@ -119,36 +119,13 @@ class VideoProofSecurityIntegrationTest {
         assertAccepted(send(method, path, EMPTY, false, bearer), EMPTY);
         assertError(send(method, path, EMPTY, false), 401, "invalid_access_token");
         assertError(send(method, path, EMPTY, false, "Bearer invalid"), 401, "invalid_access_token");
-        assertError(send(method, path + "?userId=" + PLAYER, EMPTY, false, bearer), 400, "invalid_request");
         String wrongMethod = method.equals("GET") ? "POST" : "GET";
         assertError(send(wrongMethod, path, EMPTY, false, bearer), 403, "forbidden");
     }
 
     @Test
-    void mvcAndFilterUseTheSameErrorResponse() throws Exception {
-        HttpResponse<byte[]> mvc = send("GET", API + "/tasks/invalid-uuid/preparation", EMPTY, false, bearer);
-        HttpResponse<byte[]> filterResponse = send("GET", API + "/tasks/" + UUID.randomUUID() + "/preparation?extra=1",
-            EMPTY, false, bearer);
-        assertError(mvc, 400, "invalid_request");
-        assertError(filterResponse, 400, "invalid_request");
-        assertThat(mvc.body()).isEqualTo(filterResponse.body());
-    }
-
-    @Test
-    void checksAccessBeforeReadingAnOversizedBody() throws Exception {
-        byte[] body = new byte[16_385];
-        assertError(send("POST", API + "/capture-attempts", body, false), 401, "invalid_access_token");
-        assertError(send("POST", API + "/unknown", body, false, bearer), 403, "forbidden");
-        assertError(send("POST", API + "/capture-attempts", body, false, bearer), 413, "request_too_large");
-    }
-
-    @Test
-    void checksAccessAndSizeBeforeQueryParameters() throws Exception {
-        String path = API + "/capture-attempts?extra=1";
-        byte[] oversized = new byte[16_385];
-        assertError(send("POST", path, oversized, true), 401, "invalid_access_token");
-        assertError(send("POST", path, oversized, true, bearer), 413, "request_too_large");
-        assertError(send("POST", path, EMPTY, true, bearer), 400, "invalid_request");
+    void rejectsMalformedTaskId() throws Exception {
+        assertError(send("GET", API + "/tasks/invalid-uuid/preparation", EMPTY, false, bearer), 400, "invalid_request");
     }
 
     @Test
@@ -159,27 +136,6 @@ class VideoProofSecurityIntegrationTest {
         assertError(send("POST", API + "/devices", EMPTY, false, bearer, bearer), 401, "invalid_access_token");
         assertError(send("POST", API + "/devices", EMPTY, false, token("1-2-3-4-5")), 401, "invalid_access_token");
         assertError(send("POST", API + "/devices", EMPTY, false, token(null)), 401, "invalid_access_token");
-    }
-
-    @ParameterizedTest
-    @CsvSource({
-            "POST, /devices, 65536",
-            "POST, /devices/registration-challenges, 16384",
-            "POST, /submissions/{id}/confirm-parts, 16384",
-            "GET, /capture-attempts/{id}, 16384"
-    })
-    void enforcesInclusiveByteLimitWithAndWithoutLength(String method, String template, int limit) throws Exception {
-        String path = API + template.replace("{id}", UUID.randomUUID().toString());
-        String json = "{ \"note\" : \"Я\" }";
-        String padded = json + " ".repeat(limit - json.getBytes(UTF_8).length);
-        byte[] exact = padded.getBytes(UTF_8);
-        byte[] oversized = (padded + " ").getBytes(UTF_8);
-        for (boolean chunked : new boolean[]{true, false}) {
-            HttpResponse<byte[]> accepted = send(method, path, exact, chunked, bearer);
-            assertAccepted(accepted, exact);
-            assertThat(accepted.headers().firstValue("X-Test-Chunked")).contains(Boolean.toString(chunked));
-            assertError(send(method, path, oversized, chunked, bearer), 413, "request_too_large");
-        }
     }
 
     @Test
@@ -195,7 +151,9 @@ class VideoProofSecurityIntegrationTest {
             if (method.equals("GET")) {
                 assertThat(body).isEmpty();
             }
-            assertAccepted(send(method, vector.get("path").asString(), body, true, bearer), body);
+            String path = vector.get("path").asString();
+            assertAccepted(send(method, path, body, false, bearer), body);
+            assertAccepted(send(method, path, body, true, bearer), body);
             checked++;
         }
         assertThat(checked).isEqualTo(4);
@@ -220,7 +178,6 @@ class VideoProofSecurityIntegrationTest {
         }
         HttpResponse<byte[]> response = client.send(request.build(), HttpResponse.BodyHandlers.ofByteArray());
         assertThat(response.headers().firstValue("X-Request-Id")).contains(REQUEST_ID);
-        assertThat(response.headers().firstValue("Cache-Control")).contains("no-store");
         assertThat(response.headers().firstValue("Set-Cookie")).isEmpty();
         return response;
     }
@@ -244,6 +201,7 @@ class VideoProofSecurityIntegrationTest {
     /** Сверяет статус, формат и связь ошибки с исходным запросом. */
     private void assertError(HttpResponse<byte[]> response, int status, String code) {
         assertThat(response.statusCode()).isEqualTo(status);
+        assertThat(response.headers().firstValue("Cache-Control")).contains("no-store");
         if (status == 401) {
             assertThat(response.headers().firstValue("WWW-Authenticate")).contains("Bearer");
         }
@@ -275,7 +233,6 @@ class VideoProofSecurityIntegrationTest {
             assertThat(request.getSession(false)).isNull();
             return ResponseEntity.ok()
                     .header("X-Test-Principal", player.toString())
-                    .header("X-Test-Chunked", Boolean.toString(request.getHeader("Content-Length") == null))
                     .body(MessageDigest.getInstance("SHA-256").digest(body == null ? EMPTY : body));
         }
     }

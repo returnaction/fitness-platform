@@ -11,8 +11,6 @@ import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
-import org.springframework.web.server.ContentTooLargeException;
-import org.springframework.web.server.ServerWebInputException;
 
 /** Формирует одинаковые ответы для ошибок до и внутри MVC. */
 @RestControllerAdvice
@@ -41,18 +39,9 @@ public class ApiExceptionHandler {
     /**
      * Возвращает HTTP 400 при неверном формате запроса.
      */
-    @ExceptionHandler({ServerWebInputException.class, MethodArgumentTypeMismatchException.class})
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     ResponseEntity<ApiErrorResponse> handleInvalidRequest(HttpServletRequest request) {
         return response(HttpStatus.BAD_REQUEST, "invalid_request", "Check the request format.", List.of(), request);
-    }
-
-    /**
-     * Возвращает HTTP 413 при превышении лимита размера тела запроса.
-     */
-    @ExceptionHandler(ContentTooLargeException.class)
-    ResponseEntity<ApiErrorResponse> handleRequestTooLarge(HttpServletRequest request) {
-        return response(HttpStatus.CONTENT_TOO_LARGE, "request_too_large", "Request could not be completed.",
-            List.of(), request);
     }
 
     /**

@@ -458,7 +458,9 @@ class JwtValidationTest {
             assertVideoProofError(client, authorized, 401, "invalid_access_token");
             assertVideoProofError(client, authorized, 503, "identity_unavailable");
             assertThat(VIDEO_PROOF.calls.get()).isZero();
-            assertThat(client.send(authorized, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(200);
+            HttpResponse<String> response = client.send(authorized, HttpResponse.BodyHandlers.ofString());
+            assertThat(response.statusCode()).isEqualTo(200);
+            assertThat(response.headers().allValues("Cache-Control")).containsExactly("no-store");
             assertThat(VIDEO_PROOF.calls.get()).isOne();
             TestUpstream.Received received = VIDEO_PROOF.received.get();
             assertThat(received.path()).isEqualTo(path);
@@ -518,7 +520,8 @@ class JwtValidationTest {
     /** Сверяет оба лимита с известной длиной и с chunked, включая подписанный JSON с пробелами. */
     @ParameterizedTest
     @CsvSource({"/devices, 65536", "/devices/registration-challenges, 16384",
-            "/submissions/00000000-0000-0000-0000-000000000001/upload-urls, 16384"})
+            "/submissions/00000000-0000-0000-0000-000000000001/upload-urls, 16384",
+            "/submissions/00000000-0000-0000-0000-000000000001/confirm-parts, 16384"})
     void limitsVideoProofBeforeForwarding(String path, int limit) throws Exception {
         URI uri = URI.create("http://127.0.0.1:" + port + "/api/v1/video-proof" + path);
         String token = sign(claims());
