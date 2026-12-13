@@ -70,7 +70,14 @@ For every new or revised specification, describe each new database table and eac
 
 ### Active specification
 
-There is no active specification.
+Specification 029 — Task Camera is active for preparation only (T001–T004).
+
+- [Specification](specs/029-task-camera/spec.md)
+- [Implementation plan](specs/029-task-camera/plan.md)
+- [Tasks](specs/029-task-camera/tasks.md)
+
+Work only on the tasks the user requests. Application implementation
+requires agreement on the contracts in T004 and explicit user approval.
 
 [Completed specification 028 and Android verification](specs/028-my-tasks/verification.md).
 
