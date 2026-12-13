@@ -2,6 +2,8 @@
 
 > **Статус:** in-progress
 >
+> T004, T005 и [T006.1](database-verification.md) приняты по `e91c6e1` включительно. В рамках T006 разрешена и выполнена только следующая подзадача [T006.2 — Gateway и Security Video Proof](gateway-verification.md). Дальнейшая реализация требует согласования.
+>
 > **Номер:** 029  
 > **Связанные документы:** [028 — Мои задания](../028-my-tasks/spec.md) · [Требования](../../system-design/requirements/02-requirements.md) · [Макет](task-camera.html) · [План](plan.md) · [Задачи](tasks.md)  
 > **Заменяет / заменена:** —

@@ -15,6 +15,7 @@ final class TestUpstream implements AutoCloseable {
     final AtomicInteger calls = new AtomicInteger();
     final AtomicInteger status = new AtomicInteger(200);
     final AtomicReference<Received> received = new AtomicReference<>();
+    final AtomicReference<String> responseBody = new AtomicReference<>("{\"result\":\"unchanged\"}");
     private final HttpServer server;
 
     TestUpstream() {
@@ -26,7 +27,7 @@ final class TestUpstream implements AutoCloseable {
                 exchange.getRequestHeaders().forEach((name, values) -> headers.put(name, List.copyOf(values)));
                 byte[] body = exchange.getRequestBody().readAllBytes();
                 received.set(new Received(exchange.getRequestMethod(), exchange.getRequestURI().toString(), headers,
-                        new String(body, StandardCharsets.UTF_8)));
+                        body));
                 exchange.getResponseHeaders().set("Content-Type", "application/json");
                 if (!exchange.getRequestURI().getPath().equals("/api/v1/exercise-catalog") || status.get() != 200) {
                     exchange.getResponseHeaders().set("Cache-Control", "no-store");
@@ -34,7 +35,13 @@ final class TestUpstream implements AutoCloseable {
                 exchange.getResponseHeaders().set("X-Request-Id", "upstream-id");
                 exchange.getResponseHeaders().set("Set-Cookie", "upstream=private");
                 exchange.getResponseHeaders().set("Location", baseUrl() + "/redirect-target");
-                byte[] response = "{\"result\":\"unchanged\"}".getBytes(StandardCharsets.UTF_8);
+                if (status.get() == 429) {
+                    exchange.getResponseHeaders().set("Retry-After", "17");
+                }
+                if (status.get() == 401) {
+                    exchange.getResponseHeaders().set("WWW-Authenticate", "Bearer");
+                }
+                byte[] response = responseBody.get().getBytes(StandardCharsets.UTF_8);
                 exchange.sendResponseHeaders(status.get(), response.length);
                 try (var output = exchange.getResponseBody()) {
                     output.write(response);
@@ -58,7 +65,12 @@ final class TestUpstream implements AutoCloseable {
     record Received(String method,
                     String path,
                     Map<String, List<String>> headers,
-                    String body) {
+                    byte[] bytes) {
+
+        /** Декодирует тело только для проверок текстовых значений. */
+        String body() {
+            return new String(bytes, StandardCharsets.UTF_8);
+        }
 
         String header(String name) {
             var values = headers.get(name);

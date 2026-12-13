@@ -81,11 +81,12 @@ OpenSSL он создаёт в `secrets` сертификаты и ключи gR
 в строке `DATABASE_PASSWORD` файла `.env` соответствующего сервиса.
 
 Gateway работает без собственной базы. В файле `services/gateway-service/.env`
-проверьте адреса Exercise Catalog и Challenge:
+проверьте адреса Exercise Catalog, Challenge и Video Proof.
 
 ```dotenv
 EXERCISE_CATALOG_HTTP_BASE_URL=http://127.0.0.1:8086
 CHALLENGE_HTTP_BASE_URL=http://127.0.0.1:8083
+VIDEO_PROOF_HTTP_BASE_URL=http://127.0.0.1:8084
 ```
 
 ### 4.3. Собрать сервисы

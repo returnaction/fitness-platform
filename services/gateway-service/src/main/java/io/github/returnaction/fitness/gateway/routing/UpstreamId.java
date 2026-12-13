@@ -6,5 +6,6 @@ public enum UpstreamId {
     ACCOUNT,
     COINS,
     EXERCISE_CATALOG,
-    CHALLENGE
+    CHALLENGE,
+    VIDEO_PROOF
 }

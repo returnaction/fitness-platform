@@ -70,15 +70,17 @@ For every new or revised specification, describe each new database table and eac
 
 ### Active specification
 
-Specification 029 — Task Camera is in progress for T006.1 only (Video Proof database).
+Specification 029 — Task Camera remains in progress. No development step is currently authorized.
 
 - [Specification](specs/029-task-camera/spec.md)
 - [Implementation plan](specs/029-task-camera/plan.md)
 - [Tasks](specs/029-task-camera/tasks.md)
 
-T004 and T005 were accepted through 426783d. Only the PostgreSQL configuration,
-Liquibase migrations and database checks of Video Proof in T006.1 are authorized.
-Leave the rest of T006 and later tasks pending explicit user approval.
+T004 and T005 were accepted through 426783d and T006.1 through e91c6e1.
+Only T006.2 was authorized for the next step. Its local Gateway and Video Proof
+Security changes are [verified](specs/029-task-camera/gateway-verification.md)
+and pending user review. T006 remains open. Do not start T006.3 or later work
+without explicit user approval.
 
 [Completed specification 028 and Android verification](specs/028-my-tasks/verification.md).
 

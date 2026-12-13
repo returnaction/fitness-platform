@@ -8,6 +8,7 @@ import static io.github.returnaction.fitness.gateway.routing.UpstreamId.ACCOUNT;
 import static io.github.returnaction.fitness.gateway.routing.UpstreamId.COINS;
 import static io.github.returnaction.fitness.gateway.routing.UpstreamId.EXERCISE_CATALOG;
 import static io.github.returnaction.fitness.gateway.routing.UpstreamId.IDENTITY;
+import static io.github.returnaction.fitness.gateway.routing.UpstreamId.VIDEO_PROOF;
 import static org.springframework.http.HttpMethod.GET;
 import static org.springframework.http.HttpMethod.POST;
 import static org.springframework.http.HttpMethod.PUT;
@@ -35,7 +36,22 @@ public final class GatewayRouteCatalog {
             new GatewayRoute(POST, "/api/v1/challenges", UpstreamId.CHALLENGE, AUTHENTICATED),
             new GatewayRoute(POST, "/api/v1/challenges/{challengeId}/joins", UpstreamId.CHALLENGE, AUTHENTICATED),
             new GatewayRoute(GET, "/api/v1/challenge-operations/{operationId}", UpstreamId.CHALLENGE, AUTHENTICATED),
-            new GatewayRoute(GET, "/api/v1/exercise-catalog", EXERCISE_CATALOG, AUTHENTICATED));
+            new GatewayRoute(GET, "/api/v1/exercise-catalog", EXERCISE_CATALOG, AUTHENTICATED),
+
+            new GatewayRoute(GET, "/api/v1/video-proof/tasks/{taskId}/preparation", VIDEO_PROOF, AUTHENTICATED),
+            new GatewayRoute(POST, "/api/v1/video-proof/devices/registration-challenges", VIDEO_PROOF, AUTHENTICATED),
+            new GatewayRoute(POST, "/api/v1/video-proof/devices", VIDEO_PROOF, AUTHENTICATED),
+            new GatewayRoute(POST, "/api/v1/video-proof/capture-attempts", VIDEO_PROOF, AUTHENTICATED),
+            new GatewayRoute(POST, "/api/v1/video-proof/capture-attempts/{attemptId}/start", VIDEO_PROOF, AUTHENTICATED),
+            new GatewayRoute(POST, "/api/v1/video-proof/capture-attempts/{attemptId}/prompts/{promptId}/complete", VIDEO_PROOF, AUTHENTICATED),
+            new GatewayRoute(POST, "/api/v1/video-proof/capture-attempts/{attemptId}/commitments", VIDEO_PROOF, AUTHENTICATED),
+            new GatewayRoute(POST, "/api/v1/video-proof/capture-attempts/{attemptId}/final-prompt", VIDEO_PROOF, AUTHENTICATED),
+            new GatewayRoute(POST, "/api/v1/video-proof/capture-attempts/{attemptId}/finish", VIDEO_PROOF, AUTHENTICATED),
+            new GatewayRoute(POST, "/api/v1/video-proof/capture-attempts/{attemptId}/abort", VIDEO_PROOF, AUTHENTICATED),
+            new GatewayRoute(GET, "/api/v1/video-proof/capture-attempts/{attemptId}", VIDEO_PROOF, AUTHENTICATED),
+            new GatewayRoute(POST, "/api/v1/video-proof/submissions/{submissionId}/upload-urls", VIDEO_PROOF, AUTHENTICATED),
+            new GatewayRoute(POST, "/api/v1/video-proof/submissions/{submissionId}/confirm-parts", VIDEO_PROOF, AUTHENTICATED),
+            new GatewayRoute(GET, "/api/v1/video-proof/submissions/{submissionId}", VIDEO_PROOF, AUTHENTICATED));
 
     private GatewayRouteCatalog() {
     }

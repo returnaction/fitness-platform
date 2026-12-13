@@ -72,14 +72,15 @@ class RouteValidationTest {
             for (String bearer : List.of("", "Bearer invalid", "Bearer expired-token")) {
                 assertError(client, "POST", "/unknown?x=1", bearer, 404, "not_found");
                 assertError(client, "OPTIONS", "/unknown", bearer, 404, "not_found");
+                assertError(client, "POST", "/api/v1/video-proof/upload", bearer, 404, "not_found");
+                assertError(client, "PUT", "/api/v1/video-proof/devices", bearer, 405, "method_not_allowed");
                 assertError(client, "GET", "/api/v1/challenges?limit=1&limit=2", bearer, 400, "invalid_request");
                 assertError(client, "POST", "/api/v1/challenges?limit=1", bearer, 400, "invalid_request");
                 for (var route : GatewayRouteCatalog.routes()) {
-                    String unsupportedMethod = switch (examplePath(route)) {
-                        case "/api/v1/challenges/me/tasks", "/api/v1/accounts/me", "/api/v1/challenges/me", "/api/v1/coins/me", "/api/v1/coins/daily-reward/status",
-                                "/api/v1/exercise-catalog", "/api/v1/challenge-operations/00000000-0000-0000-0000-000000000001" -> "POST";
-                        case "/api/v1/challenges", "/api/v1/challenges/00000000-0000-0000-0000-000000000001" -> "DELETE";
-                        default -> "GET";
+                    String unsupportedMethod = switch (route.path()) {
+                        case "/api/v1/accounts/me" -> "POST";
+                        case "/api/v1/challenges", "/api/v1/challenges/{challengeId}" -> "DELETE";
+                        default -> route.method().name().equals("GET") ? "POST" : "GET";
                     };
                     assertError(client, unsupportedMethod, examplePath(route) + "?x=1", bearer, 405, "method_not_allowed");
                     assertError(client, "OPTIONS", examplePath(route), bearer, 405, "method_not_allowed");
@@ -139,7 +140,7 @@ class RouteValidationTest {
 
     @Test
     void policyMatchesOnlyCatalogOperationsAndProtectedRouteStaysClosed() throws Exception {
-        assertThat(GatewayRouteCatalog.routes()).hasSize(18);
+        assertThat(GatewayRouteCatalog.routes()).hasSize(32);
         try (var client = HttpClient.newHttpClient()) {
             for (var route : GatewayRouteCatalog.routes()) {
                 var request = new MockHttpServletRequest(route.method().name(), examplePath(route));
@@ -166,6 +167,7 @@ class RouteValidationTest {
                         UpstreamId.ACCOUNT, new UpstreamProperties.Settings(URI.create("http://localhost:2")),
                         UpstreamId.COINS, new UpstreamProperties.Settings(URI.create("http://localhost:3")),
                         UpstreamId.CHALLENGE, new UpstreamProperties.Settings(URI.create("http://localhost:5")),
+                        UpstreamId.VIDEO_PROOF, new UpstreamProperties.Settings(URI.create("http://localhost:6")),
                         UpstreamId.EXERCISE_CATALOG, new UpstreamProperties.Settings(URI.create("http://localhost:4"))));
         var routes = GatewayRouteCatalog.routes();
         GatewayRouteValidator.validate(routes, upstreams);
@@ -187,7 +189,7 @@ class RouteValidationTest {
 
     private String examplePath(GatewayRoute route) {
         String id = "00000000-0000-0000-0000-000000000001";
-        return route.path().replace("{operationId}", id).replace("{challengeId}", id);
+        return route.path().replaceAll("\\{[a-zA-Z]+}", id);
     }
 
     private void assertError(HttpClient client, String method, String path, String bearer, int status,
@@ -207,6 +209,7 @@ class RouteValidationTest {
             String expected = path.startsWith("/api/v1/accounts/me") ? "GET, PUT"
                     : path.split("\\?", 2)[0].equals("/api/v1/challenges") ? "GET, POST"
                     : path.startsWith("/api/v1/coins/me")
+                    || path.split("\\?", 2)[0].matches("/api/v1/video-proof/(tasks/[^/]+/preparation|capture-attempts/[^/]+|submissions/[^/]+)")
                     || path.startsWith("/api/v1/coins/daily-reward/status")
                     || path.startsWith("/api/v1/challenge-operations/")
                     || path.split("\\?", 2)[0].equals("/api/v1/challenges/me/tasks")

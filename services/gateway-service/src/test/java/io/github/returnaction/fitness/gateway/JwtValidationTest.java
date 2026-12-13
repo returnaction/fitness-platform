@@ -3,6 +3,9 @@ package io.github.returnaction.fitness.gateway;
 import io.github.returnaction.fitness.gateway.security.session.SessionVerificationClient;
 import io.github.returnaction.fitness.gateway.security.session.SessionVerificationUnavailableException;
 import io.github.returnaction.fitness.gateway.timeout.RequestDeadline;
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicReference;
 import org.mockito.ArgumentMatchers;
@@ -26,6 +29,7 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
@@ -56,6 +60,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
 
 /**
  * Проверяет JWT, CheckSession и проксирование каталога Gateway.
@@ -71,6 +76,7 @@ class JwtValidationTest {
     private static final TestUpstream ACCOUNTS = new TestUpstream();
     private static final TestUpstream COINS = new TestUpstream();
     private static final TestUpstream CHALLENGE = new TestUpstream();
+    private static final TestUpstream VIDEO_PROOF = new TestUpstream();
     private static final TestUpstream EXERCISE_CATALOG = new TestUpstream();
 
     @DynamicPropertySource
@@ -79,6 +85,7 @@ class JwtValidationTest {
         registry.add("gateway.upstreams.services.ACCOUNT.base-url", ACCOUNTS::baseUrl);
         registry.add("gateway.upstreams.services.COINS.base-url", COINS::baseUrl);
         registry.add("gateway.upstreams.services.CHALLENGE.base-url", CHALLENGE::baseUrl);
+        registry.add("gateway.upstreams.services.VIDEO_PROOF.base-url", VIDEO_PROOF::baseUrl);
         registry.add("gateway.upstreams.services.EXERCISE_CATALOG.base-url", EXERCISE_CATALOG::baseUrl);
     }
 
@@ -88,6 +95,7 @@ class JwtValidationTest {
         ACCOUNTS.close();
         COINS.close();
         CHALLENGE.close();
+        VIDEO_PROOF.close();
         EXERCISE_CATALOG.close();
     }
 
@@ -121,6 +129,9 @@ class JwtValidationTest {
         ACCOUNTS.calls.set(0);
         COINS.calls.set(0);
         CHALLENGE.calls.set(0);
+        VIDEO_PROOF.calls.set(0);
+        VIDEO_PROOF.status.set(200);
+        VIDEO_PROOF.responseBody.set("{\"result\":\"unchanged\"}");
         EXERCISE_CATALOG.calls.set(0);
         ACCOUNTS.status.set(200);
         COINS.status.set(200);
@@ -247,7 +258,7 @@ class JwtValidationTest {
                 }
                 for (String token : List.of("", "malformed", sign(claims()), sign(expired))) {
                     assertThat(request(client, route.path(), token).statusCode()).isEqualTo(200);
-                    assertThat(UPSTREAM.received.get().header("Authorization")).isNull();
+                    assertAbsentHeaders(UPSTREAM.received.get(), "Authorization");
                 }
             }
             assertThat(request(client, "/unknown", "bad").statusCode()).isEqualTo(404);
@@ -312,13 +323,14 @@ class JwtValidationTest {
         try (var client = HttpClient.newHttpClient()) {
             for (var route : GatewayRouteCatalog.routes()) {
                 String routeId = UUID.randomUUID().toString();
-                String path = route.path().replace("{operationId}", routeId).replace("{challengeId}", routeId);
+                String path = route.path().replaceAll("\\{[a-zA-Z]+}", routeId);
                 boolean accountsRoute = route.path().equals("/api/v1/accounts/me");
                 var target = switch (route.upstream()) {
                     case IDENTITY -> UPSTREAM;
                     case ACCOUNT -> ACCOUNTS;
                     case COINS -> COINS;
                     case CHALLENGE -> CHALLENGE;
+                    case VIDEO_PROOF -> VIDEO_PROOF;
                     case EXERCISE_CATALOG -> EXERCISE_CATALOG;
                 };
                 var other = accountsRoute ? UPSTREAM : ACCOUNTS;
@@ -332,6 +344,8 @@ class JwtValidationTest {
                         .header("Idempotency-Key", idempotencyKey)
                         .header("X-Request-Id", "forged-id")
                         .header("X-User-Id", "forged-user")
+                        .header("X-Device-Id", "test-device")
+                        .header("X-Device-Signature", "test-signature")
                         .header("X-Roles", "ADMIN")
                         .header("Cookie", "client=private")
                         .header("Forwarded", "for=203.0.113.7;proto=https")
@@ -358,10 +372,12 @@ class JwtValidationTest {
                 assertThat(received.header("Content-Type")).isEqualTo("application/json");
                 assertThat(received.header("Accept")).isEqualTo("application/json");
                 assertThat(received.header("Idempotency-Key")).isEqualTo(idempotencyKey);
-                assertThat(received.header("Authorization"))
-                        .isEqualTo(route.access() == RouteAccess.PUBLIC ? null : "Bearer " + token);
+                if (target != VIDEO_PROOF) {
+                    assertAbsentHeaders(received, "X-Device-Id", "X-Device-Signature");
+                }
+                assertAuthorization(received, route.access() == RouteAccess.PUBLIC ? null : "Bearer " + token);
                 assertThat(received.header("X-Forwarded-For")).isEqualTo("127.0.0.1");
-                assertThat(received.headers()).doesNotContainKeys("X-User-Id", "X-Roles", "Cookie", "Forwarded",
+                assertAbsentHeaders(received, "X-User-Id", "X-Roles", "Cookie", "Forwarded",
                         "X-Forwarded-Host", "X-Forwarded-Proto", "X-Extra");
                 String id = response.headers().firstValue("X-Request-Id").orElseThrow();
                 assertThat(UUID.fromString(id)).isNotNull();
@@ -373,8 +389,199 @@ class JwtValidationTest {
         assertThat(COINS.calls.get()).isEqualTo(3);
         assertThat(EXERCISE_CATALOG.calls.get()).isEqualTo(1);
         assertThat(CHALLENGE.calls.get()).isEqualTo(7);
-        verify(sessions, times(14)).isActive(ArgumentMatchers.any(), ArgumentMatchers.any(),
+        assertThat(VIDEO_PROOF.calls.get()).isEqualTo(14);
+        verify(sessions, times(28)).isActive(ArgumentMatchers.any(), ArgumentMatchers.any(),
                 ArgumentMatchers.any(), ArgumentMatchers.any());
+    }
+
+    /** Исключает значения заголовков из отчёта об ошибке. */
+    private static void assertAbsentHeaders(TestUpstream.Received received, String... names) {
+        for (String name : names) {
+            assertThat(received.headers().containsKey(name)).as("Unexpected header %s", name).isFalse();
+        }
+    }
+
+    /** Сравнивает Bearer без вывода токена при несовпадении. */
+    private static void assertAuthorization(TestUpstream.Received received, String expected) {
+        assertThat(Objects.equals(received.header("Authorization"), expected)).as("Bearer matches").isTrue();
+    }
+
+    /** Проверяет каждый путь OpenAPI независимо от каталога маршрутов. */
+    @ParameterizedTest
+    @CsvSource({
+            "GET, /tasks/{taskId}/preparation",
+            "POST, /devices/registration-challenges",
+            "POST, /devices",
+            "POST, /capture-attempts",
+            "POST, /capture-attempts/{attemptId}/start",
+            "POST, /capture-attempts/{attemptId}/prompts/{promptId}/complete",
+            "POST, /capture-attempts/{attemptId}/commitments",
+            "POST, /capture-attempts/{attemptId}/final-prompt",
+            "POST, /capture-attempts/{attemptId}/finish",
+            "POST, /capture-attempts/{attemptId}/abort",
+            "GET, /capture-attempts/{attemptId}",
+            "POST, /submissions/{submissionId}/upload-urls",
+            "POST, /submissions/{submissionId}/confirm-parts",
+            "GET, /submissions/{submissionId}"})
+    void videoProofRequiresActiveSession(String method, String template) throws Exception {
+        String path = "/api/v1/video-proof" + template.replaceAll("\\{[a-zA-Z]+}", UUID.randomUUID().toString());
+        URI uri = URI.create("http://127.0.0.1:" + port + path);
+        Map<String, Object> expired = claims();
+        expired.put("iat", NOW.minusSeconds(20).getEpochSecond());
+        expired.put("exp", NOW.minusSeconds(1).getEpochSecond());
+        Map<String, Object> valid = claims();
+        String token = sign(valid);
+        UUID user = UUID.fromString((String) valid.get("sub"));
+        UUID session = UUID.fromString((String) valid.get("sid"));
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            HttpRequest.Builder request = HttpRequest.newBuilder(uri)
+                    .method(method, HttpRequest.BodyPublishers.noBody())
+                    .header("X-User-Id", UUID.randomUUID().toString())
+                    .header("X-Device-Id", "test-device")
+                    .header("X-Device-Signature", "test-signature");
+            for (String invalid : List.of("", "invalid", sign(valid, key(), "trusted"), sign(expired))) {
+                if (!invalid.isEmpty()) {
+                    request.setHeader("Authorization", "Bearer " + invalid);
+                }
+                assertVideoProofError(client, request.build(), 401, "invalid_access_token");
+            }
+            verifyNoInteractions(sessions);
+            when(sessions.isActive(ArgumentMatchers.eq(user), ArgumentMatchers.eq(session), ArgumentMatchers.any(),
+                    ArgumentMatchers.any())).thenReturn(false)
+                    .thenThrow(new SessionVerificationUnavailableException("offline"))
+                    .thenAnswer(invocation -> {
+                        RequestDeadline deadline = invocation.getArgument(3);
+                        assertThat(deadline.remainingNanos()).isPositive().isLessThanOrEqualTo(7_000_000_000L);
+                        return true;
+                    });
+            HttpRequest authorized = request.setHeader("Authorization", "Bearer " + token).build();
+            assertVideoProofError(client, authorized, 401, "invalid_access_token");
+            assertVideoProofError(client, authorized, 503, "identity_unavailable");
+            assertThat(VIDEO_PROOF.calls.get()).isZero();
+            assertThat(client.send(authorized, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(200);
+            assertThat(VIDEO_PROOF.calls.get()).isOne();
+            TestUpstream.Received received = VIDEO_PROOF.received.get();
+            assertThat(received.path()).isEqualTo(path);
+            assertThat(received.method()).isEqualTo(method);
+            assertAbsentHeaders(received, "X-User-Id");
+            if (!template.startsWith("/submissions/") && !template.equals("/capture-attempts/{attemptId}")) {
+                assertAbsentHeaders(received, "X-Device-Id", "X-Device-Signature");
+            }
+            verify(sessions, times(3)).isActive(ArgumentMatchers.eq(user), ArgumentMatchers.eq(session),
+                    ArgumentMatchers.any(), ArgumentMatchers.any());
+        }
+    }
+
+    /** Проверяет ответ самого Gateway до передачи запроса владельцу. */
+    private void assertVideoProofError(HttpClient client, HttpRequest request, int status, String code) throws Exception {
+        HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).isEqualTo(status);
+        assertThat(response.headers().firstValue("Cache-Control")).contains("no-store");
+        if (status == 401) {
+            assertThat(response.headers().firstValue("WWW-Authenticate")).contains("Bearer");
+        }
+        JsonNode error = mapper.readTree(response.body()).get("error");
+        assertThat(error.get("code").asString()).isEqualTo(code);
+        assertThat(response.headers().firstValue("X-Request-Id")).contains(error.get("requestId").asString());
+    }
+
+    /** Сравнивает полученные байты и заголовки со всеми примерами TVP1, включая пустые GET. */
+    @Test
+    void preservesVideoProofSignatureVectors() throws Exception {
+        Path vectors = Path.of("../../contracts/examples/video-proof-v1/vectors.json");
+        String token = sign(claims());
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            for (JsonNode vector : mapper.readTree(vectors.toFile()).get("vectors")) {
+                String path = vector.get("path").asString();
+                byte[] body = vector.hasNonNull("rawBody")
+                        ? vector.get("rawBody").asString().getBytes(StandardCharsets.UTF_8)
+                        : mapper.writeValueAsBytes(vector.get("body"));
+                HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                        .header("Authorization", "Bearer " + token)
+                        .method(vector.get("method").asString(), HttpRequest.BodyPublishers.ofByteArray(body));
+                JsonNode headers = vector.get("headers");
+                headers.properties().forEach(entry -> request.header(entry.getKey(), entry.getValue().asString()));
+                assertThat(client.send(request.build(), HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(200);
+                TestUpstream.Received received = VIDEO_PROOF.received.get();
+                assertThat(received.path()).isEqualTo(path);
+                assertThat(Arrays.equals(received.bytes(), body)).as("TVP1 %s", path).isTrue();
+                headers.properties().forEach(entry -> assertThat(entry.getValue().asString()
+                        .equals(received.header(entry.getKey()))).as("%s %s", path, entry.getKey()).isTrue());
+            }
+        }
+        assertThat(VIDEO_PROOF.calls.get()).isEqualTo(13);
+    }
+
+    /** Сверяет оба лимита с известной длиной и с chunked, включая подписанный JSON с пробелами. */
+    @ParameterizedTest
+    @CsvSource({"/devices, 65536", "/devices/registration-challenges, 16384",
+            "/submissions/00000000-0000-0000-0000-000000000001/upload-urls, 16384"})
+    void limitsVideoProofBeforeForwarding(String path, int limit) throws Exception {
+        URI uri = URI.create("http://127.0.0.1:" + port + "/api/v1/video-proof" + path);
+        String token = sign(claims());
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            for (boolean chunked : List.of(false, true)) {
+                for (int length : List.of(limit, limit + 1, limit + 8192)) {
+                    byte[] body = ("{ " + " ".repeat(length - 4) + "}\n").getBytes(StandardCharsets.UTF_8);
+                    HttpRequest.BodyPublisher publisher = chunked
+                            ? HttpRequest.BodyPublishers.ofInputStream(() -> new ByteArrayInputStream(body))
+                            : HttpRequest.BodyPublishers.ofByteArray(body);
+                    HttpRequest request = HttpRequest.newBuilder(uri).header("Authorization", "Bearer " + token)
+                            .header("Content-Type", "application/json").POST(publisher).build();
+                    if (length > limit) {
+                        assertVideoProofError(client, request, 413, "request_too_large");
+                    } else {
+                        assertThat(client.send(request, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(200);
+                        assertThat(Arrays.equals(VIDEO_PROOF.received.get().bytes(), body)).isTrue();
+                    }
+                }
+            }
+        }
+        assertThat(VIDEO_PROOF.calls.get()).isEqualTo(2);
+    }
+
+    /** Ограничивает тело GET попытки до отправки в Video Proof при обоих способах передачи. */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void rejectsOversizedCaptureAttemptRead(boolean chunked) throws Exception {
+        URI uri = URI.create("http://127.0.0.1:" + port + "/api/v1/video-proof/capture-attempts/" + UUID.randomUUID());
+        byte[] body = new byte[16_385];
+        HttpRequest.BodyPublisher publisher = chunked
+                ? HttpRequest.BodyPublishers.ofInputStream(() -> new ByteArrayInputStream(body))
+                : HttpRequest.BodyPublishers.ofByteArray(body);
+        HttpRequest request = HttpRequest.newBuilder(uri)
+                .header("Authorization", "Bearer " + sign(claims()))
+                .method("GET", publisher).build();
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            assertVideoProofError(client, request, 413, "request_too_large");
+            assertThat(VIDEO_PROOF.calls.get()).isZero();
+        }
+    }
+
+    /** Сохраняет статус и код владельца даже при совпадении статуса с ошибкой Gateway. */
+    @ParameterizedTest
+    @CsvSource({"429, registration_rate_limit_exceeded", "503, service_unavailable",
+            "503, attestation_unavailable", "401, invalid_access_token", "413, request_too_large"})
+    void preservesVideoProofErrorsWithoutRetry(int status, String code) throws Exception {
+        VIDEO_PROOF.status.set(status);
+        String body = "{\"error\":{\"code\":\"" + code + "\",\"message\":\"owner\"}}";
+        VIDEO_PROOF.responseBody.set(body);
+        URI uri = URI.create("http://127.0.0.1:" + port + "/api/v1/video-proof/devices");
+        HttpRequest request = HttpRequest.newBuilder(uri).header("Authorization", "Bearer " + sign(claims()))
+                .POST(HttpRequest.BodyPublishers.ofString("{}")).build();
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+            assertThat(response.statusCode()).isEqualTo(status);
+            assertThat(response.body()).isEqualTo(body);
+            assertThat(response.headers().firstValue("Cache-Control")).contains("no-store");
+            if (status == 429) {
+                assertThat(response.headers().firstValue("Retry-After")).contains("17");
+            }
+            if (status == 401) {
+                assertThat(response.headers().firstValue("WWW-Authenticate")).contains("Bearer");
+            }
+            assertThat(VIDEO_PROOF.calls.get()).isOne();
+        }
     }
 
     @ParameterizedTest
@@ -411,7 +618,7 @@ class JwtValidationTest {
             assertThat(CHALLENGE.calls.get()).isOne();
             var received = CHALLENGE.received.get();
             assertThat(received.method()).isEqualTo("GET");
-            assertThat(received.header("Authorization")).isEqualTo(bearer);
+            assertAuthorization(received, bearer);
             URI expected = URI.create(path);
             URI forwarded = URI.create(received.path());
             assertThat(forwarded.getPath()).isEqualTo(expected.getPath());
@@ -481,7 +688,7 @@ class JwtValidationTest {
             assertThat(forwarded.path()).isEqualTo(path);
             assertThat(forwarded.body()).isEqualTo("{}");
             assertThat(forwarded.header("Idempotency-Key")).isEqualTo(key);
-            assertThat(forwarded.header("Authorization")).isEqualTo(bearer);
+            assertAuthorization(forwarded, bearer);
 
             var withoutBody = builder.POST(HttpRequest.BodyPublishers.noBody()).build();
             assertThat(client.send(withoutBody, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(200);
@@ -652,7 +859,7 @@ class JwtValidationTest {
             verify(sessions).isActive(ArgumentMatchers.eq(user), ArgumentMatchers.eq(session),
                     ArgumentMatchers.any(), ArgumentMatchers.any());
             var received = COINS.received.get();
-            assertThat(received.header("Authorization")).isEqualTo("Bearer " + token);
+            assertAuthorization(received, "Bearer " + token);
             String generated = response.headers().firstValue("X-Request-Id").orElseThrow();
             assertThat(UUID.fromString(generated)).isNotNull();
             assertThat(generated).isNotEqualTo(clientRequestId);

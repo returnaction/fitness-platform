@@ -3,4 +3,5 @@ spring:
     import: classpath:test-environment.properties
 # Тестовый сервер выбирает свободный порт автоматически.
 server:
+  address: 127.0.0.1
   port: 0
