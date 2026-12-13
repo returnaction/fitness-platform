@@ -1,0 +1,10 @@
+databaseChangeLog:
+  - changeSet:
+      id: 002-attempt-failure-phase
+      author: returnaction
+      dbms: postgresql
+      changes:
+        - sqlFile:
+            path: 002-attempt-failure-phase.sql
+            relativeToChangelogFile: true
+            stripComments: false

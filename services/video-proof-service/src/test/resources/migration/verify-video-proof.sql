@@ -23,6 +23,11 @@ DECLARE
     task_b uuid := gen_random_uuid();
     same_key uuid := gen_random_uuid();
     digest bytea := repeat('a', 32)::bytea;
+    capture_only_codes CONSTANT text[] := ARRAY[
+        'CAMERA_START_FAILED', 'CAMERA_INTERRUPTED', 'MICROPHONE_INTERRUPTED', 'APP_BACKGROUNDED',
+        'SCREEN_LOCKED', 'INSUFFICIENT_STORAGE', 'DEVICE_OVERHEATED', 'NETWORK_TIMEOUT',
+        'CAPTURE_TIMEOUT', 'ACTIVITY_TIMEOUT', 'INITIAL_PROMPT_TIMEOUT', 'COMMITMENT_CONFLICT'
+    ];
     code text;
 BEGIN
     INSERT INTO trusted_capture_devices (id, user_id, public_key, key_fingerprint, status, attestation_mode, created_at)
@@ -215,12 +220,14 @@ BEGIN
         UPDATE video_capture_attempts SET state = 'FAILED', failure_code = code;
     END LOOP;
     PERFORM pg_temp.reject_write($$UPDATE video_capture_attempts SET failure_code = 'UNKNOWN'$$);
+    FOREACH code IN ARRAY capture_only_codes LOOP
+        PERFORM pg_temp.reject_write(format('UPDATE video_capture_attempts SET failure_code = %L', code));
+    END LOOP;
+    -- Дедлайн может истечь как при записи, так и при запросе разрешения после фиксации.
     UPDATE video_capture_attempts SET failure_code = 'TASK_DEADLINE_PASSED',
                                       sealed_at = NULL, signed_manifest = NULL, finish_operation_id = NULL,
                                       pending_submission_id = NULL, begin_operation_id = NULL;
-    FOREACH code IN ARRAY ARRAY['CAMERA_START_FAILED', 'CAMERA_INTERRUPTED', 'MICROPHONE_INTERRUPTED', 'APP_BACKGROUNDED',
-                                'SCREEN_LOCKED', 'INSUFFICIENT_STORAGE', 'DEVICE_OVERHEATED', 'NETWORK_TIMEOUT',
-                                'CAPTURE_TIMEOUT', 'ACTIVITY_TIMEOUT', 'INITIAL_PROMPT_TIMEOUT', 'COMMITMENT_CONFLICT'] LOOP
+    FOREACH code IN ARRAY capture_only_codes LOOP
         UPDATE video_capture_attempts SET failure_code = code;
     END LOOP;
     UPDATE video_capture_attempts SET state = 'ABORTED', failure_code = NULL;

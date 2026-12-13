@@ -1519,6 +1519,8 @@ stateDiagram-v2
 | Срок задания, нарушение целостности, пропуск срока доставки | `TASK_DEADLINE_PASSED`, `INTEGRITY_CHECK_FAILED`, `UPLOAD_DEADLINE_PASSED` |
 | Подтверждённое отсутствие задания или недоступность участия при BeginProofUpload | `TASK_NOT_FOUND`, `TASK_UNAVAILABLE` |
 
+Для FAILED ограничение CHECK учитывает `sealed_at`. Ошибки съёмки допустимы только до фиксации записи. Причины `TASK_NOT_FOUND`, `TASK_UNAVAILABLE`, `INTEGRITY_CHECK_FAILED` и `UPLOAD_DEADLINE_PASSED` допустимы только после фиксации. Срок задания может истечь на обоих этапах, поэтому `TASK_DEADLINE_PASSED` допустим в обоих случаях.
+
 ##### Ограничения и индексы
 
 - UNIQUE `(user_id, start_operation_id)`. Повтор той же команды с теми же данными возвращает прежний результат. Изменённые параметры с тем же ключом отклоняем.

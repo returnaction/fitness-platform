@@ -678,7 +678,8 @@ Changeset 003 создаёт функцию PostgreSQL `public.reject_challenge_
 **Auto-commit**. Выполняйте SQL-блоки по одному. Выделите весь блок, нажмите
 `Ctrl+Enter` и дождитесь успешного выполнения.
 
-Вместо `replace_with_local_password` подставьте пароль для роли `fitness_video_proof_app` и выполните запрос.
+В локальном примере для роли `fitness_video_proof_app` задан пароль `postgres`.
+В шаге 4 укажите в `DATABASE_PASSWORD` тот же пароль, что и при создании роли.
 
 ```sql
 CREATE ROLE fitness_video_proof_app
@@ -800,7 +801,8 @@ FROM public.databasechangelog
 ORDER BY dateexecuted;
 ```
 
-После повторного запуска запись `001-create-video-proof` должна остаться в единственном экземпляре.
+После повторного запуска в истории должно быть по одной записи для
+`001-create-video-proof` и `002-attempt-failure-phase`.
 
 ## Правило для следующих сервисов
 
