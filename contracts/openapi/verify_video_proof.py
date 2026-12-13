@@ -39,6 +39,33 @@ def validator(media):
     return Draft202012Validator(media["schema"], format_checker=FormatChecker())
 
 
+def check_transient_errors(number, op, gateway_errors):
+    """The public route must accept both Gateway and Video Proof errors."""
+    registration = number in (2, 3)
+    codes = {
+        "429": {"registration_rate_limit_exceeded" if registration else "rate_limit_exceeded"},
+        "503": {"service_unavailable"},
+    }
+    if number == 3:
+        codes["503"].add("attestation_unavailable")
+    error = {"message": "Try again later.", "details": [],
+             "requestId": "40344ee2-931a-465b-8357-91f28a7351f0"}
+    for status, service_codes in codes.items():
+        allowed = service_codes | {gateway_errors[status]}
+        response = op["responses"][status]
+        check = validator(response["content"]["application/json"])
+        for code in allowed:
+            check.validate({"error": dict(error, code=code)})
+        rejected = {"rate_limited", "identity_unavailable", "registration_rate_limit_exceeded",
+                    "rate_limit_exceeded", "attestation_unavailable", "service_unavailable", "unknown_error"} - allowed
+        for code in rejected:
+            assert not check.is_valid({"error": dict(error, code=code)}), (number, status, code)
+    if registration:
+        retry = op["responses"]["429"]["headers"]["Retry-After"]
+        assert not retry.get("required", False)
+        assert retry["schema"]["minimum"] == 1
+
+
 def check_operations():
     paths = DOCS[OWNER]["paths"]
     gateway = DOCS[GATEWAY]
@@ -58,6 +85,7 @@ def check_operations():
         assert set(entry) == {method.lower()}, path
         op = entry[method.lower()]
         operations[number] = op
+        check_transient_errors(number, op, policy["errors"])
         assert op["security"] == [{"BearerAccess": []}]
         params = op.get("parameters", [])
         assert all(p["required"] for p in params)
@@ -162,4 +190,4 @@ def check_scenario(operations):
 
 if __name__ == "__main__":
     check_scenario(check_operations())
-    print("029 OK: 14 Gateway operations, JSON examples, TVP1 requests and recovery cases")
+    print("029 OK: 14 Gateway operations, 429/503 errors, JSON examples, TVP1 requests and recovery cases")

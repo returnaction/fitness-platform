@@ -123,7 +123,7 @@ Tomcat получает запрет дочитывать отменённую �
 Из корня репозитория после сборки:
 
 ```powershell
-java -jar services/gateway-service/target/gateway-service-0.1.0-SNAPSHOT.jar
+java -jar services/gateway-service/target/gateway-service-0.1.5.jar
 curl.exe http://127.0.0.1:9088/actuator/health/readiness
 ```
 

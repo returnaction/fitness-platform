@@ -105,12 +105,12 @@ CHALLENGE_HTTP_BASE_URL=http://127.0.0.1:8083
 Оставляйте окна открытыми и дожидайтесь запуска сервиса перед следующей командой.
 
 ```powershell
-java -jar services/accounts-service/target/accounts-service-0.1.2.jar --spring.profiles.active=local
-java -jar services/coins-service/target/coins-service-0.1.3.jar --spring.profiles.active=local
-java -jar services/identity-service/target/identity-service-0.1.1.jar --spring.profiles.active=local
+java -jar services/accounts-service/target/accounts-service-0.1.3.jar --spring.profiles.active=local
+java -jar services/coins-service/target/coins-service-0.1.4.jar --spring.profiles.active=local
+java -jar services/identity-service/target/identity-service-0.1.2.jar --spring.profiles.active=local
 java -jar services/exercise-catalog-service/target/exercise-catalog-service-0.1.2.jar --spring.profiles.active=local
-java -jar services/challenge-service/target/challenge-service-0.1.1.jar --spring.profiles.active=local
-java -jar services/gateway-service/target/gateway-service-0.1.4.jar --spring.profiles.active=local
+java -jar services/challenge-service/target/challenge-service-0.1.2.jar --spring.profiles.active=local
+java -jar services/gateway-service/target/gateway-service-0.1.5.jar --spring.profiles.active=local
 ```
 
 Откройте [проверку Gateway](http://127.0.0.1:9088/actuator/health).

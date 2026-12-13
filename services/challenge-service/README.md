@@ -12,7 +12,7 @@ Challenge публикует публичные челленджи, показы
 
 ```powershell
 .\mvnw.cmd -pl services/challenge-service -am -DskipTests package
-java -jar services/challenge-service/target/challenge-service-0.1.1.jar --spring.profiles.active=local
+java -jar services/challenge-service/target/challenge-service-0.1.2.jar --spring.profiles.active=local
 ```
 
 Проверьте состояние процесса командой `Invoke-RestMethod http://127.0.0.1:8083/actuator/health`. Для публикации запустите также Accounts, Coins, Identity, Exercise Catalog и Gateway. Каталог должен содержать выбранные варианты, а в кошельке автора должно хватать доступных монет. [Порядок запуска сервисов](../../LOCAL-SETUP.md)

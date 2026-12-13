@@ -128,6 +128,17 @@ HTTP transport failure — 502 upstream_unavailable, timeout — 504 upstream_ti
 из запроса клиента, не принимает query string и не повторяет команды. Бюджет 7 с общий.
 Сетевой сбой или 504 не доказывают откат. Сохранять no-store, Retry-After и WWW-Authenticate.
 
+Публичные схемы 429 и 503 учитывают источник ошибки для всех 14 операций.
+
+| HTTP | Gateway | Video Proof |
+| --- | --- | --- |
+| 429 | `rate_limited` | `registration_rate_limit_exceeded` для операций 2 и 3, `rate_limit_exceeded` для остальных |
+| 503 | `identity_unavailable` | `service_unavailable` для всех операций, также `attestation_unavailable` для операции 3 |
+
+Для `registration_rate_limit_exceeded` Video Proof обязательно передаёт Retry-After
+в секундах. При `rate_limited` заголовок может отсутствовать. Клиент сохраняет
+исходный ключ повтора, если он предусмотрен операцией.
+
 В дополнение к общим заголовкам выше передавать X-Device-Id и X-Device-Signature
 только для GET попытки, POST upload-urls, POST confirm-parts и GET передачи.
 Исходные байты JSON передавать без разбора и повторной сериализации. Для подписанных GET

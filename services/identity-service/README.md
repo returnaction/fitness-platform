@@ -29,7 +29,7 @@ IDENTITY_HTTP_PRIVATE_KEY и IDENTITY_HTTP_TRUST_CERTIFICATE больше не �
 Проверочный запуск из корня без миграций пользовательской БД:
 
 ```powershell
-java -jar services/identity-service/target/identity-service-0.1.0-SNAPSHOT.jar --spring.liquibase.enabled=false
+java -jar services/identity-service/target/identity-service-0.1.2.jar --spring.liquibase.enabled=false
 curl.exe http://127.0.0.1:9080/actuator/health/readiness
 curl.exe http://127.0.0.1:8080/.well-known/jwks.json
 ```

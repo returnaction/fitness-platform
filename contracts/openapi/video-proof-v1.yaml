@@ -17,6 +17,8 @@ info:
     В STRICT ранее зарегистрированный в LOCAL ключ получает 409 device_registration_required на командах 3–10, 12 и 13.
     Операции 12 и 13 требуют уникальных номеров из манифеста в пределах maxPartsPerRequest.
     Проверять всю партию до обработки. Временный сбой не подтверждает утрату или доставку данных.
+    Код ошибки зависит от источника ответа. Для всех операций Gateway может вернуть 429 rate_limited
+    или 503 identity_unavailable до передачи запроса в Video Proof. Сохранять локальные данные.
     Точные примеры подписей и тел — contracts/examples/video-proof-v1/vectors.json.
     Сертификат примера синтетический и не доказывает Android Key Attestation. URL примера не действует.
 servers:
@@ -258,14 +260,14 @@ components:
                   properties: {error: {properties: {code: {enum: [invalid_device_signature, device_attestation_failed]}}}}
           '429': {$ref: '#/components/responses/RegistrationRateLimit'}
           '503':
-            description: attestation_unavailable, service_unavailable.
+            description: Gateway — identity_unavailable. Video Proof — attestation_unavailable или service_unavailable.
             headers:
               Cache-Control: {$ref: '#/components/headers/NoStore'}
             content:
               application/json:
                 schema:
                   $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
-                  properties: {error: {properties: {code: {enum: [attestation_unavailable, service_unavailable]}}}}
+                  properties: {error: {properties: {code: {enum: [attestation_unavailable, service_unavailable, identity_unavailable]}}}}
     CaptureAttempts:
       post:
         tags: [Video Proof]
@@ -1221,36 +1223,35 @@ components:
               }
             }
     RegistrationRateLimit:
-      description: registration_rate_limit_exceeded
+      description: Gateway — rate_limited. Video Proof — registration_rate_limit_exceeded с обязательным Retry-After.
       headers:
         Cache-Control: {$ref: '#/components/headers/NoStore'}
         Retry-After:
-          required: true
-          description: Время ожидания в секундах.
+          description: Для registration_rate_limit_exceeded обязателен. Для rate_limited может отсутствовать. Значение в секундах.
           schema: {type: integer, minimum: 1}
       content:
         application/json:
           schema:
             $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
-            properties: {error: {properties: {code: {const: registration_rate_limit_exceeded}}}}
+            properties: {error: {properties: {code: {enum: [registration_rate_limit_exceeded, rate_limited]}}}}
     RateLimit:
-      description: rate_limit_exceeded
+      description: Gateway — rate_limited. Video Proof — rate_limit_exceeded.
       headers:
         Cache-Control: {$ref: '#/components/headers/NoStore'}
       content:
         application/json:
           schema:
             $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
-            properties: {error: {properties: {code: {const: rate_limit_exceeded}}}}
+            properties: {error: {properties: {code: {enum: [rate_limit_exceeded, rate_limited]}}}}
     Unavailable:
-      description: service_unavailable
+      description: Gateway — identity_unavailable. Video Proof — service_unavailable.
       headers:
         Cache-Control: {$ref: '#/components/headers/NoStore'}
       content:
         application/json:
           schema:
             $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
-            properties: {error: {properties: {code: {const: service_unavailable}}}}
+            properties: {error: {properties: {code: {enum: [service_unavailable, identity_unavailable]}}}}
   parameters:
     IdempotencyKey:
       name: Idempotency-Key
