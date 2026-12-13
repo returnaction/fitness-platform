@@ -8,7 +8,10 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.when;
 
 /** Проверяет выбор единственного момента для запроса и ответа. */
 class MyTasksServiceTest {
@@ -18,8 +21,8 @@ class MyTasksServiceTest {
         Clock clock = mock(Clock.class);
         MyTasksRepository repository = mock(MyTasksRepository.class);
         UUID player = UUID.randomUUID();
-        Instant now = Instant.parse("2026-12-11T17:00:00Z");
-        when(clock.instant()).thenReturn(now);
+        Instant now = Instant.parse("2026-12-12T16:04:59.999999900Z");
+        when(clock.instant()).thenReturn(now, now.plusNanos(100));
         MyTasksService service = new MyTasksService(clock, repository, mock(PublishedTaskReader.class));
 
         MyTasksResponse result = service.getMyTasks(player);

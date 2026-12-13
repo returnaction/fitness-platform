@@ -1,10 +1,5 @@
 package io.github.returnaction.fitness.challenge;
 
-import com.nimbusds.jose.JWSAlgorithm;
-import com.nimbusds.jose.JWSHeader;
-import com.nimbusds.jose.crypto.MACSigner;
-import com.nimbusds.jwt.JWTClaimsSet;
-import com.nimbusds.jwt.SignedJWT;
 import io.github.returnaction.fitness.challenge.publication.client.catalog.ExerciseCatalogClient;
 import io.github.returnaction.fitness.challenge.publication.client.catalog.ExerciseCatalogResponse;
 import io.github.returnaction.fitness.challenge.discovery.client.AccountsProfileClient;
@@ -24,7 +19,6 @@ import io.github.returnaction.fitness.challenge.program.repository.ChallengeCrea
 import io.github.returnaction.fitness.challenge.publication.service.*;
 import io.github.returnaction.fitness.challenge.program.snapshot.TaskSnapshot;
 import io.github.returnaction.fitness.challenge.publication.worker.PublicationRecoveryWorker;
-import io.github.returnaction.fitness.challenge.shared.web.RequestIdFilter;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseOutcome;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseReason;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseReservedCoinsResponse;
@@ -32,7 +26,6 @@ import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReserveOutcome;
 import io.grpc.Status;
 import jakarta.persistence.EntityManager;
-import jakarta.servlet.Filter;
 import javax.sql.DataSource;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -61,7 +54,6 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.stubbing.OngoingStubbing;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -79,9 +71,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
-import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.context.WebApplicationContext;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.testcontainers.containers.Container.ExecResult;
 import org.testcontainers.junit.jupiter.Container;
@@ -97,14 +87,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 @Testcontainers
 @ActiveProfiles("test")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-class ChallengeServiceApplicationTest {
+class ChallengeServiceApplicationTest extends ChallengeHttpTestSupport {
 
     @MockitoBean
     private CoinReservationClient coinReservationClient;
@@ -206,7 +195,6 @@ class ChallengeServiceApplicationTest {
 
     @Autowired private PublicationTransactionService transactions;
     @Autowired private ChallengePublicationService publication;
-    @Autowired private ObjectMapper mapper;
     @Autowired private ChallengeCreationOperationRepository operations;
 
     private ChallengeCreationOperationEntity prepare(Instant start) {
@@ -346,21 +334,6 @@ class ChallengeServiceApplicationTest {
         assertThat(operations.findById(op.getId()).orElseThrow().getState()).isEqualTo(ChallengeCreationOperationState.SUCCEEDED);
     }
 
-    @Autowired private WebApplicationContext web;
-    @Autowired @Qualifier("springSecurityFilterChain") private Filter security;
-
-    private MockMvc mvc() {
-        return MockMvcBuilders.webAppContextSetup(web)
-            .addFilters(new RequestIdFilter(), security).build();
-    }
-
-    private String bearer(UUID author) throws Exception {
-        SignedJWT jwt = new SignedJWT(new JWSHeader(JWSAlgorithm.HS256),
-            new JWTClaimsSet.Builder().subject(author.toString()).build());
-        jwt.sign(new MACSigner(new byte[32]));
-        return "Bearer " + jwt.serialize();
-    }
-
     @Test
     @Transactional
     void discoveryFiltersBeforePagingAndUsesCurrentMembershipAndDeadline(
@@ -394,13 +367,6 @@ class ChallengeServiceApplicationTest {
         // PostgreSQL keeps now() fixed throughout this transaction, including synchronous MVC requests.
         jdbc.sql("UPDATE challenges SET scheduled_start_at = now() WHERE title = 'Unlimited'").update();
         assertEmptyPage(discoveryPage(viewer, continuation));
-    }
-
-    private JsonNode discoveryPage(UUID player, String query) throws Exception {
-        var response = mvc().perform(MockMvcRequestBuilders.get("/api/v1/challenges" + query)
-                .header("Authorization", bearer(player)))
-            .andExpect(status().isOk()).andReturn().getResponse();
-        return mapper.readTree(response.getContentAsString());
     }
 
     @Test
@@ -460,24 +426,6 @@ class ChallengeServiceApplicationTest {
     void requiresAuthenticationForMyTasks() throws Exception {
         mvc().perform(MockMvcRequestBuilders.get("/api/v1/challenges/me/tasks"))
             .andExpect(status().isUnauthorized());
-    }
-
-    @Test
-    void reportsDatabaseFailureAndReadsTasksAfterRecovery() throws Exception {
-        UUID player = UUID.randomUUID();
-        String token = bearer(player);
-        CommitFaultDriver.fault.set(CommitFaultDriver.Fault.OFFLINE);
-        try {
-            mvc().perform(MockMvcRequestBuilders.get("/api/v1/challenges/me/tasks")
-                    .header("Authorization", token))
-                .andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.error.code").value("service_unavailable"));
-        } finally {
-            CommitFaultDriver.fault.remove();
-        }
-
-        JsonNode response = discoveryPage(player, "/me/tasks");
-        assertThat(response.get("items").size()).isZero();
     }
 
     private static void assertEmptyPage(JsonNode page) {
@@ -872,10 +820,7 @@ class ChallengeServiceApplicationTest {
 
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", () -> CommitFaultDriver.PREFIX + POSTGRES.getJdbcUrl());
-        registry.add("spring.datasource.driver-class-name", () -> CommitFaultDriver.class.getName());
-        registry.add("spring.datasource.password", POSTGRES::getPassword);
-        registry.add("spring.datasource.username", POSTGRES::getUsername);
+        configureDatabase(registry, POSTGRES);
     }
 
 

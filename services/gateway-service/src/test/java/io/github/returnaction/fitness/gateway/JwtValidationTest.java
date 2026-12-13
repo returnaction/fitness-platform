@@ -46,6 +46,8 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
@@ -53,6 +55,7 @@ import org.springframework.security.oauth2.jwt.JwtException;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Проверяет JWT, CheckSession и проксирование каталога Gateway.
@@ -101,6 +104,8 @@ class JwtValidationTest {
     private JwtDecoder decoder;
     @LocalServerPort
     private int port;
+    @Autowired
+    private ObjectMapper mapper;
 
     private static ECKey key() {
         try {
@@ -375,8 +380,8 @@ class JwtValidationTest {
     @ParameterizedTest
     @CsvSource({
             "/api/v1/challenges?limit=20&cursor=00000000-0000-0000-0000-000000000001, false",
-            "/api/v1/challenges/me/tasks, false",
             "/api/v1/challenges/me, false",
+            "/api/v1/challenges/me/tasks, false",
             "/api/v1/challenges/me?limit=100&cursor=00000000-0000-0000-0000-000000000002, false",
             "/api/v1/challenges/00000000-0000-0000-0000-000000000003, true"})
     void challengeReadsRequireAnActiveSession(String path, boolean forwardsDetailDeadline) throws Exception {
@@ -420,6 +425,28 @@ class JwtValidationTest {
             } else {
                 assertThat(received.header("X-Request-Deadline-Millis")).isNull();
             }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "userId=00000000-0000-4000-8000-000000000002",
+            "limit=20",
+            "cursor=00000000-0000-4000-8000-000000000003"})
+    void b14RejectsMyTasksQueryBeforeCallingChallenge(String query) throws Exception {
+        var player = claims();
+        player.put("sub", "00000000-0000-4000-8000-000000000001");
+        var uri = URI.create("http://127.0.0.1:" + port + "/api/v1/challenges/me/tasks?" + query);
+        var request = HttpRequest.newBuilder(uri)
+                .header("Authorization", "Bearer " + sign(player)).GET().build();
+        try (var client = HttpClient.newHttpClient()) {
+            var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+            assertThat(response.statusCode()).isEqualTo(400);
+            var error = mapper.readTree(response.body()).get("error");
+            assertThat(error.get("code").asString()).isEqualTo("invalid_request");
+            assertThat(error.get("requestId").asString())
+                    .isEqualTo(response.headers().firstValue("X-Request-Id").orElseThrow());
+            assertThat(CHALLENGE.calls.get()).isZero();
         }
     }
 

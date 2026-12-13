@@ -8,12 +8,14 @@ import java.nio.file.StandardCopyOption;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.SQLTransientConnectionException;
+import java.util.List;
 import java.util.Properties;
 
 /** Test JDBC boundary for the two possible outcomes of a disconnected COMMIT. */
 public class CommitFaultDriver extends org.postgresql.Driver {
     enum Fault { BEFORE_COMMIT, AFTER_COMMIT, OFFLINE }
     static final ThreadLocal<Fault> fault = new ThreadLocal<>();
+    static final ThreadLocal<List<String>> preparedStatements = new ThreadLocal<>();
     static final String PREFIX = "jdbc:test-fault:";
 
     @Override
@@ -30,6 +32,12 @@ public class CommitFaultDriver extends org.postgresql.Driver {
         return (Connection) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{Connection.class},
             (proxy, method, args) -> {
                 Fault current = fault.get();
+                if (method.getName().equals("prepareStatement") && args[0] instanceof String sql) {
+                    List<String> statements = preparedStatements.get();
+                    if (statements != null) {
+                        statements.add(sql);
+                    }
+                }
                 if (signals != null && method.getName().equals("prepareStatement")
                         && args[0] instanceof String sql && sql.startsWith("insert into challenges ")) {
                     // Arm this transaction alone, after the reserve has committed in Coins.
