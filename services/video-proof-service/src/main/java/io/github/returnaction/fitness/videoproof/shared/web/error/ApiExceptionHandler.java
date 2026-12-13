@@ -7,7 +7,6 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
-import org.springframework.security.authentication.InsufficientAuthenticationException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -32,7 +31,7 @@ public class ApiExceptionHandler {
     }
 
     /** Для закрытых путей Spring Security отклоняет и анонимные, и авторизованные запросы. */
-    @ExceptionHandler({AccessDeniedException.class, InsufficientAuthenticationException.class})
+    @ExceptionHandler(AccessDeniedException.class)
     ResponseEntity<ApiErrorResponse> handleAccessDenied(HttpServletRequest request) {
         return response(HttpStatus.FORBIDDEN, "forbidden", "Access denied.", List.of(), request);
     }

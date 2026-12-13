@@ -10,6 +10,7 @@ import java.text.ParseException;
 import java.util.Enumeration;
 import java.util.List;
 import java.util.UUID;
+import org.jspecify.annotations.NonNull;
 import org.springframework.http.HttpHeaders;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -23,6 +24,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
  */
 final class VideoProofAuthenticationFilter extends OncePerRequestFilter {
 
+    private static final String INVALID_CONTEXT = "Invalid authentication context.";
+
     private final SecurityExceptionHandler securityExceptionHandler;
 
     VideoProofAuthenticationFilter(SecurityExceptionHandler securityExceptionHandler) {
@@ -34,47 +37,60 @@ final class VideoProofAuthenticationFilter extends OncePerRequestFilter {
         return !request.getServletPath().startsWith("/api/v1/video-proof/");
     }
 
-    /** Устанавливает UUID игрока только на время обработки запроса. */
+    /** Устанавливает игрока из проверенного Gateway токена на время одного запроса. */
     @Override
-    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
-                                    FilterChain chain) throws ServletException, IOException {
-        UUID userId = gatewaySubject(request);
-        if (userId == null) {
-            securityExceptionHandler.commence(request, response,
-                new BadCredentialsException("Invalid authentication context."));
+    protected void doFilterInternal(@NonNull HttpServletRequest request,
+                                    @NonNull HttpServletResponse response,
+                                    @NonNull FilterChain filterChain) throws ServletException, IOException {
+
+        UsernamePasswordAuthenticationToken authentication;
+        try {
+            authentication = readAuthentication(request);
+        } catch (BadCredentialsException exception) {
+            SecurityContextHolder.clearContext();
+            securityExceptionHandler.commence(request, response, exception);
+            return;
+        } catch (ParseException | IllegalArgumentException exception) {
+            SecurityContextHolder.clearContext();
+            securityExceptionHandler.commence(request, response, new BadCredentialsException(INVALID_CONTEXT));
             return;
         }
 
         SecurityContext context = SecurityContextHolder.createEmptyContext();
-        context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(userId, null, List.of()));
+        context.setAuthentication(authentication);
         SecurityContextHolder.setContext(context);
+
         try {
-            chain.doFilter(request, response);
+            filterChain.doFilter(request, response);
         } finally {
             SecurityContextHolder.clearContext();
         }
     }
 
-    /** Только один Bearer с каноническим UUID. Заголовки игрока и ролей не участвуют. */
-    private UUID gatewaySubject(HttpServletRequest request) {
+    /** Берёт UUID из sub единственного Bearer-токена. Для операций игрока роли не требуются. */
+    private UsernamePasswordAuthenticationToken readAuthentication(HttpServletRequest request) throws ParseException {
         Enumeration<String> headers = request.getHeaders(HttpHeaders.AUTHORIZATION);
         if (!headers.hasMoreElements()) {
-            return null;
+            throw new BadCredentialsException(INVALID_CONTEXT);
         }
+
         String authorization = headers.nextElement();
         if (headers.hasMoreElements() || authorization.contains(",")
-                || !authorization.regionMatches(true, 0, "Bearer ", 0, 7)) {
-            return null;
+            || !authorization.regionMatches(true, 0, "Bearer ", 0, 7)) {
+            throw new BadCredentialsException(INVALID_CONTEXT);
         }
-        try {
-            String subject = SignedJWT.parse(authorization.substring(7)).getJWTClaimsSet().getSubject();
-            if (subject == null) {
-                return null;
-            }
-            UUID userId = UUID.fromString(subject);
-            return userId.toString().equals(subject) ? userId : null;
-        } catch (ParseException | IllegalArgumentException exception) {
-            return null;
+
+        String token = authorization.substring(7);
+        String subject = SignedJWT.parse(token).getJWTClaimsSet().getSubject();
+        if (subject == null) {
+            throw new BadCredentialsException(INVALID_CONTEXT);
         }
+
+        UUID userId = UUID.fromString(subject);
+        if (!userId.toString().equals(subject)) {
+            throw new BadCredentialsException(INVALID_CONTEXT);
+        }
+
+        return new UsernamePasswordAuthenticationToken(userId, null, List.of());
     }
 }

@@ -153,6 +153,14 @@ server does not make separate servers fault tolerant.
 - Act as an experienced backend developer: before making changes, inspect the
   task, related contracts, code, tests, migrations, and configuration, if they
   exist.
+- Before implementing a technical task, find the closest working example in
+  the repository. For HTTP services behind Gateway, follow `challenge-service`
+  for `SecurityConfiguration`, the authentication filter, `SecurityExceptionHandler`
+  and `ApiExceptionHandler`. Keep the same structure, names and error flow for
+  equivalent behavior. Keep routes explicit as in `GatewayRouteCatalog`.
+- During review, compare the result with that example. Keep differences only
+  for a concrete service requirement or a demonstrated gap. Explain the
+  difference and verify it with a focused test.
 - Use patterns only when they fit the task and in proportion to it; do not add
   abstractions, brokers, or dependencies merely for the pattern itself. Explain
   material trade-offs.

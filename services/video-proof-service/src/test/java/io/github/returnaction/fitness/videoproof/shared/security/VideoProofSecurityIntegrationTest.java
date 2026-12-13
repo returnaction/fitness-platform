@@ -145,6 +145,8 @@ class VideoProofSecurityIntegrationTest {
     @Test
     void deniesUnknownPathsAndAmbiguousOrNonCanonicalSubjects() throws Exception {
         assertError(send("POST", API + "/unknown", EMPTY, false, bearer), 403, "forbidden");
+        assertError(send("GET", "/actuator/env", EMPTY, false), 403, "forbidden");
+        assertError(send("POST", API + "/devices", EMPTY, false, bearer + ", " + bearer), 401, "invalid_access_token");
         assertError(send("POST", API + "/devices", EMPTY, false, bearer, bearer), 401, "invalid_access_token");
         assertError(send("POST", API + "/devices", EMPTY, false, token("1-2-3-4-5")), 401, "invalid_access_token");
         assertError(send("POST", API + "/devices", EMPTY, false, token(null)), 401, "invalid_access_token");

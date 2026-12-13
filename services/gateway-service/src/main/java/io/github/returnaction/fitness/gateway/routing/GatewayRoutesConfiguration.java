@@ -11,13 +11,13 @@ import io.github.returnaction.fitness.gateway.configuration.properties.UpstreamP
 import io.github.returnaction.fitness.gateway.error.GatewayErrorCode;
 import io.github.returnaction.fitness.gateway.error.GatewayErrorWriter;
 import io.github.returnaction.fitness.gateway.request.RequestIdResolver;
-import io.github.returnaction.fitness.gateway.timeout.DeadlineHttp11Protocol;
 import java.io.ByteArrayInputStream;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.cloud.gateway.server.mvc.common.MvcUtils;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpHeaders;
 import org.springframework.web.servlet.function.HandlerFilterFunction;
 import org.springframework.web.servlet.function.RouterFunction;
 import org.springframework.web.servlet.function.RouterFunctions;
@@ -69,8 +69,8 @@ public class GatewayRoutesConfiguration {
         return (request, next) -> {
             byte[] body = request.servletRequest().getInputStream().readNBytes(limit + 1);
             if (body.length > limit) {
-                DeadlineHttp11Protocol.stopReadingRequest();
                 return ServerResponse.status(413).build((incoming, response) -> {
+                    response.setHeader(HttpHeaders.CONNECTION, "close");
                     gatewayErrorWriter.write(response, 413, GatewayErrorCode.REQUEST_TOO_LARGE,
                             RequestIdResolver.getOrCreate(incoming));
                     return null;

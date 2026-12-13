@@ -17,6 +17,8 @@ info:
     В STRICT ранее зарегистрированный в LOCAL ключ получает 409 device_registration_required на командах 3–10, 12 и 13.
     Операции 12 и 13 требуют уникальных номеров из манифеста в пределах maxPartsPerRequest.
     Проверять всю партию до обработки. Временный сбой не подтверждает утрату или доставку данных.
+    Для POST /api/v1/video-proof/devices лимит тела 65 536 байт, для остальных операций 16 384 байта.
+    При превышении лимита Gateway и Video Proof возвращают 413 request_too_large.
     Код ошибки зависит от источника ответа. Для всех операций Gateway может вернуть 429 rate_limited
     или 503 identity_unavailable до передачи запроса в Video Proof. Сохранять локальные данные.
     Точные примеры подписей и тел — contracts/examples/video-proof-v1/vectors.json.
@@ -109,6 +111,7 @@ components:
                 schema:
                   $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
                   properties: {error: {properties: {code: {enum: [task_unavailable, task_deadline_passed, upload_deadline_passed, integrity_check_failed, proof_upload_denied, capture_already_active]}}}}
+          '413': {$ref: '#/components/responses/RequestTooLarge'}
           '429': {$ref: '#/components/responses/RateLimit'}
           '503': {$ref: '#/components/responses/Unavailable'}
     RegistrationChallenges:
@@ -162,6 +165,7 @@ components:
                   $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
                   properties: {error: {properties: {code: {enum: [registration_challenge_consumed]}}}}
           '410': {$ref: '#/components/responses/ChallengeExpired'}
+          '413': {$ref: '#/components/responses/RequestTooLarge'}
           '429': {$ref: '#/components/responses/RegistrationRateLimit'}
           '503': {$ref: '#/components/responses/Unavailable'}
     Devices:
@@ -240,15 +244,7 @@ components:
                   $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
                   properties: {error: {properties: {code: {enum: [registration_challenge_consumed, device_key_already_registered, device_revoked, device_registration_required]}}}}
           '410': {$ref: '#/components/responses/ChallengeExpired'}
-          '413':
-            description: request_too_large.
-            headers:
-              Cache-Control: {$ref: '#/components/headers/NoStore'}
-            content:
-              application/json:
-                schema:
-                  $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
-                  properties: {error: {properties: {code: {enum: [request_too_large]}}}}
+          '413': {$ref: '#/components/responses/RequestTooLarge'}
           '422':
             description: invalid_device_signature, device_attestation_failed.
             headers:
@@ -379,6 +375,7 @@ components:
                 schema:
                   $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
                   properties: {error: {properties: {code: {enum: [device_revoked, device_registration_required, capture_already_active, submission_already_exists, insufficient_time_to_start, task_deadline_passed, task_unavailable, idempotency_conflict]}}}}
+          '413': {$ref: '#/components/responses/RequestTooLarge'}
           '429': {$ref: '#/components/responses/RateLimit'}
           '503': {$ref: '#/components/responses/Unavailable'}
     CaptureStart:
@@ -444,6 +441,7 @@ components:
                 schema:
                   $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
                   properties: {error: {properties: {code: {enum: [device_revoked, capture_start_timeout, capture_attempt_aborted, capture_attempt_failed, invalid_capture_state, device_registration_required]}}}}
+          '413': {$ref: '#/components/responses/RequestTooLarge'}
           '422':
             description: invalid_device_signature.
             headers:
@@ -513,6 +511,7 @@ components:
                 schema:
                   $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
                   properties: {error: {properties: {code: {enum: [device_revoked, invalid_prompt_phase, invalid_capture_state, capture_attempt_aborted, capture_attempt_failed, task_deadline_passed, capture_timeout, device_registration_required]}}}}
+          '413': {$ref: '#/components/responses/RequestTooLarge'}
           '422':
             description: invalid_device_signature.
             headers:
@@ -598,6 +597,7 @@ components:
                     },
                     "expectedPartNumber": 0
                   }
+          '413': {$ref: '#/components/responses/RequestTooLarge'}
           '422':
             description: invalid_device_signature.
             headers:
@@ -672,6 +672,7 @@ components:
                 schema:
                   $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
                   properties: {error: {properties: {code: {enum: [device_revoked, invalid_capture_state, initial_prompt_not_completed, fresh_commitment_required, capture_timeout, task_deadline_passed, device_registration_required]}}}}
+          '413': {$ref: '#/components/responses/RequestTooLarge'}
           '422':
             description: invalid_device_signature.
             headers:
@@ -785,6 +786,7 @@ components:
                 schema:
                   $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
                   properties: {error: {properties: {code: {enum: [device_revoked, invalid_capture_state, idempotency_conflict, capture_timeout, task_deadline_passed, proof_upload_denied, device_registration_required]}}}}
+          '413': {$ref: '#/components/responses/RequestTooLarge'}
           '422':
             description: invalid_device_signature, invalid_manifest.
             headers:
@@ -854,6 +856,7 @@ components:
                 schema:
                   $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
                   properties: {error: {properties: {code: {enum: [device_revoked, invalid_capture_state, device_registration_required]}}}}
+          '413': {$ref: '#/components/responses/RequestTooLarge'}
           '422':
             description: invalid_device_signature.
             headers:
@@ -919,6 +922,7 @@ components:
                 schema:
                   $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
                   properties: {error: {properties: {code: {enum: [device_mismatch]}}}}
+          '413': {$ref: '#/components/responses/RequestTooLarge'}
           '422':
             description: invalid_device_signature.
             headers:
@@ -1007,6 +1011,7 @@ components:
                 schema:
                   $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
                   properties: {error: {properties: {code: {enum: [device_mismatch, device_revoked, upload_deadline_passed, invalid_submission_state, device_registration_required]}}}}
+          '413': {$ref: '#/components/responses/RequestTooLarge'}
           '422':
             description: invalid_device_signature.
             headers:
@@ -1099,6 +1104,7 @@ components:
                 schema:
                   $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
                   properties: {error: {properties: {code: {enum: [device_mismatch, device_revoked, invalid_submission_state, device_registration_required]}}}}
+          '413': {$ref: '#/components/responses/RequestTooLarge'}
           '422':
             description: invalid_device_signature.
             headers:
@@ -1172,6 +1178,7 @@ components:
                 schema:
                   $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
                   properties: {error: {properties: {code: {enum: [device_mismatch]}}}}
+          '413': {$ref: '#/components/responses/RequestTooLarge'}
           '422':
             description: invalid_device_signature.
             headers:
@@ -1222,6 +1229,15 @@ components:
                 "requestId": "e30dd338-3ec1-49c5-bccd-29e46f671a5d"
               }
             }
+    RequestTooLarge:
+      description: request_too_large.
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema:
+            $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+            properties: {error: {properties: {code: {enum: [request_too_large]}}}}
     RegistrationRateLimit:
       description: Gateway — rate_limited. Video Proof — registration_rate_limit_exceeded с обязательным Retry-After.
       headers:

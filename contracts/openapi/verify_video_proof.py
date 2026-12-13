@@ -39,10 +39,12 @@ def validator(media):
     return Draft202012Validator(media["schema"], format_checker=FormatChecker())
 
 
-def check_transient_errors(number, op, gateway_errors):
+def check_errors(number, op, policy):
     """The public route must accept both Gateway and Video Proof errors."""
     registration = number in (2, 3)
+    gateway_errors = {**policy["errors"], "413": policy["video-proof"]["body-limit-error"]}
     codes = {
+        "413": {"request_too_large"},
         "429": {"registration_rate_limit_exceeded" if registration else "rate_limit_exceeded"},
         "503": {"service_unavailable"},
     }
@@ -56,7 +58,8 @@ def check_transient_errors(number, op, gateway_errors):
         check = validator(response["content"]["application/json"])
         for code in allowed:
             check.validate({"error": dict(error, code=code)})
-        rejected = {"rate_limited", "identity_unavailable", "registration_rate_limit_exceeded",
+        rejected = {"request_too_large", "payload_too_large", "rate_limited", "identity_unavailable",
+                    "registration_rate_limit_exceeded",
                     "rate_limit_exceeded", "attestation_unavailable", "service_unavailable", "unknown_error"} - allowed
         for code in rejected:
             assert not check.is_valid({"error": dict(error, code=code)}), (number, status, code)
@@ -75,6 +78,8 @@ def check_operations():
     assert set(paths) == {p for p in gateway["paths"] if p.startswith(PREFIX + "/")}
     assert set(paths) <= set(policy["protected-paths"])
     assert policy["video-proof"]["preserve-body-bytes"]
+    assert policy["max-body-bytes"] == 16384
+    assert policy["video-proof"]["body-limit-error"] == "request_too_large"
     assert policy["video-proof"]["body-limit-overrides"][PREFIX + "/devices"]["max-body-bytes"] == 65536
     operations = {}
     for number, method, suffix in rows:
@@ -85,7 +90,7 @@ def check_operations():
         assert set(entry) == {method.lower()}, path
         op = entry[method.lower()]
         operations[number] = op
-        check_transient_errors(number, op, policy["errors"])
+        check_errors(number, op, policy)
         assert op["security"] == [{"BearerAccess": []}]
         params = op.get("parameters", [])
         assert all(p["required"] for p in params)
@@ -190,4 +195,4 @@ def check_scenario(operations):
 
 if __name__ == "__main__":
     check_scenario(check_operations())
-    print("029 OK: 14 Gateway operations, 429/503 errors, JSON examples, TVP1 requests and recovery cases")
+    print("029 OK: 14 Gateway operations, 413/429/503 errors, JSON examples, TVP1 requests and recovery cases")

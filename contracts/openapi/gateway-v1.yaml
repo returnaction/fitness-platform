@@ -128,10 +128,10 @@ x-gateway-policy:
       - /api/v1/video-proof/submissions/{submissionId}/upload-urls
       - /api/v1/video-proof/submissions/{submissionId}/confirm-parts
       - /api/v1/video-proof/submissions/{submissionId}
+    body-limit-error: request_too_large
     body-limit-overrides:
       /api/v1/video-proof/devices:
         max-body-bytes: 65536
-        error: request_too_large
   upstream-errors:
     /api/v1/exercise-catalog:
       '503': catalog_unavailable

@@ -27,7 +27,8 @@ Gateway только при наличии отдельного клиентск
 
 Согласованные контракты 029 — [Video Proof HTTP v1](openapi/video-proof-v1.yaml),
 [Challenge Task Access gRPC v1](proto/challenge-task-access-v1.proto),
-[примеры подписей](examples/video-proof-v1/). Новые маршруты и RPC пока не реализованы.
+[примеры подписей](examples/video-proof-v1/). В T006.2 подключены 14 маршрутов Gateway
+и Spring Security в Video Proof. Прикладные обработчики ещё предстоит реализовать.
 Модуль `grpc-contracts` версии `0.1.2` добавляет оба RPC. Gateway, Identity,
 Accounts, Coins и Challenge собираются с этой версией. Подключение новых
 RPC в коде сервисов остаётся отдельной задачей.

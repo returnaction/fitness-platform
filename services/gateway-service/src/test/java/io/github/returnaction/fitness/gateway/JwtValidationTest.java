@@ -480,6 +480,9 @@ class JwtValidationTest {
         if (status == 401) {
             assertThat(response.headers().firstValue("WWW-Authenticate")).contains("Bearer");
         }
+        if (status == 413) {
+            assertThat(response.headers().firstValue("Connection")).contains("close");
+        }
         JsonNode error = mapper.readTree(response.body()).get("error");
         assertThat(error.get("code").asString()).isEqualTo(code);
         assertThat(response.headers().firstValue("X-Request-Id")).contains(error.get("requestId").asString());
