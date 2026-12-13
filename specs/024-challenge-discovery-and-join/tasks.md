@@ -10,124 +10,15 @@
 
 - [x] T001. Проверить записанные контракты Challenge и Gateway, включая методы, пути, ссылки, схемы и примеры. Подтвердить совместимость с публикацией 021 и зафиксировать отпечатки проверенных файлов. [Результаты](verification.md)
 
-```takt-handoff
-{
-  "status": "completed",
-  "depends_on": [],
-  "contracts": [
-    {"path":"contracts/openapi/challenge-v1.yaml","operation":"listJoinableChallenges","sha256":"2d57a22a6deffe1bc85a547980e40d5c21ba03b7c099fa989699e4c6bbf7469a"},
-    {"path":"contracts/openapi/challenge-v1.yaml","operation":"joinChallenge","sha256":"2d57a22a6deffe1bc85a547980e40d5c21ba03b7c099fa989699e4c6bbf7469a"},
-    {"path":"contracts/openapi/challenge-v1.yaml","operation":"getChallengeCreationOperation","sha256":"2d57a22a6deffe1bc85a547980e40d5c21ba03b7c099fa989699e4c6bbf7469a"},
-    {"path":"contracts/openapi/challenge-v1.yaml","operation":"createChallenge","sha256":"2d57a22a6deffe1bc85a547980e40d5c21ba03b7c099fa989699e4c6bbf7469a"}
-  ]
-}
-```
-
 ## Реализация
 
 - [x] T002. Подготовить миграцию `challenge_join_operations` в базе Challenge. На данных публикации 021 проверить уникальность ключа игрока, ограничение на одну незавершённую попытку, чтение операции по ID и сохранность участия автора. [Модель таблицы](spec.md#таблица-challenge_join_operations)
 
-```takt-handoff
-{
-  "status": "completed",
-  "depends_on": ["T001"],
-  "maven_module": "services/challenge-service",
-  "review_paths": [
-    "services/challenge-service/src/main/resources/db/changelog/db.changelog-master.yaml",
-    "services/challenge-service/src/main/resources/db/changelog/changes/006-create-challenge-join-operations.sql",
-    "services/challenge-service/src/main/resources/db/changelog/changes/006-create-challenge-join-operations.yaml",
-    "services/challenge-service/src/test/resources/migration/publication-before-join.sql",
-    "services/challenge-service/src/test/resources/migration/verify-join-operations.sql",
-    "services/challenge-service/src/test/java/io/github/returnaction/fitness/challenge/ChallengeJoinMigrationTest.java",
-    "services/challenge-service/src/test/java/io/github/returnaction/fitness/challenge/ChallengeServiceApplicationTest.java"
-  ],
-  "contracts": [],
-  "no_api_reason": "Задача меняет внутреннюю схему Challenge и проверяет миграцию на изолированной базе."
-}
-```
-
 - [x] T003. Реализовать защищённый `GET /api/v1/challenges` через Gateway. До пагинации учесть публичность, статус `OPEN`, участие игрока, вместимость и срок старта. Проверить пустую страницу, продолжение по курсору, полную группу, группу без верхнего предела и исчезновение группы из выдачи ровно в срок.
-
-```takt-handoff
-{
-  "status": "completed",
-  "depends_on": ["T001", "T002"],
-  "maven_module": ".",
-  "commit_paths": ["services/challenge-service/src/", "services/gateway-service/src/"],
-  "contracts": [
-    {"path":"contracts/openapi/challenge-v1.yaml","operation":"listJoinableChallenges","sha256":"2d57a22a6deffe1bc85a547980e40d5c21ba03b7c099fa989699e4c6bbf7469a"},
-    {"path":"contracts/proto/identity-session-v1.proto","operation":"CheckSession","sha256":"84f410707891b5fc829ecf30bb0926f49d50040e18de63541b6069bff29af92a"}
-  ]
-}
-```
 
 - [x] T004. Реализовать `POST /api/v1/challenges/{challengeId}/joins`, чтение своей операции и восстановление после сбоя. После резерва проверить место и срок под блокировкой. При успехе сохранить участие и результат одной транзакцией. При утрате места или пропуске срока завершить отказ после подтверждённого возврата ставки. Проверить повторы ключа, конфликт ключей, одновременные попытки и потерю ответов.
 
-```takt-handoff
-{
-  "status": "completed",
-  "depends_on": ["T001", "T002"],
-  "maven_module": ".",
-  "commit_paths": ["services/challenge-service/src/", "services/gateway-service/src/"],
-  "contracts": [
-    {"path":"contracts/openapi/challenge-v1.yaml","operation":"joinChallenge","sha256":"8b2ce8badef9b774abf90021b48416a1b6d68056d977405994a86a49f1620977"},
-    {"path":"contracts/openapi/challenge-v1.yaml","operation":"getChallengeCreationOperation","sha256":"8b2ce8badef9b774abf90021b48416a1b6d68056d977405994a86a49f1620977"},
-    {"path":"contracts/proto/identity-session-v1.proto","operation":"CheckSession","sha256":"84f410707891b5fc829ecf30bb0926f49d50040e18de63541b6069bff29af92a"},
-    {"path":"contracts/proto/coins-challenge-reservations-v1.proto","operation":"ReserveCoinsForParticipation","sha256":"165e249d0725ea9067141d7a2e3d474f0d9bb9f92ab4d58ca43e14937fb22a0d"},
-    {"path":"contracts/proto/coins-challenge-reservations-v1.proto","operation":"ReleaseReservedCoins","sha256":"165e249d0725ea9067141d7a2e3d474f0d9bb9f92ab4d58ca43e14937fb22a0d"}
-  ]
-}
-```
-
 - [ ] T007. Карточка `GET /api/v1/challenges/{challengeId}` и пакетное чтение профилей в Accounts реализованы. Группа из 200 участников проверена через Gateway. Полный набор критериев выполнен частично. [Отметки по критериям](spec.md#критерии-готовности) · [Итог проверки](verification.md#итог-024)
-
-```takt-handoff
-{
-  "status": "pending",
-  "depends_on": [
-    "T006"
-  ],
-  "maven_module": ".",
-  "contracts": [
-    {
-      "path": "contracts/openapi/challenge-v1.yaml",
-      "operation": "getChallengeDetail",
-      "sha256": "a2ff70a6940d79be408f6d28284f97cd5599aba70ea60df301dfc5af2bae7e13"
-    },
-    {
-      "path": "contracts/openapi/gateway-v1.yaml",
-      "operation": "getChallengeDetail",
-      "sha256": "a38cf4922fd51cb5e6a818c2c349990e9ab2879f37983575eba8b5f1edf8d9fe",
-      "route": "/api/v1/challenges/{challengeId}",
-      "method": "get"
-    },
-    {
-      "path": "contracts/proto/accounts-public-profiles-v1.proto",
-      "operation": "ResolvePublicProfileIds",
-      "sha256": "cc401d5cf60f1aafdd384747c9df6350378e5e78a8811d086fdb3902af522a43"
-    },
-    {
-      "path": "contracts/proto/identity-session-v1.proto",
-      "operation": "CheckSession",
-      "sha256": "84f410707891b5fc829ecf30bb0926f49d50040e18de63541b6069bff29af92a"
-    }
-  ],
-  "commit_paths": [
-    "services/challenge-service/src/",
-    "services/challenge-service/pom.xml",
-    "services/challenge-service/README.md",
-    "services/challenge-service/.env.example",
-    "services/accounts-service/src/",
-    "services/accounts-service/pom.xml",
-    "services/accounts-service/README.md",
-    "services/accounts-service/.env.example",
-    "services/gateway-service/src/",
-    "services/gateway-service/pom.xml",
-    "services/gateway-service/README.md",
-    "services/gateway-service/.env.example"
-  ]
-}
-```
 
 ### Условия передачи T007
 
@@ -156,35 +47,7 @@
 
 - [x] T005. Выполнить локальную приёмку T001–T004 через Gateway. Проверить исходы гонки за последнее место, доступный и зарезервированный балансы, границу срока под блокировкой, поздний ответ, восстановление после потери ответов, доступ к чужой операции и совместимость с публикацией 021. [Протокол приёмки](verification.md)
 
-```takt-handoff
-{
-  "status": "completed",
-  "depends_on": ["T003", "T004"],
-  "maven_module": ".",
-  "commit_paths": ["services/challenge-service/src/", "services/gateway-service/src/"],
-  "contracts": [
-    {"path":"contracts/openapi/challenge-v1.yaml","operation":"createChallenge","sha256":"8b2ce8badef9b774abf90021b48416a1b6d68056d977405994a86a49f1620977"},
-    {"path":"contracts/openapi/challenge-v1.yaml","operation":"listJoinableChallenges","sha256":"8b2ce8badef9b774abf90021b48416a1b6d68056d977405994a86a49f1620977"},
-    {"path":"contracts/openapi/challenge-v1.yaml","operation":"joinChallenge","sha256":"8b2ce8badef9b774abf90021b48416a1b6d68056d977405994a86a49f1620977"},
-    {"path":"contracts/openapi/challenge-v1.yaml","operation":"getChallengeCreationOperation","sha256":"8b2ce8badef9b774abf90021b48416a1b6d68056d977405994a86a49f1620977"},
-    {"path":"contracts/proto/identity-session-v1.proto","operation":"CheckSession","sha256":"84f410707891b5fc829ecf30bb0926f49d50040e18de63541b6069bff29af92a"},
-    {"path":"contracts/proto/coins-challenge-reservations-v1.proto","operation":"ReserveCoinsForParticipation","sha256":"165e249d0725ea9067141d7a2e3d474f0d9bb9f92ab4d58ca43e14937fb22a0d"},
-    {"path":"contracts/proto/coins-challenge-reservations-v1.proto","operation":"ReleaseReservedCoins","sha256":"165e249d0725ea9067141d7a2e3d474f0d9bb9f92ab4d58ca43e14937fb22a0d"}
-  ]
-}
-```
-
 - [x] T006. Сопоставить критерии T001–T005 с фактическими результатами, указать проверки совместимости и ограничения, передать отчёт владельцу. Владелец принял T001–T006 2026-12-02. [Результаты](verification.md)
-
-```takt-handoff
-{
-  "status": "completed",
-  "depends_on": ["T005"],
-  "contracts": [],
-  "no_api_reason": "Задача сопоставляет результаты локальной приёмки с критериями спецификации.",
-  "report_only": true
-}
-```
 
 2026-12-09 владелец перевёл спецификацию в `implemented`. Невыполненные пункты T007 сохранены в [итоговом протоколе](verification.md#итог-024). Flutter относится к отдельному этапу.
 

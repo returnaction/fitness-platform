@@ -15,7 +15,7 @@ python -m openapi_spec_validator contracts/openapi/gateway-v1.yaml
 
 JSON Schema Draft 2020-12 с проверкой форматов: прошли 28 проверок текущих примеров, 16 проверок примеров ответов публикации 021 и отдельная проверка SUCCEEDED с результатом вступления. Сравнение с коммитом 021 `ac7efe2` подтвердило сохранение HTTP-статусов и схем ответов прежних операций. Для успешного чтения операции добавлен второй допустимый тип результата. Старый результат публикации и новый результат вступления различаются обязательным полем status публикации, которое схема вступления запрещает.
 
-SHA-256 вычислен по правилам TAKT (UTF-8 без BOM, переводы строк LF).
+SHA-256 вычислен для текста в UTF-8 без BOM с переводами строк LF.
 
 | Файл | SHA-256 |
 |---|---|
@@ -29,25 +29,25 @@ SHA-256 вычислен по правилам TAKT (UTF-8 без BOM, пере�
 
 2 декабря 2026 года команда `.\mvnw.cmd -pl services/challenge-service -am verify` завершилась с BUILD SUCCESS. Docker Engine 27.3.1 доступен на хосте. В песочнице обращение к именованному каналу Docker Desktop вернуло Access is denied.
 
-Challenge: 98 тестов учтено, 96 прошли, ошибок и падений нет, 2 условные проверки mTLS пропущены. ChallengeJoinMigrationTest выполнил 1 тест, ChallengeServiceApplicationTest — 32, без пропусков. Модуль gRPC-контрактов выполнил ещё 3 теста. [Локальный журнал сборки · сведения о прогоне](#run-t002). Автоматический запуск TAKT остановился до ревью.
+Challenge: 98 тестов учтено, 96 прошли, ошибок и падений нет, 2 условные проверки mTLS пропущены. ChallengeJoinMigrationTest выполнил 1 тест, ChallengeServiceApplicationTest — 32, без пропусков. Модуль gRPC-контрактов выполнил ещё 3 теста. [Локальный журнал сборки · сведения о прогоне](#run-t002). Автоматический запуск остановился до ревью.
 
-### Автоматический прогон TAKT и ревью T002
+### Автоматический прогон и ревью T002
 
-TAKT выполнил `host_tests` в запуске `20261201-213331-maven-module-services-challeng`. Maven завершился с кодом 0. В Challenge прошли 96 тестов из 98, 2 условных теста mTLS пропущены. ChallengeJoinMigrationTest и все 32 теста ChallengeServiceApplicationTest выполнились. Шаг review получил BUILD SUCCESS, результаты классов и патч семи файлов из review_paths. [Локальный вывод Maven · сведения о прогоне](#run-t002) · [Журнал TAKT · сведения о прогоне](#run-t002)
+Проверки на хосте прошли в запуске `20261201-213331-maven-module-services-challeng`. Maven завершился с кодом 0. В Challenge прошли 96 тестов из 98, 2 условных теста mTLS пропущены. ChallengeJoinMigrationTest и все 32 теста ChallengeServiceApplicationTest выполнились. Шаг review получил BUILD SUCCESS, результаты классов и изменения семи проверяемых файлов. [Локальный вывод Maven · сведения о прогоне](#run-t002) · [Журнал · сведения о прогоне](#run-t002)
 
 Ревьюер нашёл пробел: тест повторяет ключ игрока в том же челлендже, но должен также проверить повтор для другого челленджа. Иначе ошибочная уникальность по тройке (игрок, челлендж, ключ) может пройти тест. Итог ревью — blocked: вложенный Codex не смог самостоятельно прочитать рабочее дерево и сверить спецификацию. T002 открыта.
 
 ### T002 — повторное ревью завершено
 
-TAKT выполнил host_tests → review (FIX_TEST) → test → host_tests → review (APPROVED). Тестировщик проверил уникальность ключа одного игрока между двумя челленджами и успешное вступление с новым ключом. Повторный Maven verify завершился успешно. В Challenge выполнено 96 тестов, 2 условных теста пропущены. Ревьюер сверил изменения в рабочем дереве с патчем повторной сборки. [Журнал TAKT · сведения о прогоне](#run-t002) · [Повторная сборка · сведения о прогоне](#run-t002).
+После первого ревью тесты доработали и выполнили повторную проверку на хосте. Повторное ревью пройдено. Тестировщик проверил уникальность ключа одного игрока между двумя челленджами и успешное вступление с новым ключом. Повторный Maven verify завершился успешно. В Challenge выполнено 96 тестов, 2 условных теста пропущены. Ревьюер сверил изменения в рабочем дереве с патчем повторной сборки. [Журнал · сведения о прогоне](#run-t002) · [Повторная сборка · сведения о прогоне](#run-t002).
 
 ## T003 — принято ревьюером
 
-[Протокол TAKT · сведения о прогоне](#run-t003)
+[Протокол · сведения о прогоне](#run-t003)
 
 ### test
 
-**Тесты T003 готовы для `host_tests`.** Команда из корня репозитория — `.\mvnw.cmd verify`.
+**Тесты T003 готовы для проверки на хосте.** Команда из корня репозитория — `.\mvnw.cmd verify`.
 
 - `ChallengeServiceApplicationTest` проверяет отбор до пагинации, учёт автора и участников `AWAITING_DECISION`, полную и безлимитную группы. Сценарий с курсором проверяет изменение состава выдачи между страницами и пустой ответ ровно в `scheduledAt`.
 - Этот же класс проверяет `limit` по умолчанию и на допустимых границах, а также `400 invalid_request` для некорректных параметров.
@@ -58,7 +58,7 @@ TAKT выполнил host_tests → review (FIX_TEST) → test → host_tests �
 
 ### test
 
-**Тесты T003 готовы к повторному `host_tests`.** В [ChallengePageResponseTest.java](../../services/challenge-service/src/test/java/io/github/returnaction/fitness/challenge/discovery/dto/ChallengePageResponseTest.java) добавлены две регрессионные проверки:
+**Тесты T003 готовы к повторной проверке на хосте.** В [ChallengePageResponseTest.java](../../services/challenge-service/src/test/java/io/github/returnaction/fitness/challenge/discovery/dto/ChallengePageResponseTest.java) добавлены две регрессионные проверки:
 
 - `retainsOrderedItemsWhenTheSourceListChanges` проверяет `EI_EXPOSE_REP2` — после изменения исходного списка страница сохраняет прежние карточки и их порядок.
 - `itemsCannotBeRemovedThroughTheAccessor` проверяет `EI_EXPOSE_REP` — попытка удалить карточку через `items()` вызывает `UnsupportedOperationException`.
@@ -79,11 +79,11 @@ TAKT выполнил host_tests → review (FIX_TEST) → test → host_tests �
 
 ## T004 — принято ревьюером
 
-[Протокол TAKT · сведения о прогоне](#run-t004)
+[Протокол · сведения о прогоне](#run-t004)
 
 ### test
 
-**Тесты T004 готовы к `host_tests`.** Команда из корня репозитория — `.\mvnw.cmd verify` с Docker Desktop. `git diff --check` прошёл. Maven в этой фазе не запускался. Число прошедших и пропущенных тестов подтвердит хостовый прогон.
+**Тесты T004 готовы к проверке на хосте.** Команда из корня репозитория — `.\mvnw.cmd verify` с Docker Desktop. `git diff --check` прошёл. Maven в этой фазе не запускался. Число прошедших и пропущенных тестов подтвердит хостовый прогон.
 
 | Сценарий | Что проверяют тесты |
 |---|---|
@@ -109,7 +109,7 @@ TAKT выполнил host_tests → review (FIX_TEST) → test → host_tests �
 
 ### test
 
-**Тесты T004 готовы к повторному `host_tests`.**
+**Тесты T004 готовы к повторной проверке на хосте.**
 
 - `rejectsMissingMalformedOrRepeatedKeyBeforeReserving` проверяет, что `Idempotency-Key: 1-1-1-1-1` даёт `400 invalid_request`. Для этой группы число записанных попыток и вызовов Coins должно остаться нулевым. [ChallengeJoinTest.java](https://github.com/returnaction/fitness-platform/blob/a699e798603b53403a4c122e572c88b9b4b60001/services/challenge-service/src/test/java/io/github/returnaction/fitness/challenge/ChallengeJoinTest.java#L383)
 - `acceptsFullUuidKeyAndReplaysItsCanonicalForm` проверяет полную запись того же UUID и UUID с заглавными буквами. Первый запрос и повтор должны вернуть `200 JOINED`, а Coins должен получить ровно один вызов резервирования. [ChallengeJoinTest.java](https://github.com/returnaction/fitness-platform/blob/a699e798603b53403a4c122e572c88b9b4b60001/services/challenge-service/src/test/java/io/github/returnaction/fitness/challenge/ChallengeJoinTest.java#L400)
@@ -135,7 +135,7 @@ TAKT выполнил host_tests → review (FIX_TEST) → test → host_tests �
 
 ### test
 
-**T004 готова к повторному `host_tests`.** Регрессию с сокращёнными UUID проверяют три сценария.
+**T004 готова к повторной проверке на хосте.** Регрессию с сокращёнными UUID проверяют три сценария.
 
 - `rejectsShortChallengeIdBeforeReserving` ожидает `400 invalid_request` для `POST /api/v1/challenges/1-1-1-1-1/joins` и проверяет, что попытка не записана и вызовов Coins нет. [ChallengeJoinTest.java](https://github.com/returnaction/fitness-platform/blob/a699e798603b53403a4c122e572c88b9b4b60001/services/challenge-service/src/test/java/io/github/returnaction/fitness/challenge/ChallengeJoinTest.java#L356)
 - `servesOwnerStatusAndHidesOtherOperations` ожидает `400 invalid_request` для сокращённых ID публикации и вступления. Для корректных чужого и неизвестного UUID тест по-прежнему требует одинаковый `404`. Полный ID публикации в верхнем регистре должен вернуть владельцу её результат. [ChallengeServiceApplicationTest.java](https://github.com/returnaction/fitness-platform/blob/a699e798603b53403a4c122e572c88b9b4b60001/services/challenge-service/src/test/java/io/github/returnaction/fitness/challenge/ChallengeServiceApplicationTest.java#L521)
@@ -157,11 +157,11 @@ TAKT выполнил host_tests → review (FIX_TEST) → test → host_tests �
 
 ## T005 — принято ревьюером
 
-[Протокол TAKT · сведения о прогоне](#run-t005)
+[Протокол · сведения о прогоне](#run-t005)
 
 ### test
 
-**Тесты T005 готовы к этапу `host_tests`.** Команда для хоста с Docker — `.\mvnw.cmd verify` из корня репозитория. T005 остаётся открытой до результата полного прогона.
+**Тесты T005 готовы к проверке на хосте.** Команда для хоста с Docker — `.\mvnw.cmd verify` из корня репозитория. T005 остаётся открытой до результата полного прогона.
 
 Дополнен тест гонки за последнее место. После возврата ставки проигравшему победитель повторяет запрос с исходным ключом. Тест проверяет `200 JOINED` для того же челленджа, ровно двух участников вместе с автором и отсутствие дополнительных вызовов Coins. `git diff --check` прошёл. [Изменение в ChallengeJoinTest.java](https://github.com/returnaction/fitness-platform/blob/d0ef76b51046aa95ebd02570a235515080fbef10/services/challenge-service/src/test/java/io/github/returnaction/fitness/challenge/ChallengeJoinTest.java#L220)
 
@@ -200,7 +200,7 @@ TAKT выполнил host_tests → review (FIX_TEST) → test → host_tests �
 
 В журнал также включены результаты предыдущих сквозных проверок выдачи, границы срока, позднего HTTP-ответа, восстановления до и после `COMMIT`, доступа к чужой операции и публикации 021 после миграции. [Журнал приёмки](../../services/challenge-service/src/test/resources/acceptance/t005-gateway-observations.txt#L31)
 
-**Тесты готовы к `host_tests`.** Предыдущий хостовый `.\mvnw.cmd verify` завершился `BUILD SUCCESS`. Все 22 теста `ChallengeJoinTest` прошли, в других классах реактора было пять пропусков. Новый сквозной сценарий выполнен отдельно. Следующая проверка — повторный `.\mvnw.cmd verify` из корня репозитория. [Хостовый журнал · сведения о прогоне](#run-t005) (строка 6289)
+**Тесты готовы к проверке на хосте.** Предыдущий хостовый `.\mvnw.cmd verify` завершился `BUILD SUCCESS`. Все 22 теста `ChallengeJoinTest` прошли, в других классах реактора было пять пропусков. Новый сквозной сценарий выполнен отдельно. Следующая проверка — повторный `.\mvnw.cmd verify` из корня репозитория. [Хостовый журнал · сведения о прогоне](#run-t005) (строка 6289)
 
 ### review
 
@@ -220,7 +220,7 @@ TAKT выполнил host_tests → review (FIX_TEST) → test → host_tests �
 
 Полные команды и ответы предыдущей приёмки сохранены в тестовых материалах. Их SHA-256 совпадают с исходными журналами в `target`. [Команды](../../services/challenge-service/src/test/resources/acceptance/t005-gateway-commands.txt) · [Ответы](../../services/challenge-service/src/test/resources/acceptance/t005-gateway-responses.txt)
 
-**Готово к `host_tests`.** Предыдущий хостовый `.\mvnw.cmd verify` завершился `BUILD SUCCESS`. После добавления нового сценария полный Maven-прогон ещё предстоит. Команда для хоста — `.\mvnw.cmd verify` из корня репозитория. [Журнал предыдущего прогона · сведения о прогоне](#run-t005) (строка 6258)
+**Готово к проверке на хосте.** Предыдущий хостовый `.\mvnw.cmd verify` завершился `BUILD SUCCESS`. После добавления нового сценария полный Maven-прогон ещё предстоит. Команда для хоста — `.\mvnw.cmd verify` из корня репозитория. [Журнал предыдущего прогона · сведения о прогоне](#run-t005) (строка 6258)
 
 ### review
 
@@ -234,7 +234,7 @@ TAKT выполнил host_tests → review (FIX_TEST) → test → host_tests �
 
 ## T006 — принято ревьюером
 
-[Протокол TAKT · сведения о прогоне](#run-t006)
+[Протокол · сведения о прогоне](#run-t006)
 
 ### audit
 
@@ -260,7 +260,7 @@ TAKT выполнил host_tests → review (FIX_TEST) → test → host_tests �
 
 ### review
 
-**Ревью T006 пройдено. Все шесть критериев готовности спецификации 024 подтверждены локальными проверками.** Отчёт готов к приёмке владельцем. Зависимость T005 прошла ревью. Ветка — `53-challenge-drafts-spec`. SHA-256 файлов `spec.md`, `plan.md` и `tasks.md`, рассчитанные с окончаниями строк LF по правилам TAKT, совпадают с заданием. [Критерии готовности](spec.md#критерии-готовности) · [Результат T005](https://github.com/returnaction/fitness-platform/blob/3bc1709dc7210c2155c0fdb2b4cf98025549c4dd/specs/024-challenge-discovery-and-join/verification.md?plain=1#L225)
+**Ревью T006 пройдено. Все шесть критериев готовности спецификации 024 подтверждены локальными проверками.** Отчёт готов к приёмке владельцем. Зависимость T005 прошла ревью. Ветка — `53-challenge-drafts-spec`. SHA-256 файлов `spec.md`, `plan.md` и `tasks.md`, рассчитанные с окончаниями строк LF, совпадают с заданием. [Критерии готовности](spec.md#критерии-готовности) · [Результат T005](https://github.com/returnaction/fitness-platform/blob/3bc1709dc7210c2155c0fdb2b4cf98025549c4dd/specs/024-challenge-discovery-and-join/verification.md?plain=1#L225)
 
 | Критерий | Фактический результат и свидетельства |
 |---|---|
@@ -300,9 +300,9 @@ T006 — сверка сохранённых результатов T005. Пов
 - [ ] **Не выполнено.** Проверка видимости при чтении карточки и сквозной `404` для существующей `PRIVATE`-группы. Сейчас БД разрешает создавать только `PUBLIC`.
 - [ ] **Не подтверждено для итоговой версии.** Полный прогон `mvnw.cmd verify`. В имеющемся отчёте `ChallengeJoinTest` также нет двух методов проверки карточки: отказа до запроса профилей и одновременного вступления при чтении состава. Оба теста есть в [ChallengeJoinTest](../../services/challenge-service/src/test/java/io/github/returnaction/fitness/challenge/ChallengeJoinTest.java).
 
-## Материалы запусков TAKT
+## Материалы запусков
 
-Ссылки на код в отчёте ведут к версиям, которые проверяли в 024. Исходные журналы из `.takt/runs/` и `target/` остались на компьютере исполнителя. Ниже указаны их имена для поиска в локальном архиве. В Git доступны коммиты с результатами проверки.
+Ссылки на код в отчёте ведут к версиям, которые проверяли в 024. Исходные журналы запусков и сборок остались на компьютере исполнителя. Ниже указаны их имена для поиска в локальном архиве. В Git доступны коммиты с результатами проверки.
 
 <a id="run-t002" name="run-t002"></a>
 

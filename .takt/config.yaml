@@ -1,4 +1,0 @@
-workflow_system_commands:
-  custom_scripts: true
-workflow_command_gates:
-  custom_scripts: true

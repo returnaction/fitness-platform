@@ -30,9 +30,7 @@ runs do not authorize execution or delegation.
   writer. Keep reviews read-only. Report unavailable roles or checks honestly.
   Keep existing approval rules, including for Git writes and deployments.
 
-Use the same spec, plan and task IDs in every mode. Ignore `takt.json`
-unless the user explicitly requests TAKT. Only then follow the
-[launcher guide](docs/takt.md) for the authorized scope. Never silently
+Use the same spec, plan and task IDs in every mode. Never silently
 switch executors on failure.
 
 Before writing or reviewing Java, including tests, the primary agent and

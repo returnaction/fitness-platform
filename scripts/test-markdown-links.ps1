@@ -4,10 +4,10 @@ $root = Join-Path ([IO.Path]::GetTempPath()) ("markdown-links-" + [guid]::NewGui
 try {
     git init --quiet $root
     if ($LASTEXITCODE) { throw 'Cannot prepare link checker fixture' }
-    $null = New-Item -ItemType Directory -Path "$root/scripts", "$root/.takt/facets/knowledge", "$root/docs"
+    $null = New-Item -ItemType Directory -Path "$root/scripts", "$root/.hidden/guides", "$root/docs"
     $check = Join-Path $root 'scripts/verify-markdown-links.ps1'
     Copy-Item "$PSScriptRoot/verify-markdown-links.ps1" $check
-    $guide = Join-Path $root '.takt/facets/knowledge/java-spring.md'
+    $guide = Join-Path $root '.hidden/guides/java-spring.md'
     @'
 <a id="service-structure" name="service-structure"></a>
 
@@ -22,8 +22,8 @@ try {
 '@ | Set-Content "$root/docs/standards.md"
     @'
 # Java
-[стандарты](../../../docs/standards.md)
-[структура](https://github.com/returnaction/fitness-platform/blob/branch/docs/standards.md#service-structure)
+[стандарты](../../docs/standards.md)
+[структура](https://github.com/returnaction/fitness-platform/blob/HEAD/docs/standards.md#service-structure)
 [якорь](#java)
 `[пример](missing.md)`
 '@ | Set-Content $guide
@@ -38,21 +38,19 @@ try {
     & $check
 
     $invalid = @(
-        '[старый переход](../../../docs/standards.md#service-structure)',
-        '[GitHub](https://github.com/returnaction/fitness-platform/blob/branch/docs/standards.md#bad-shortcut)',
-        '[путь](../../../docs/missing.md)',
-        '[раздел](../../../docs/standards.md#wrong-section)',
+        '[GitHub](https://github.com/returnaction/fitness-platform/blob/HEAD/docs/standards.md#bad-shortcut)',
+        '[путь](../../docs/missing.md)',
+        '[раздел](../../docs/standards.md#wrong-section)',
         '[локальный](#wrong-local)',
-        '[пример](../../../docs/standards.md#example)',
-        '[строка](../../../docs/standards.md#L500)',
+        '[пример](../../docs/standards.md#example)',
+        '[строка](../../docs/standards.md#L500)',
         '[IDE](http://localhost:63342/docs/standards.md)',
-        '[reference]: ../../../docs/standards.md#missing-reference'
+        '[reference]: ../../docs/standards.md#missing-reference'
     )
     Add-Content $guide $invalid
     $messages = & pwsh -NoProfile -File $check 2>&1 | Out-String
     if (!$LASTEXITCODE) { throw 'Invalid links were accepted' }
     $diagnostics = @(
-        'standards.md#service-structure (IntelliJ preview'
         '#bad-shortcut (missing heading or anchor)'
         'missing.md (missing path)'
         'wrong-section (missing heading'

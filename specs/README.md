@@ -11,9 +11,7 @@
 По умолчанию исполнитель сам проходит согласованные задачи в `tasks.md`.
 Единственный признак готовности задачи — её отметка в этом файле после проверки.
 Для делегирования работы в Codex явно выберите [Standard или Critical](../docs/multi-agent-workflow.md).
-Отдельный запуск [TAKT](../docs/takt.md) использует те же идентификаторы.
-Для обычной работы достаточно трёх документов. Настройки запуска `takt.json`
-остаются необязательными и не входят в шаблон спецификации.
+Для работы достаточно трёх документов — `spec.md`, `plan.md` и `tasks.md`.
 
 ## Структура
 
@@ -84,8 +82,6 @@ specs/
 [025 — мобильный поиск челленджа, карточка и вступление](025-mobile-challenge-discovery-and-join/spec.md) — `implemented`. T001–T006 выполнены в ветке `53-challenge-drafts-spec`. [Приёмка на Android](025-mobile-challenge-discovery-and-join/tasks.md#приёмка-t006-на-android-9-декабря-2026).
 
 [024 — доступные челленджи и вступление](024-challenge-discovery-and-join/spec.md) получила статус `implemented` 2026-12-09. T001–T006 приняты, карточка T007 реализована. [Невыполненные пункты и результаты проверки](024-challenge-discovery-and-join/verification.md#итог-024). [022 — создание челленджа в мобильном приложении](022-mobile-challenge-creation/spec.md) реализована в ветке `53-challenge-drafts-spec`. [Результаты локальной приёмки 022](022-mobile-challenge-creation/verification.md). Серверная часть описана в [021](021-challenge-creation/verification.md).
-
-[023 — оркестрация backend-задач через TAKT и Codex](023-takt-orchestration/spec.md) — черновик (`draft`).
 
 Реализация [007 — Exercise Catalog](007-exercise-catalog-readonly-mvp/spec.md)
 принята 2026-11-18 (`implemented`). Подготовка VPS и локальные проверки завершены.

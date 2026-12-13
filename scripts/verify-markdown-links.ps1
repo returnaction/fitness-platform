@@ -8,7 +8,7 @@ $sections = @{}
 $lineCounts = @{}
 $links = [System.Collections.Generic.List[object]]::new()
 
-# Git includes hidden sources such as .takt/facets and omits ignored logs and build output.
+# Git includes hidden Markdown sources and omits ignored logs and build output.
 $names = git -C $root -c core.quotepath=false ls-files --cached --others --exclude-standard -- '*.md'
 if ($LASTEXITCODE -ne 0) { throw 'Cannot list Markdown files in the repository.' }
 
@@ -25,7 +25,6 @@ foreach ($name in $names) {
     $ids = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $headings = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $sections[$file] = $ids
-    $taktGuide = $name -like '.takt/facets/*' -or $name -eq 'docs/takt.md'
     $fence = $null
     $number = 0
     foreach ($line in [IO.File]::ReadLines($file)) {
@@ -61,14 +60,11 @@ foreach ($name in $names) {
                 $issues.Add("$($name):$number -> $url (local IntelliJ preview)")
                 continue
             }
-            # IntelliJ Preview cannot reliably follow file.md#section across files.
-            # Check GitHub shortcuts against the corresponding section in this checkout.
-            if ($taktGuide -and $url -match '^https://github\.com/returnaction/fitness-platform/blob/[^/]+/(?<doc>[^#]+\.md#.+)$') {
+            # Only HEAD shortcuts refer to the current checkout. Other refs can differ.
+            if ($url -match '^https://github\.com/returnaction/fitness-platform/blob/HEAD/(?<doc>[^#]+\.md#.+)$') {
                 $url = '/' + $Matches.doc
             } elseif ($url -match '^(?:https?://|mailto:|tel:|//)') {
                 continue
-            } elseif ($taktGuide -and $url -match '^[^#]+\.md(?:\?[^#]*)?#.+$') {
-                $issues.Add("$($name):$number -> $url (IntelliJ preview: link to the file locally and the section on GitHub)")
             }
             $links.Add([pscustomobject]@{ File = $file; At = "$($name):$number"; Url = $url })
         }
