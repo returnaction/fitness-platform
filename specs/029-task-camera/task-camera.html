@@ -56,7 +56,10 @@ const tasks=[
 ];
 const stages=['Задание','Подготовка','Камера','Первое действие','Упражнение','Второе действие','Загрузка','Результат'];
 const actions=['Поверни голову влево','Поверни голову вправо','Моргни два раза','Подними открытую ладонь'];
-const choose=()=>actions[Math.floor(Math.random()*4)];
+const choose=excluded=>{
+ const options=actions.filter(action=>action!==excluded);
+ return options[Math.floor(Math.random()*options.length)];
+};
 let task=0,page='task',parts=0,timer,started=0,uploaded=new Set(),first,last;
 const keys=['task','prepare','preview','initial','exercise','final','upload','done'];
 const silhouette=(plank=false)=>`<svg viewBox="0 0 340 172" aria-hidden="true">
@@ -81,7 +84,7 @@ const symbol=k=>'<div class="symbol '+k+'">'+icon(k,38)+'</div>';
 function stage(i){
  if(dialog.open)dialog.close();
  scenario.value='normal';started=Date.now()-(i===5?48000:0);parts=i===7?12:0;
- uploaded.delete(task);first=choose();last=choose();render(keys[i]);
+ uploaded.delete(task);first=choose();last=i===5?choose(first):undefined;render(keys[i]);
 }
 function drawSteps(i){
  $('#steps').innerHTML=stages.map((s,j)=>'<button data-do="step'+j+'" aria-current="'+(j===i)+'"><b>0'+(j+1)+'</b>'+s+'</button>').join('');
@@ -184,8 +187,8 @@ document.addEventListener('click',e=>{
  if(a.startsWith('step'))return switchDemo(+a.slice(4));
  if(a.startsWith('pick')){task=+a.slice(4);let j=jobs.get(task);if(j)parts=j.n;return render(j?(j.offline?'offline':'upload'):uploaded.has(task)?'done':'task')}
  switch(a){
- case 'start':started=Date.now();first=choose();return render('initial');
- case 'finish':last=choose();return render('final');
+ case 'start':started=Date.now();first=choose();last=undefined;return render('initial');
+ case 'finish':last??=choose(first);return render('final');
  case 'send':return run(task,0);
  case 'resume':scenario.value='normal';return run(task,parts);
  case 'cancel':return dialog.showModal();
