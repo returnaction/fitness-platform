@@ -6,7 +6,6 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.context.annotation.Lazy;
 import org.springframework.core.Ordered;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 
@@ -27,7 +26,7 @@ public class ServletFiltersConfiguration {
     /** До этого фильтра доходят только операции, явно разрешённые в SecurityConfiguration. */
     @Bean
     FilterRegistrationBean<VideoProofRequestFilter> videoProofRequestFilterRegistration(
-            @Lazy @Qualifier("handlerExceptionResolver") HandlerExceptionResolver handlerExceptionResolver) {
+            @Qualifier("handlerExceptionResolver") HandlerExceptionResolver handlerExceptionResolver) {
         VideoProofRequestFilter filter = new VideoProofRequestFilter(handlerExceptionResolver);
         FilterRegistrationBean<VideoProofRequestFilter> registration = new FilterRegistrationBean<>(filter);
         registration.setName("videoProofRequestFilter");
