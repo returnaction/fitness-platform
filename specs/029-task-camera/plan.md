@@ -213,7 +213,7 @@ video-proof:
 
 #### Создание попытки и конкуренция
 
-DTO Java — `CreateCaptureAttemptRequest(UUID taskId, UUID deviceId)`, `CreateCaptureAttemptResponse(UUID attemptId, CaptureAttemptState state, Instant taskDeadlineAt, Instant serverTime, Instant cameraStartDeadlineAt, CaptureSettings captureSettings)`. В CaptureSettings десять целочисленных полей по JSON контракта. Собирать настройки из сохранённого снимка. Не пересчитывать по новой конфигурации.
+DTO Java — `CreateCaptureAttemptRequest(UUID taskId, UUID deviceId)`, `CreateCaptureAttemptResponse(UUID attemptId, CaptureAttemptState state, Instant taskDeadlineAt, Instant serverTime, Instant cameraStartDeadlineAt, CaptureSettings captureSettings)`. В CaptureSettings одиннадцать целочисленных полей по JSON контракта. Собирать настройки из сохранённого снимка. Не пересчитывать по новой конфигурации.
 
 Gateway отвечает за авторизацию запроса, Video Proof — за принадлежность регистрации и попытки. Допуск PREVIEW мог устареть, если за время установки телефона игрок выбыл из турнира. Поэтому при новой команде Challenge заново проверяет участие. Первичное чтение в Video Proof позволяет вернуть сохранённый результат без RPC и отсеять чужое устройство до обращения в Challenge. Пока идёт RPC, устройство могут отозвать, а другой экземпляр может создать попытку. Поэтому после блокировки повторно читаем только изменяемое локальное состояние и проверяем фактический остаток времени. Эти проверки не требуют второго вызова Challenge.
 
@@ -224,13 +224,28 @@ Gateway отвечает за авторизацию запроса, Video Proof
 3. В короткой транзакции Video Proof сериализовать создание по паре игрока и задания транзакционной advisory-блокировкой. Повторным SELECT проверить устройство с блокировкой его строки от параллельного отзыва, ключ повтора и [блокирующие попытки](spec.md#ограничения-и-индексы). Сначала разрешить гонку повторов. Проверить запрет пересъёмки после фиксации, включая FAILED с sealed_at.
 4. После ожидания блокировок получить Clock.instant(). Проверить окончание срока и затем порог 60 с без округления. При допуске одним INSERT создать AUTHORIZED с исходными сроками и снимком. При конфликте UNIQUE откатить транзакцию и перечитать результат отдельно, различая повтор, изменённые параметры и конкурирующий старт. Не держать блокировки во время gRPC.
 
+#### Подтверждение запуска и выдача INITIAL
+
+[Контракт start](spec.md#подтверждение-запуска-записи) · T006 и T010. В пакете capture использовать общий CaptureAttemptController для создания, start и abort. CaptureAttemptService координирует проверку и вызывает CaptureAttemptTransactions. Сущности VideoCaptureAttempt и CapturePrompt обслуживают VideoCaptureAttemptRepository и CapturePromptRepository.
+
+- `StartCaptureRequest(@NotBlank String signature)` исключает подпись из toString.
+- `StartCaptureResponse(UUID attemptId, CaptureAttemptState state, Instant startedAt, Instant serverTime, CapturePromptResponse prompt)`.
+- `CapturePromptResponse(UUID promptId, CapturePromptPhase phase, CaptureAction action, Instant issuedAt)` используется также для FINAL в операции 8.
+
+Цель первого успешного start — четыре SQL-команды Video Proof. Проверить фактическое количество в интеграционном тесте.
+
+1. SELECT по attemptId и владельцу с JOIN регистрации получает устройство и ключ. Вне транзакции записи проверить подпись через DeviceSignatureVerifier.
+2. В короткой транзакции READ COMMITTED повторить SELECT с INNER JOIN и FOR UPDATE OF для обеих строк. За время проверки подписи устройство могли отозвать, попытку отменить, закрыть по таймауту или запустить на другом экземпляре. Сверить привязку к проверенному ключу, статус регистрации и состояние попытки. После блокировки получить Clock.instant().
+3. Для CAPTURING отдельным SELECT после получения блокировки прочитать сохранённый INITIAL, чтобы увидеть результат конкурентного запуска. Вернуть его без записи. Для AUTHORIZED проверить срок, выбрать действие через CaptureActionProvider и SecureRandom. Одним UPDATE установить CAPTURING, started_at, last_activity_at и updated_at равными по времени, увеличить version.
+4. INSERT в capture_prompts с фазой INITIAL, issued_at равным started_at и пустым completed_at. Использовать существующее UNIQUE (attempt_id, phase). При ошибке откатить обе записи. Ответ отправить после коммита.
+
 #### 04–06. Одна непрерывная запись
 
 Управляющие запросы телефона к Video Proof и ответы идут через Gateway. Само переключение экрана не требует нового запроса.
 
 | Действие | Телефон | Video Proof | Следующее состояние |
 | --- | --- | --- | --- |
-| 03 → 04. Начать запись | Запрашивает старт. После разрешения включает запись со звуком и запускает общий таймер, вызывает start после успешного запуска | Повторно получает допуск, создаёт AUTHORIZED. После запуска фиксирует CAPTURING и INITIAL | 04. Подсказка поверх изображения |
+| 03 → 04. Начать запись | Запрашивает старт. После разрешения включает запись со звуком и запускает общий таймер, вызывает start после первого кадра и звука. Ждёт INITIAL в пределах initialPromptTimeoutSeconds с начала съёмки | Повторно получает допуск, создаёт AUTHORIZED. После запуска фиксирует CAPTURING и INITIAL | 04. Подсказка поверх изображения |
 | 04. Действие выполнено | Передаёт подтверждение конкретной подсказки | Проверяет принадлежность, порядок и общий срок попытки, сохраняет подтверждение игрока | После ответа отсчёт 3, 2, 1 и экран 05 |
 | 04–06. Съёмка | Шифрует части локально, передаёт их номера и подписанные подтверждения | Проверяет порядок и возвращает подтверждения приёма данных о частях | Запись продолжается, файлы остаются на устройстве |
 | 05. Завершить упражнение | Запрашивает финальное действие, камера и таймер продолжают работать | Проверяет CAPTURING, подтверждение INITIAL и свежесть фрагмента. Назначает отличное от INITIAL действие FINAL | 06. Финальная подсказка |
