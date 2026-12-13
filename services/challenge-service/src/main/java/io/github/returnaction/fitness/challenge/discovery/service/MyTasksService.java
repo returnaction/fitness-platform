@@ -24,14 +24,14 @@ import java.util.UUID;
 public class MyTasksService {
 
     private final Clock clock;
-    private final MyTasksRepository myTasksRepository;
+    private final MyTasksRepository myTasksRepo;
     private final PublishedTaskReader taskReader;
 
     /** Возвращает задания активных турниров игрока на один момент времени. */
     @Transactional(readOnly = true)
     public MyTasksResponse getMyTasks(UUID playerId) {
         Instant now = clock.instant();
-        List<MyTaskRow> tasks = myTasksRepository.findCurrentTasks(playerId, now);
+        List<MyTaskRow> tasks = myTasksRepo.findCurrentTasks(playerId, now);
         List<ChallengeTasks> challenges = groupByChallenge(tasks);
 
         return new MyTasksResponse(now, challenges);
