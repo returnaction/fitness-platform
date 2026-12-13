@@ -70,14 +70,15 @@ For every new or revised specification, describe each new database table and eac
 
 ### Active specification
 
-Specification 029 — Task Camera is active for preparation only (T001–T004).
+Specification 029 — Task Camera is in progress for T005 only (local MinIO).
 
 - [Specification](specs/029-task-camera/spec.md)
 - [Implementation plan](specs/029-task-camera/plan.md)
 - [Tasks](specs/029-task-camera/tasks.md)
 
-Work only on the tasks the user requests. Application implementation
-requires agreement on the contracts in T004 and explicit user approval.
+T004 was approved with the corrections in 42ccfc6. Only local storage setup
+and verification in T005 are authorized. Do not start T006 or application
+implementation without explicit user approval.
 
 [Completed specification 028 and Android verification](specs/028-my-tasks/verification.md).
 

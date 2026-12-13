@@ -1,0 +1,34 @@
+name: fitness-t005
+services:
+  minio:
+    build: .
+    image: fitness-local-minio:2025-10-15
+    command: ["server", "/data", "--address", ":9000", "--quiet"]
+    environment:
+      HOME: /tmp
+      MINIO_BROWSER: "off"
+      MINIO_ROOT_USER_FILE: /run/secrets/root_user
+      MINIO_ROOT_PASSWORD_FILE: /run/secrets/root_password
+      MINIO_KMS_SECRET_KEY_FILE: /run/secrets/kms
+      MINIO_SITE_REGION: us-east-1
+    secrets: [root_user, root_password, kms]
+    ports:
+      - "127.0.0.1:19000:9000"
+      - "${MINIO_BIND_IP:-127.0.0.1}:19001:9000"
+    volumes:
+      - video:/data
+    tmpfs:
+      - /tmp
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+
+volumes:
+  video:
+
+secrets:
+  root_user:
+    file: ./secrets/root_user
+  root_password:
+    file: ./secrets/root_password
+  kms:
+    file: ./secrets/kms

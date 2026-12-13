@@ -25,7 +25,7 @@
 ссылаются оба описания. Внутренние межсервисные операции публикуются через
 Gateway только при наличии отдельного клиентского контракта.
 
-Проект 029 на согласовании — [Video Proof HTTP v1](openapi/video-proof-v1.yaml),
+Согласованные контракты 029 — [Video Proof HTTP v1](openapi/video-proof-v1.yaml),
 [Challenge Task Access gRPC v1](proto/challenge-task-access-v1.proto),
 [примеры подписей](examples/video-proof-v1/). Новые маршруты и RPC пока не реализованы.
 Модуль `grpc-contracts` версии `0.1.2` добавляет оба RPC. Gateway, Identity,
