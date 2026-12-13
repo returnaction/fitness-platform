@@ -173,7 +173,7 @@ WHERE t.id = :taskId
 | `preparation/controller/TaskPreparationController.java` | Получить `taskId` и пользователя из доверенного контекста, передать их сервису и вернуть HTTP-ответ |
 | `preparation/service/TaskPreparationService.java` | Выбрать локальный результат или запросить допуск. Сформировать ответ с полями для выбранного действия |
 | `preparation/repository/TaskPreparationRepository.java` | Прочитать состояние игрока по заданию одним SELECT с LEFT JOIN. Завершить чтение до сетевого вызова |
-| `preparation/client/ChallengeAccessClient.java` | Вызвать CheckTaskAccess, различить бизнес-ответ, отсутствие данных и технический сбой |
+| `preparation/client/ChallengeAccessClient.java` | Вызвать CheckTaskAccess и BeginProofUpload, различить бизнес-ответ, отсутствие данных и технический сбой |
 | `preparation/dto/TaskPreparationResponse.java` | Представить согласованный JSON ответа GET |
 | `preparation/dto/NextAction.java` | Значения `PREVIEW`, `RESUME_UPLOAD`, `VERIFYING` и `UPLOADED` |
 
@@ -350,7 +350,66 @@ video-proof:
       batch-size: 20
 ```
 
-Настройки относятся к BeginProofUpload и его восстановлению. Установить положительные значения. В T004 описать устойчивое к перезапуску исключение из фоновой выборки случаев, требующих разбора. Не использовать окончательный FAILED для технических сбоев.
+Настройки относятся к BeginProofUpload и его восстановлению. Установить положительные значения. Для случаев, требующих разбора, применять [остановку повторов](spec.md#остановка-автоматических-повторов). Не использовать окончательный FAILED для технических сбоев.
+
+#### Сохранение разрешения в Video Proof
+
+[Этап 9.4](spec.md#создание-передачи-в-video-proof) · T013 и T015. CaptureFinishService и UploadAuthorizationRecoveryJob используют общий ProofUploadAuthorizationService. Он вызывает ChallengeAccessClient вне транзакции, разбирает результат и передаёт корректное разрешение в VideoSubmissionTransactions. Первую транзакцию фиксации манифеста по-прежнему выполняет CaptureFinishTransactions.
+
+Ориентир второй транзакции для первой успешной выдачи — три SQL-команды. Выполнять через Spring Data JPA. Не искать передачу отдельным запросом для каждой новой попытки.
+
+**1. Заблокировать попытку.** Во время RPC фоновый обработчик мог уже сохранить передачу или причину блокировки. Под блокировкой проверить актуальное состояние, версию и связь с исходной командой.
+
+```sql
+SELECT id, state, user_id, challenge_id, task_id, task_deadline_at,
+       pending_submission_id, begin_operation_id, authorization_block_reason, version
+FROM video_capture_attempts
+WHERE id = :attemptId
+FOR UPDATE
+```
+
+Если состояние уже изменилось, восстановить сохранённый результат. Для существующей передачи прочитать её через VideoSubmissionRepository и сверить capture_attempt_id, submission_id (ключ id) и authorization_id. Чужое или противоречивое разрешение не применять. При изменении версии не перетирать решение другого обработчика устаревшим ответом.
+
+**2. Для разрешённой SEALED создать передачу.** Взять now из Clock после блокировки. Выбрать UPLOADING только до срока, иначе VERIFYING. Владелец и задание берутся из попытки, участник, снимок и сроки из проверенного ответа. Начальный version равен 1. Поля завершения и ошибки остаются NULL.
+
+```sql
+INSERT INTO video_submissions (
+    id, capture_attempt_id, authorization_id, user_id, challenge_id,
+    participant_id, task_id, task_snapshot, task_snapshot_version, state,
+    task_deadline_at, upload_started_at, upload_deadline_at,
+    version, created_at, updated_at
+) VALUES (
+    :pendingSubmissionId, :attemptId, :authorizationId, :userId, :challengeId,
+    :participantId, :taskId, :taskSnapshot, :taskSnapshotVersion, :state,
+    :taskDeadlineAt, :uploadStartedAt, :uploadDeadlineAt,
+    1, :now, :now
+)
+```
+
+**3. Перевести попытку в UPLOAD_STARTED в этой же транзакции.**
+
+```sql
+UPDATE video_capture_attempts
+SET state = 'UPLOAD_STARTED', updated_at = :now, version = version + 1
+WHERE id = :attemptId AND state = 'SEALED'
+  AND authorization_block_reason IS NULL
+  AND version = :version
+```
+
+При нуле изменённых строк или конфликте UNIQUE откатить транзакцию. В отдельном чтении проверить сохранённый результат. Совпадающую передачу использовать повторно, конфликт не считать успехом. Обычный путь finish без конкуренции и восстановления — 6 команд Video Proof до RPC, 3 в Challenge и 3 в Video Proof после RPC. Всего 7 SELECT, 2 INSERT, 3 UPDATE и один gRPC-вызов. Фактическое число измерить на PostgreSQL.
+
+**Восстановление.** Выбирать кандидатов в короткой транзакции с настраиваемым размером партии. Блокировка строки при выборке не защищает от повторного RPC после commit. Стабильные ID и проверка версии при сохранении защищают от дублей.
+
+```sql
+SELECT id
+FROM video_capture_attempts
+WHERE state = 'SEALED' AND authorization_block_reason IS NULL
+ORDER BY sealed_at, id
+LIMIT :batchSize
+FOR UPDATE SKIP LOCKED
+```
+
+Фиксировать причину блокировки только для актуальной версии SEALED. При снятии после разбора проверять ID попытки, состояние и ожидаемую причину. Изменение причины и её очистка обновляют version и updated_at. Не менять sealed_at, манифест и ID. Повторный запуск планировщика использует исходные параметры.
 
 #### Выдача разрешения в Challenge
 
@@ -429,7 +488,7 @@ sequenceDiagram
     Note over V,C: Транзакция Video Proof завершена
     V->>C: BeginProofUpload
     C-->>V: Разрешение, отказ или таймаут
-    alt Начало подтверждено до дедлайна
+    alt Разрешение получено до конца срока доставки
         V->>V: Сохранить передачу и UPLOAD_STARTED
         V-->>G: UPLOADING, ID и срок
         G-->>M: 07. Можно загружать
@@ -447,6 +506,10 @@ sequenceDiagram
         S-->>V: Данные сохранённых частей
         V-->>G: Подтверждённые части и остаток
         G-->>M: 07. Продолжить или 08. Все части доставлены
+    else Разрешение восстановлено после срока доставки
+        V->>V: Сохранить VERIFYING и UPLOAD_STARTED
+        V-->>G: VERIFYING без новых ссылок
+        G-->>M: Проверяем доставку
     else Результат Challenge неизвестен
         V-->>G: 202 Accepted, SEALED
         G-->>M: Сохранить файлы и проверить состояние попытки
@@ -498,7 +561,7 @@ Video Proof генерирует ID передачи до [BeginProofUpload](spe
 | --- | --- | --- |
 | `RegistrationChallengeCleanupJob` | 1 ч | Партиями удалять [запросы регистрации](spec.md#device_registration_challenges) по истечении retention от expires_at. Сохранить устройства и действующие запросы |
 | `CaptureAttemptCleanupJob` | 15 с | Закрывать зависшие попытки съёмки по правилам T010–T012 |
-| `UploadAuthorizationRecoveryJob` | 15 с после прохода | До 20 SEALED в партии. Пропускать случаи на разборе. Повторять BeginProofUpload с исходными ID даже после дедлайна. Соблюдать [правила восстановления](spec.md#результаты-и-восстановление-beginproofupload) |
+| `UploadAuthorizationRecoveryJob` | 15 с после прохода | До 20 SEALED в партии. Выбирать только authorization_block_reason IS NULL по [плану](#сохранение-разрешения-в-video-proof). Повторять BeginProofUpload с исходными ID даже после дедлайна. Соблюдать [правила восстановления](spec.md#результаты-и-восстановление-beginproofupload) |
 | `UploadDeadlineJob` | 30 с | Находить просроченные UPLOADING и переводить в VERIFYING для сверки. Запрет новых ссылок действует с дедлайна независимо от планировщика |
 | `UploadVerificationJob` | 30 с | Сверять VERIFYING с манифестом и версиями S3, применять [переходы передачи](spec.md#состояния-передачи) |
 
