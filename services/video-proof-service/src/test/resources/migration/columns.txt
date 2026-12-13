@@ -1,0 +1,86 @@
+device_registration_challenges.id uuid
+device_registration_challenges.user_id uuid
+device_registration_challenges.idempotency_key uuid
+device_registration_challenges.challenge bytea
+device_registration_challenges.created_at timestamp with time zone
+device_registration_challenges.expires_at timestamp with time zone
+device_registration_challenges.consumed_at timestamp with time zone?
+device_registration_challenges.device_id uuid?
+trusted_capture_devices.id uuid
+trusted_capture_devices.user_id uuid
+trusted_capture_devices.public_key bytea
+trusted_capture_devices.key_fingerprint bytea
+trusted_capture_devices.status character varying(20)
+trusted_capture_devices.attestation_mode character varying(16)
+trusted_capture_devices.created_at timestamp with time zone
+trusted_capture_devices.revoked_at timestamp with time zone?
+video_capture_attempts.id uuid
+video_capture_attempts.user_id uuid
+video_capture_attempts.challenge_id uuid
+video_capture_attempts.task_id uuid
+video_capture_attempts.device_id uuid
+video_capture_attempts.start_operation_id uuid
+video_capture_attempts.finish_operation_id uuid?
+video_capture_attempts.state character varying(24)
+video_capture_attempts.max_duration_seconds integer
+video_capture_attempts.fragment_duration_seconds integer
+video_capture_attempts.capture_settings jsonb
+video_capture_attempts.task_deadline_at timestamp with time zone
+video_capture_attempts.started_at timestamp with time zone?
+video_capture_attempts.last_activity_at timestamp with time zone
+video_capture_attempts.sealed_at timestamp with time zone?
+video_capture_attempts.signed_manifest bytea?
+video_capture_attempts.finished_at timestamp with time zone?
+video_capture_attempts.failure_code character varying(64)?
+video_capture_attempts.pending_submission_id uuid?
+video_capture_attempts.begin_operation_id uuid?
+video_capture_attempts.authorization_block_reason character varying(64)?
+video_capture_attempts.next_authorization_retry_at timestamp with time zone?
+video_capture_attempts.version bigint
+video_capture_attempts.created_at timestamp with time zone
+video_capture_attempts.updated_at timestamp with time zone
+capture_prompts.id uuid
+capture_prompts.attempt_id uuid
+capture_prompts.phase character varying(16)
+capture_prompts.action character varying(32)
+capture_prompts.issued_at timestamp with time zone
+capture_prompts.completed_at timestamp with time zone?
+capture_commitments.attempt_id uuid
+capture_commitments.part_number integer
+capture_commitments.size_bytes bigint
+capture_commitments.duration_ms integer
+capture_commitments.sha256 bytea
+capture_commitments.previous_commitment_hash bytea?
+capture_commitments.commitment_hash bytea
+capture_commitments.signature bytea
+capture_commitments.received_at timestamp with time zone
+video_submissions.id uuid
+video_submissions.capture_attempt_id uuid
+video_submissions.authorization_id uuid
+video_submissions.user_id uuid
+video_submissions.challenge_id uuid
+video_submissions.participant_id uuid
+video_submissions.task_id uuid
+video_submissions.task_snapshot jsonb
+video_submissions.task_snapshot_version integer
+video_submissions.state character varying(24)
+video_submissions.task_deadline_at timestamp with time zone
+video_submissions.upload_started_at timestamp with time zone
+video_submissions.upload_deadline_at timestamp with time zone
+video_submissions.next_verification_at timestamp with time zone?
+video_submissions.uploaded_at timestamp with time zone?
+video_submissions.failed_at timestamp with time zone?
+video_submissions.failure_code character varying(64)?
+video_submissions.version bigint
+video_submissions.created_at timestamp with time zone
+video_submissions.updated_at timestamp with time zone
+video_parts.submission_id uuid
+video_parts.part_number integer
+video_parts.bucket character varying(128)
+video_parts.object_key text
+video_parts.object_version text
+video_parts.size_bytes bigint
+video_parts.sha256 bytea
+video_parts.storage_completed_from timestamp with time zone
+video_parts.storage_completed_to timestamp with time zone
+video_parts.confirmed_at timestamp with time zone

@@ -666,6 +666,142 @@ Changeset 003 создаёт функцию PostgreSQL `public.reject_challenge_
 
 </details>
 
+## Video Proof Service
+
+**База:** `fitness_video_proof`
+**Роль приложения:** `fitness_video_proof_app`
+**Локальный порт:** `8084`
+
+### 1. Создать роль приложения
+
+В DBeaver подключитесь к базе `postgres` под администратором и включите
+**Auto-commit**. Выполняйте SQL-блоки по одному. Выделите весь блок, нажмите
+`Ctrl+Enter` и дождитесь успешного выполнения.
+
+Вместо `replace_with_local_password` подставьте пароль для роли `fitness_video_proof_app` и выполните запрос.
+
+```sql
+CREATE ROLE fitness_video_proof_app
+  LOGIN
+  NOSUPERUSER
+  NOCREATEDB
+  NOCREATEROLE
+  NOINHERIT
+  PASSWORD 'postgres';
+```
+
+### 2. Создать базу данных
+
+В том же подключении с включённым **Auto-commit** создайте базу.
+
+```sql
+CREATE DATABASE fitness_video_proof
+  OWNER fitness_video_proof_app
+  ENCODING 'UTF8'
+  TEMPLATE template0;
+```
+
+После создания базы отдельно уберите права `PUBLIC` на неё.
+
+```sql
+REVOKE ALL ON DATABASE fitness_video_proof FROM PUBLIC;
+```
+
+### 3. Настроить права схемы
+
+В DBeaver откройте SQL-редактор для базы `fitness_video_proof` под администратором.
+Уберите права `PUBLIC` на схему `public`.
+
+```sql
+REVOKE ALL ON SCHEMA public FROM PUBLIC;
+```
+
+Затем отдельно выдайте права роли приложения.
+
+```sql
+GRANT USAGE, CREATE ON SCHEMA public TO fitness_video_proof_app;
+```
+
+### 4. Настроить сервис
+
+После подготовки окружения по инструкции [«Локальный запуск»](../LOCAL-SETUP.md)
+откройте `services/video-proof-service/.env` и проверьте указанные строки.
+В `DATABASE_PASSWORD` впишите пароль роли из шага 1.
+
+```properties
+DATABASE_URL=jdbc:postgresql://localhost:5432/fitness_video_proof
+DATABASE_USERNAME=fitness_video_proof_app
+DATABASE_PASSWORD=replace_with_local_password
+DATABASE_POOL_MIN_IDLE=2
+DATABASE_POOL_MAX_SIZE=10
+SERVER_PORT=8084
+```
+
+### 5. Проверить базу и роль в DBeaver
+
+В DBeaver оставайтесь в базе `fitness_video_proof`. Выполните каждый блок отдельно.
+
+Владелец базы должен быть `fitness_video_proof_app`.
+
+```sql
+SELECT datname, pg_get_userbyid(datdba) AS owner
+FROM pg_database
+WHERE datname = 'fitness_video_proof';
+```
+
+У роли `rolcanlogin` должен быть `true`, остальные три флага — `false`.
+
+```sql
+SELECT rolname, rolcanlogin, rolsuper, rolcreatedb, rolcreaterole
+FROM pg_roles
+WHERE rolname = 'fitness_video_proof_app';
+```
+
+Права `can_use` и `can_create` должны быть `true`.
+
+```sql
+SELECT has_schema_privilege(
+         'fitness_video_proof_app', 'public', 'USAGE'
+       ) AS can_use,
+       has_schema_privilege(
+         'fitness_video_proof_app', 'public', 'CREATE'
+       ) AS can_create;
+```
+
+### 6. Запустить и проверить микросервис
+
+Запустите [Video Proof Service](../services/video-proof-service/README.md) с профилем `local`.
+При запуске Liquibase применит [миграции](../services/video-proof-service/src/main/resources/db/changelog/db.changelog-master.yaml)
+к базе `fitness_video_proof`.
+
+В PowerShell проверьте статус `UP`.
+
+```powershell
+Invoke-RestMethod http://localhost:8084/actuator/health
+```
+
+В DBeaver, в базе `fitness_video_proof`, проверьте созданные таблицы.
+
+```sql
+SELECT table_name
+FROM information_schema.tables
+WHERE table_schema = 'public'
+ORDER BY table_name;
+```
+
+В списке должны быть семь таблиц Video Proof и две служебные таблицы Liquibase
+`databasechangelog` и `databasechangeloglock`.
+
+Отдельно проверьте историю миграций Liquibase.
+
+```sql
+SELECT id, author, filename, dateexecuted
+FROM public.databasechangelog
+ORDER BY dateexecuted;
+```
+
+После повторного запуска запись `001-create-video-proof` должна остаться в единственном экземпляре.
+
 ## Правило для следующих сервисов
 
 Каждый сервис получает собственные базу и роль. Схема каждой базы создаётся

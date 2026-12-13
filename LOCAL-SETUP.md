@@ -44,7 +44,7 @@ cd fitness-platform
 ## Шаг 4. Подготовить и запустить серверы
 
 Все команды PowerShell выполняйте из корня проекта, где лежит `mvnw.cmd`.
-В этом разделе описан локальный запуск Accounts, Coins, Identity, Exercise Catalog, Challenge и Gateway.
+В этом разделе описан локальный запуск Accounts, Coins, Identity, Exercise Catalog, Challenge, Video Proof и Gateway.
 
 ### 4.1. Создать .env, сертификаты gRPC и ключи JWT
 
@@ -76,8 +76,8 @@ OpenSSL он создаёт в `secrets` сертификаты и ключи gR
 ### 4.2. Создать базы и вписать пароли
 
 В DBeaver выполните шаги 1–5 из [инструкции по базам](docs/database-setup.md)
-для Accounts, Coins, Identity, Exercise Catalog и Challenge. Для каждого сервиса создайте
-свою роль и базу в локальном PostgreSQL, выдайте роли права и укажите её пароль
+для Accounts, Coins, Identity, Exercise Catalog, Challenge и Video Proof.
+Для каждого сервиса создайте свою роль и базу в локальном PostgreSQL, выдайте роли права и укажите её пароль
 в строке `DATABASE_PASSWORD` файла `.env` соответствующего сервиса.
 
 Gateway работает без собственной базы. В файле `services/gateway-service/.env`
@@ -91,7 +91,7 @@ CHALLENGE_HTTP_BASE_URL=http://127.0.0.1:8083
 ### 4.3. Собрать сервисы
 
 ```powershell
-.\mvnw.cmd -pl services/accounts-service,services/coins-service,services/identity-service,services/exercise-catalog-service,services/challenge-service,services/gateway-service -am -DskipTests package
+.\mvnw.cmd -pl services/accounts-service,services/coins-service,services/identity-service,services/exercise-catalog-service,services/challenge-service,services/video-proof-service,services/gateway-service -am -DskipTests package
 ```
 
 Дождитесь `BUILD SUCCESS`. Эта команда собирает JAR для первого запуска
@@ -110,6 +110,7 @@ java -jar services/coins-service/target/coins-service-0.1.4.jar --spring.profile
 java -jar services/identity-service/target/identity-service-0.1.2.jar --spring.profiles.active=local
 java -jar services/exercise-catalog-service/target/exercise-catalog-service-0.1.2.jar --spring.profiles.active=local
 java -jar services/challenge-service/target/challenge-service-0.1.2.jar --spring.profiles.active=local
+java -jar services/video-proof-service/target/video-proof-service-0.1.1.jar --spring.profiles.active=local
 java -jar services/gateway-service/target/gateway-service-0.1.5.jar --spring.profiles.active=local
 ```
 
