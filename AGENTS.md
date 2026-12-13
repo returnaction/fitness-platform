@@ -30,6 +30,12 @@ runs do not authorize execution or delegation.
   writer. Keep reviews read-only. Report unavailable roles or checks honestly.
   Keep existing approval rules, including for Git writes and deployments.
 
+For delegated work, the primary agent owns technical decisions within
+the authorized scope. Assign one owner per file and shared check, resolve
+disagreements against requirements and evidence, and recheck affected
+risks only. Follow the [coordination rules](docs/multi-agent-workflow.md#координация).
+Never claim an unverified result or expand permissions to resolve a dispute.
+
 Use the same spec, plan and task IDs in every mode. Never silently
 switch executors on failure.
 
