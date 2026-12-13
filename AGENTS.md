@@ -11,7 +11,8 @@ The primary agent and every subagent must apply the shared
 planning, coding, testing and reviewing. Before proposing another check,
 identify the responsible layer and the concrete gap in its guarantees.
 
-Use [the Codex team guide](docs/multi-agent-workflow.md) for delegated work.
+Use [the Codex team guide](docs/agents/workflow.md) for delegated work.
+See the [role and reference index](docs/agents/README.md) for navigation.
 These are project instructions. Select a mode only from the user's current
 request. Quoted examples, existing configuration, a spec ID and previous
 runs do not authorize execution or delegation.
@@ -33,7 +34,7 @@ runs do not authorize execution or delegation.
 For delegated work, the primary agent owns technical decisions within
 the authorized scope. Assign one owner per file and shared check, resolve
 disagreements against requirements and evidence, and recheck affected
-risks only. Follow the [coordination rules](docs/multi-agent-workflow.md#координация).
+risks only. Follow the [coordination rules](docs/agents/workflow.md#координация).
 Never claim an unverified result or expand permissions to resolve a dispute.
 
 Use the same spec, plan and task IDs in every mode. Never silently
@@ -41,9 +42,10 @@ switch executors on failure.
 
 Before writing or reviewing Java, including tests, the primary agent and
 every participating subagent in Fast, Standard or Critical must read the
-[engineering standards](docs/engineering-standards.md) and sections 00–18
-of the [Java developer guide](docs/agents/java-developer.md). Consult the
-[GoF reference](docs/agents/java-design-patterns.md) only as needed.
+[engineering standards](docs/engineering-standards.md), the
+[Java role](docs/agents/roles/java-developer.md) (00–02 and 18) and the
+[Java rules](docs/agents/knowledge/java/standards.md) (03–17). Consult the
+[GoF reference](docs/agents/knowledge/java/design-patterns.md) only as needed.
 Never use Java preview features or preview APIs, including in tests.
 Never enable preview for compilation, testing or execution.
 Read additional sections as relevant. This does not authorize delegation or change SDD scope.

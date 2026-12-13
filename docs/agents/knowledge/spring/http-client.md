@@ -1,6 +1,6 @@
 # Spring Boot. Синхронные HTTP-клиенты
 
-Справочник к [разделу 08](java-developer.md#08-spring-boot). Применяй к согласованным HTTP-интеграциям. Не заменяй gRPC-вызов BeginProofUpload из [плана 029](../../specs/029-task-camera/plan.md) на REST. Упоминание Apache HttpClient 5 ниже не требует добавлять зависимость.
+Справочник к [разделу 08](../java/standards.md#08-spring-boot). Применяй к согласованным HTTP-интеграциям. Не заменяй gRPC-вызов BeginProofUpload из [плана 029](../../../../specs/029-task-camera/plan.md) на REST. Упоминание Apache HttpClient 5 ниже не требует добавлять зависимость.
 
 ## Сначала установи фактический транспорт
 

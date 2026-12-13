@@ -1,10 +1,10 @@
 # Spring Boot. Компоненты, MVC и конфигурация
 
-Справочник к [разделу 08](java-developer.md#08-spring-boot). Примеры из Challenge показывают действующие решения. Остальные примеры иллюстрируют выбор в пределах поручения.
+Справочник к [разделу 08](../java/standards.md#08-spring-boot). Примеры из Challenge показывают действующие решения. Остальные примеры иллюстрируют выбор в пределах поручения.
 
 ## Проверка версии и автоконфигурации
 
-В [корневом POM](../../pom.xml) закреплены Java 25 и Spring Boot 4.1.2. При смене версии ориентируйся на текущую ветку. Для нового вызова библиотеки проверь родительский POM, BOM, зависимости модуля и итоговую версию через Maven Wrapper с `dependency:tree` или `help:effective-pom`. Учитывай активные профили. Не подставляй номер версии Boot вместо версии Spring Framework или HTTP-клиента.
+В [корневом POM](../../../../pom.xml) закреплены Java 25 и Spring Boot 4.1.2. При смене версии ориентируйся на текущую ветку. Для нового вызова библиотеки проверь родительский POM, BOM, зависимости модуля и итоговую версию через Maven Wrapper с `dependency:tree` или `help:effective-pom`. Учитывай активные профили. Не подставляй номер версии Boot вместо версии Spring Framework или HTTP-клиента.
 
 1. Найди уже подключённый starter и используемые в сервисе компоненты. Сверь API и замену устаревших методов с документацией соответствующего релиза. Сохраняй запрет Java Preview.
 2. Для недостающего бина проверь сканирование пакетов, профиль, условия `@ConditionalOnProperty` и `@ConditionalOnMissingBean`. При необходимости посмотри отчёт об условиях автоконфигурации в тестовом окружении.
@@ -13,7 +13,7 @@
 
 ## Внедрение зависимостей и жизненный цикл
 
-Пример объявления зависимостей по [правилам именования](../engineering-standards.md).
+Пример объявления зависимостей по [правилам именования](../../../engineering-standards.md).
 
 ```java
 @Service
@@ -25,7 +25,7 @@ public class ChallengeService {
 }
 ```
 
-В [MyTasksService](../../services/challenge-service/src/main/java/io/github/returnaction/fitness/challenge/discovery/service/MyTasksService.java) уже применяется `myTasksRepo`. При переименовании проверь выбор кандидата по имени, явные квалификаторы и тестовые подмены.
+В [MyTasksService](../../../../services/challenge-service/src/main/java/io/github/returnaction/fitness/challenge/discovery/service/MyTasksService.java) уже применяется `myTasksRepo`. При переименовании проверь выбор кандидата по имени, явные квалификаторы и тестовые подмены.
 
 - Используй конструктор для обязательных зависимостей. Не внедряй их прямо в поля. Избегай поиска через ApplicationContext. При цикле установи, какую обязанность делят компоненты. Не маскируй цикл через `@Lazy`. Большой конструктор повод проверить ответственность класса, числового лимита нет.
 - Выбирай `@Service` для сценария, `@Repository` для компонента доступа к данным, `@Component` для других управляемых компонентов. Создание внешних типов можно описать через `@Bean` в `@Configuration`. Не дублируй регистрацию одного объекта.
@@ -35,11 +35,11 @@ public class ChallengeService {
 
 ## MVC и границы доступа
 
-[Challenge](../../services/challenge-service/pom.xml) и [Gateway](../../services/gateway-service/pom.xml) используют MVC. Сохраняй этот стек. В [контроллере 028](../../services/challenge-service/src/main/java/io/github/returnaction/fitness/challenge/discovery/controller/ChallengeDiscoveryController.java) ID игрока приходит из `@AuthenticationPrincipal`. Сервис получает доверенный ID и ограничивает выборку данными игрока.
+[Challenge](../../../../services/challenge-service/pom.xml) и [Gateway](../../../../services/gateway-service/pom.xml) используют MVC. Сохраняй этот стек. В [контроллере 028](../../../../services/challenge-service/src/main/java/io/github/returnaction/fitness/challenge/discovery/controller/ChallengeDiscoveryController.java) ID игрока приходит из `@AuthenticationPrincipal`. Сервис получает доверенный ID и ограничивает выборку данными игрока.
 
 - Сверь маршрут, метод, доступ и схему ответа с OpenAPI. В контроллере оставь HTTP-преобразование. Проверки формы запроса выполняй через подходящие ограничения Jakarta Validation. Не дублируй правило Gateway без доказанного пробела.
 - Передавай выполнение сервису, возвращай DTO. Используй ResponseEntity для управления статусом или заголовками. Сохраняй общий формат ошибок и защиту персональных данных.
-- В [настройках Challenge](../../services/challenge-service/src/main/resources/application.yaml) отключён Open Session in View. Получай нужные данные внутри сценария чтения. Не включай открытый контекст на время сериализации для обхода ошибки ленивой загрузки. Проверяй число SQL и итоговый JSON.
+- В [настройках Challenge](../../../../services/challenge-service/src/main/resources/application.yaml) отключён Open Session in View. Получай нужные данные внутри сценария чтения. Не включай открытый контекст на время сериализации для обхода ошибки ленивой загрузки. Проверяй число SQL и итоговый JSON.
 
 ## Параметры окружения
 
