@@ -35,6 +35,12 @@ unless the user explicitly requests TAKT. Only then follow the
 [launcher guide](docs/takt.md) for the authorized scope. Never silently
 switch executors on failure.
 
+Before writing or reviewing Java, including tests, the primary agent and
+every participating subagent in Fast, Standard or Critical must read the
+[engineering standards](docs/engineering-standards.md) and sections 00–04
+of the [Java developer guide](docs/agents/java-developer.md). Read additional
+sections as relevant. This does not authorize delegation or change SDD scope.
+
 ## SDD Scope and Workflow
 
 ### Creating a specification
