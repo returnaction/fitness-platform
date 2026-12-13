@@ -1,18 +1,6 @@
 name: TAKT coordinator
 
 on:
-  pull_request:
-    paths: &inputs
-      - '.takt/**'
-      - 'scripts/*takt*'
-      - 'scripts/run-*.py'
-      - 'scripts/verify-task-handoff.py'
-      - 'specs/**/takt.json'
-      - 'specs/028-my-tasks/tasks.md'
-      - 'contracts/openapi/requirements-validation.txt'
-      - '.github/workflows/takt.yml'
-  push:
-    paths: *inputs
   workflow_dispatch:
 
 permissions:
