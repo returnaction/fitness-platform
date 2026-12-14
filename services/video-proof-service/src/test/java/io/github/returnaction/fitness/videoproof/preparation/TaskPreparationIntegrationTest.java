@@ -44,6 +44,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.TaskScheduler;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -56,9 +57,10 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
-/** Проверяет чтение задания от HTTP до PostgreSQL с подменой только внешнего допуска и часов. */
+/** Проверяет чтение задания от HTTP до PostgreSQL с управляемыми часами и без фоновой очистки. */
 @Testcontainers
 @ActiveProfiles("test")
+@MockitoBean(types = TaskScheduler.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = "video-proof.max-duration-seconds=420")
 class TaskPreparationIntegrationTest {

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.context.properties.bind.validation.BindValidationException;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
 /** Проверяет отказ при запуске с некорректными параметрами регистрации. */
@@ -14,14 +15,15 @@ class DeviceRegistrationPropertiesTest {
 
     @ParameterizedTest
     @CsvSource({
-        "challenge-ttl,0s",
-        "challenge-ttl,1500ns",
-        "max-requests-per-hour,0",
-        "retention,59m",
-        "cleanup-interval,-1s",
-        "cleanup-batch-size,0"
+        "challenge-ttl,0s,challengeTtl",
+        "challenge-ttl,1500ns,challengeTtlMicrosecondAligned",
+        "max-requests-per-hour,0,maxRequestsPerHour",
+        "retention,59m,retention",
+        "cleanup-interval,-1s,cleanupInterval",
+        "cleanup-interval,0s,cleanupInterval",
+        "cleanup-batch-size,0,cleanupBatchSize"
     })
-    void rejectsInvalidSettings(String property, String value) {
+    void rejectsInvalidSettings(String property, String value, String field) {
         new ApplicationContextRunner().withUserConfiguration(RegistrationConfiguration.class)
             .withPropertyValues("video-proof.device-registration.challenge-ttl=5m",
                 "video-proof.device-registration.max-requests-per-hour=10",
@@ -30,7 +32,7 @@ class DeviceRegistrationPropertiesTest {
                 "video-proof.device-registration.cleanup-batch-size=100")
             .withPropertyValues("video-proof.device-registration." + property + "=" + value)
             .run(context -> assertThat(context.getStartupFailure())
-                .hasRootCauseInstanceOf(IllegalArgumentException.class)
-                .hasStackTraceContaining(property));
+                .hasRootCauseInstanceOf(BindValidationException.class)
+                .hasStackTraceContaining(field));
     }
 }

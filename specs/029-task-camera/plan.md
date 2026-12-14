@@ -220,7 +220,7 @@ WHERE t.id = :taskId
 
 **Выдача регистрационного значения (T008.1).** Следовать [HTTP-контракту](spec.md#выдача-регистрационного-значения). В пакете `device` разместить `controller/CaptureDeviceController`, `dto/RegistrationChallengeResponse`, `service/DeviceRegistrationService`, `repository/DeviceRegistrationChallengeRepository`, `entity/DeviceRegistrationChallengeEntity`, `security/RegistrationChallengeGenerator` и `configuration/DeviceRegistrationProperties`. DTO тела запроса не нужен. Ответ — Java record с полями `UUID registrationChallengeId`, `String challenge`, `Instant expiresAt`. Переопределить toString без данных ответа. Генератор переиспользует SecureRandom.
 
-Одна транзакция READ COMMITTED. Сначала отдельная команда `pg_advisory_xact_lock` по стабильному для всех подов ключу игрока, затем один SELECT для повтора и скользящего лимита, включая время освобождения квоты. Только для новой выдачи — INSERT. Итого три SQL-команды на создание, две на повтор. Проверка сессии Gateway учитывается отдельно. При конкуренции с погашением брать найденную строку по ключу FOR SHARE до проверки consumed_at, квоту читать отдельной подвыборкой того же запроса без блокировки агрегата. Не вызывать Challenge, S3, Redis или Kafka. Хранение должно покрывать окно лимита.
+Одна транзакция READ COMMITTED. Сначала отдельная команда `pg_advisory_xact_lock` по стабильному для всех подов ключу игрока, затем один SELECT для повтора и скользящего лимита, включая время освобождения квоты. Только для новой выдачи — INSERT. Итого три SQL-команды на создание, две на повтор. Проверка сессии Gateway учитывается отдельно. При конкуренции с погашением брать найденную строку по ключу FOR SHARE до проверки consumed_at, квоту читать отдельной подвыборкой того же запроса без блокировки агрегата. Время после блокировки игрока определяет часовое окно и момент новой выдачи. При повторе для непогашенной строки проверить срок по свежему `Clock.instant()` после `FOR SHARE`. Не вызывать Challenge, S3, Redis или Kafka. Хранение должно покрывать окно лимита.
 
 ```yaml
 video-proof:
@@ -651,7 +651,7 @@ Video Proof генерирует ID передачи до [BeginProofUpload](spe
 
 | Задача | Период | Обязанность |
 | --- | --- | --- |
-| `RegistrationChallengeCleanupJob` | 1 ч | Партиями удалять [запросы регистрации](spec.md#device_registration_challenges) по истечении retention от expires_at. Сохранить устройства и действующие запросы |
+| `RegistrationChallengeCleanupJob` | При запуске, затем через 1 ч после завершения прохода | Партиями удалять [запросы регистрации](spec.md#device_registration_challenges) по истечении retention от expires_at. Сохранить устройства и действующие запросы |
 | `CaptureAttemptCleanupJob` | 15 с | Закрывать зависшие попытки съёмки по правилам T010–T012 |
 | `UploadAuthorizationRecoveryJob` | 15 с после прохода | До 20 SEALED в партии. Выбирать строки без authorization_block_reason с учётом [времени повтора](#сохранение-разрешения-в-video-proof). Повторять BeginProofUpload с исходными ID даже после дедлайна. Соблюдать [правила восстановления](spec.md#результаты-и-восстановление-beginproofupload) |
 | `UploadDeadlineJob` | 30 с | Находить просроченные UPLOADING и переводить в VERIFYING для сверки. Запрет новых ссылок действует с дедлайна независимо от планировщика |

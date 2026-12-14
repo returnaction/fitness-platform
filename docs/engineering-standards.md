@@ -819,6 +819,14 @@ ApiExceptionHandler
 SPRING_PROFILES_ACTIVE=production
 ```
 
+### Проверка настроек Spring
+
+Для новых и изменяемых `@ConfigurationProperties` применяем `@Validated` и Bean Validation.
+Обязательные поля и границы задаём аннотациями, например `@NotNull`, `@Positive`,
+`@DurationMin`. Для составного правила, которое нельзя выразить готовым ограничением,
+используем именованную проверку с `@AssertTrue`. Не дублируем их через `Assert.isTrue`
+в конструкторе. Проверяем запуск контекста с допустимыми и ошибочными значениями.
+
 ### Порядок настроек
 
 Во всех сервисах в `application.yaml` и файлах профилей `application-*.yaml`

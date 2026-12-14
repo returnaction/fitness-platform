@@ -41,6 +41,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestComponent;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.TaskScheduler;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -55,6 +56,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @Testcontainers
 @SpringBootTest
 @ActiveProfiles("test")
+@MockitoBean(types = TaskScheduler.class)
 @Import(DeviceRegistrationIntegrationTest.ConcurrentRequests.class)
 class DeviceRegistrationIntegrationTest {
 
@@ -286,6 +288,19 @@ class DeviceRegistrationIntegrationTest {
         }
     }
 
+    @Test
+    void replayExpiresWhileWaitingForRowLock() throws Exception {
+        Instant expiresAt = deviceRegistrationService.issueRegistrationChallenge(user, key).response().expiresAt();
+        when(clock.instant()).thenReturn(expiresAt.minusMillis(50));
+        try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            var pending = concurrentRequests.lockUntilExpiry(user, key, executor, expiresAt);
+            assertThatThrownBy(() -> pending.get(5, SECONDS))
+                .hasCauseInstanceOf(RegistrationChallengeExpiredException.class);
+            assertThat(issueCount()).isOne();
+            verify(registrationChallengeGenerator).generate();
+        }
+    }
+
     private int issueCount() {
         return jdbcTemplate.queryForObject("select count(*) from device_registration_challenges where user_id = ?",
             Integer.class, user);
@@ -343,6 +358,20 @@ class DeviceRegistrationIntegrationTest {
                 update device_registration_challenges set consumed_at = ?, device_id = ?
                  where user_id = ? and idempotency_key = ?
                 """, Timestamp.from(NOW), device, user, key)).isOne();
+        }
+
+        /** Удерживает строку без погашения, пока повтор не дойдёт до FOR SHARE. */
+        @Transactional
+        public Future<RegistrationChallengeResult> lockUntilExpiry(UUID user, UUID key, ExecutorService executor,
+                                                                    Instant expiresAt) {
+            jdbcTemplate.queryForObject("""
+                select id from device_registration_challenges
+                 where user_id = ? and idempotency_key = ? for update
+                """, UUID.class, user, key);
+            var pending = executor.submit(() -> deviceRegistrationService.issueRegistrationChallenge(user, key));
+            awaitLock("transactionid");
+            when(clock.instant()).thenReturn(expiresAt);
+            return pending;
         }
 
         private void awaitLock(String type) {

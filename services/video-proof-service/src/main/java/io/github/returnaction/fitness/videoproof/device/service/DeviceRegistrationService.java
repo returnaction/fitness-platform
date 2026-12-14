@@ -36,13 +36,15 @@ public class DeviceRegistrationService {
     /** После блокировки игрока проверяет повтор до применения общей для его устройств квоты. */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public RegistrationChallengeResult issueRegistrationChallenge(UUID userId, UUID idempotencyKey) {
-        deviceRegistrationChallengeRepo.lockPlayer(userId.getMostSignificantBits() ^ userId.getLeastSignificantBits());
+        // Для advisory lock нужен общий для всех экземпляров 64-битный ключ игрока.
+        long lockKey = userId.getMostSignificantBits() ^ userId.getLeastSignificantBits();
+        deviceRegistrationChallengeRepo.lockPlayer(lockKey);
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         int limit = deviceRegistrationProperties.maxRequestsPerHour();
         RegistrationChallengeRow row = deviceRegistrationChallengeRepo.findChallengeAndQuota(
             userId, idempotencyKey, now.minus(WINDOW), limit);
         if (row.getId() != null) {
-            return replay(row, now);
+            return replay(row);
         }
         if (row.getRequestCount() >= limit) {
             Duration wait = Duration.between(now, row.getOldestRequestAt().plus(WINDOW));
@@ -58,11 +60,12 @@ public class DeviceRegistrationService {
     }
 
     /** Погашение имеет приоритет над истечением срока до удаления строки. */
-    private RegistrationChallengeResult replay(RegistrationChallengeRow row, Instant now) {
+    private RegistrationChallengeResult replay(RegistrationChallengeRow row) {
         if (row.getConsumedAt() != null) {
             throw new RegistrationChallengeConsumedException();
         }
-        if (!now.isBefore(row.getExpiresAt())) {
+        // Пока FOR SHARE ждал завершения регистрации, срок мог истечь.
+        if (!clock.instant().isBefore(row.getExpiresAt())) {
             throw new RegistrationChallengeExpiredException();
         }
         return new RegistrationChallengeResult(

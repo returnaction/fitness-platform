@@ -169,6 +169,10 @@ server does not make separate servers fault tolerant.
   then service settings. Omit unused blocks. Leave one blank line between
   top-level blocks and none between `datasource`, `jpa` and `liquibase`.
   Check the order inside `spring` and match the service env sections to YAML.
+- For typed Spring settings, use `@Validated` and Bean Validation constraints
+  instead of constructor checks with `Assert.isTrue`. Follow the
+  [Spring guidance](docs/agents/knowledge/spring/execution.md) for time checks
+  after lock waits and tests that identify the specific scheduled method.
 - Follow the [service port map](services/README.md#порты-сервисов).
   Use one HTTP port for API and Actuator. Keep local-only probes off public routes.
   Set `server.address` to `127.0.0.1` in each internal service's

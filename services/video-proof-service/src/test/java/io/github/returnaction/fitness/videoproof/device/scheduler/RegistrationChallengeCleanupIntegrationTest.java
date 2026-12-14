@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.TaskScheduler;
 import org.springframework.scheduling.config.FixedDelayTask;
 import org.springframework.scheduling.config.ScheduledTaskHolder;
 import org.springframework.test.context.ActiveProfiles;
@@ -38,6 +39,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 /** Проверяет очистку в отдельных транзакциях на общей PostgreSQL. */
 @Testcontainers
 @ActiveProfiles("test")
+@MockitoBean(types = TaskScheduler.class)
 @SpringBootTest(properties = {
     "video-proof.device-registration.cleanup-batch-size=2",
     "video-proof.device-registration.cleanup-interval=17m",
@@ -90,11 +92,14 @@ class RegistrationChallengeCleanupIntegrationTest {
 
     @Test
     void schedulesCleanupWithConfiguredDelay(@Autowired ScheduledTaskHolder tasks) {
-        assertThat(tasks.getScheduledTasks()).singleElement().satisfies(scheduled -> {
-            FixedDelayTask task = (FixedDelayTask) scheduled.getTask();
-            assertThat(task.getInitialDelayDuration()).isEqualTo(Duration.ofMinutes(17));
-            assertThat(task.getIntervalDuration()).isEqualTo(Duration.ofMinutes(17));
-        });
+        String cleanupMethod = RegistrationChallengeCleanupJob.class.getName() + ".deleteExpiredChallenges";
+        assertThat(tasks.getScheduledTasks())
+            .filteredOn(scheduled -> cleanupMethod.equals(scheduled.toString()))
+            .singleElement().satisfies(scheduled -> {
+                FixedDelayTask task = (FixedDelayTask) scheduled.getTask();
+                assertThat(task.getInitialDelayDuration()).isEqualTo(Duration.ZERO);
+                assertThat(task.getIntervalDuration()).isEqualTo(Duration.ofMinutes(17));
+            });
     }
 
     @Test

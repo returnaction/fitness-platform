@@ -18,8 +18,7 @@ public class RegistrationChallengeCleanupJob {
     private final Clock clock;
 
     /** Граница одна на весь запуск. Репозиторий фиксирует каждую партию отдельно. */
-    @Scheduled(initialDelayString = "${video-proof.device-registration.cleanup-interval}",
-        fixedDelayString = "${video-proof.device-registration.cleanup-interval}")
+    @Scheduled(fixedDelayString = "${video-proof.device-registration.cleanup-interval}")
     public void deleteExpiredChallenges() {
         Instant cutoff = clock.instant().minus(deviceRegistrationProperties.retention()).truncatedTo(ChronoUnit.MICROS);
         int batchSize = deviceRegistrationProperties.cleanupBatchSize();
