@@ -104,10 +104,10 @@ public final class ChallengeAccessClient {
         Instant serverTime = toInstant(response.getServerTime());
         switch (response.getDecision()) {
             case ALLOWED -> {
-                if (!response.hasDeadlineAt() || !toInstant(response.getDeadlineAt()).isAfter(serverTime)) {
+                if (!response.hasChallengeId() || !response.hasDeadlineAt()
+                        || !toInstant(response.getDeadlineAt()).isAfter(serverTime)) {
                     throw new ChallengeUnavailableException();
                 }
-                validateChallengeId(response.getChallengeId());
             }
             case UNAVAILABLE, DEADLINE_PASSED -> {
                 if (response.hasDeadlineAt() || response.hasChallengeId()) {
@@ -117,17 +117,6 @@ public final class ChallengeAccessClient {
             default -> throw new ChallengeUnavailableException();
         }
         return response;
-    }
-
-    /** В ответе gRPC ожидаем полный UUID турнира. */
-    private static void validateChallengeId(String id) {
-        try {
-            if (!UUID.fromString(id).toString().equalsIgnoreCase(id)) {
-                throw new ChallengeUnavailableException();
-            }
-        } catch (IllegalArgumentException failure) {
-            throw new ChallengeUnavailableException(failure);
-        }
     }
 
     /** Instant допускает более широкий диапазон и нормализует лишние наносекунды. */

@@ -147,6 +147,13 @@ class ChallengeAccessClientIntegrationTest {
     }
 
     @Test
+    void preparationChecksChallengeIdPresenceWithoutParsingIt() {
+        challenge.reply = ALLOWED.toBuilder().setChallengeId("unused-in-preparation").build();
+
+        assertThat(client.checkTaskAccess(PLAYER, TASK, null)).isEqualTo(challenge.reply);
+    }
+
+    @Test
     void mapsOnlyNotFoundToMissingTask() {
         challenge.status = Status.NOT_FOUND;
         assertThatThrownBy(() -> client.checkTaskAccess(PLAYER, TASK, null))
@@ -193,7 +200,7 @@ class ChallengeAccessClientIntegrationTest {
             ALLOWED.toBuilder().clearServerTime().build(),
             ALLOWED.toBuilder().clearDeadlineAt().build(),
             ALLOWED.toBuilder().clearChallengeId().build(),
-            ALLOWED.toBuilder().setChallengeId("1-2-3-4-5").build(),
+            ALLOWED.toBuilder().setDecision(TaskAccessDecision.UNAVAILABLE).clearDeadlineAt().build(),
             ALLOWED.toBuilder().setDeadlineAt(ALLOWED.getServerTime()).build(),
             ALLOWED.toBuilder().setServerTime(Timestamp.newBuilder().setNanos(-1)).build(),
             ALLOWED.toBuilder().setServerTime(Timestamp.newBuilder().setNanos(1_000_000_000)).build(),
