@@ -25,7 +25,7 @@ class DeviceRegistrationKeysTest {
     private val challenge = ByteArray(32) { it.toByte() }
     private val id = UUID.randomUUID()
     private val owner = "instrumentation-boris-$id"
-    private val keys = DeviceRegistrationKeys
+    private val keys = DeviceRegistrationKeys.android
     private val cleanup = mutableSetOf<String>()
     private val codec = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
 
@@ -116,8 +116,8 @@ class DeviceRegistrationKeysTest {
                 .build())
             generateKey()
         }
-        assertTrue(runCatching { keys.hasKey(owner, id) }.exceptionOrNull() is ClassCastException)
-        assertTrue(runCatching { keys.prepare(owner, id, challenge, Long.MAX_VALUE) }.exceptionOrNull() is ClassCastException)
+        assertTrue(runCatching { keys.hasKey(owner, id) }.exceptionOrNull() is IllegalStateException)
+        assertTrue(runCatching { keys.prepare(owner, id, challenge, Long.MAX_VALUE) }.exceptionOrNull() is IllegalStateException)
         assertEquals("AES", store.getKey(alias, null).algorithm)
     }
 

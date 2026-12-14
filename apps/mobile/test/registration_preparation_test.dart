@@ -5,11 +5,13 @@ import 'package:dio/dio.dart';
 import 'package:fitness_app/core/network/identity_api_client.dart';
 import 'package:fitness_app/core/network/identity_api_error.dart';
 import 'package:fitness_app/core/security/token_storage.dart';
+import 'package:fitness_app/features/auth/auth_controller.dart';
 import 'package:fitness_app/features/auth/auth_repository.dart';
 import 'package:fitness_app/features/auth/model/session_tokens.dart';
 import 'package:fitness_app/features/auth/session_operation_coordinator.dart';
 import 'package:fitness_app/features/video_proof/registration_preparation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:uuid/uuid.dart';
 
@@ -36,7 +38,10 @@ void main() {
   late Gateway gateway;
   late AuthRepository auth;
   late IdentityApiClient api;
+  late ProviderContainer container;
   late RegistrationPreparation preparation;
+  RegistrationPreparation current() =>
+      container.read(deviceRegistrationsProvider).current;
   late Future<Object?> Function(MethodCall) native;
   late List<MethodCall> calls;
   final unavailable = throwsA(isA<RegistrationPreparationException>());
@@ -52,7 +57,14 @@ void main() {
       SessionTokens(accessToken: token('boris'), refreshToken: 'refresh'),
     );
     auth = AuthRepository(api, storage, SessionOperationCoordinator());
-    preparation = RegistrationPreparation(api, auth);
+    container = ProviderContainer(
+      overrides: [
+        identityApiClientProvider.overrideWithValue(api),
+        authRepositoryProvider.overrideWithValue(auth),
+      ],
+    );
+    addTearDown(container.dispose);
+    preparation = current();
     native = (_) async => proof;
     calls = [];
     messenger.setMockMethodCallHandler(channel, (call) {
@@ -67,7 +79,7 @@ void main() {
     () async {
       final results = await Future.wait([
         preparation.prepare(),
-        preparation.prepare(),
+        current().prepare(),
       ]);
       final request = gateway.requests.single;
       expect(
@@ -94,6 +106,65 @@ void main() {
     },
   );
 
+  test(
+    'reopening a screen during preparation joins the in-flight call',
+    () async {
+      final subscription = container.listen(
+        deviceRegistrationsProvider,
+        (_, _) {},
+      );
+      final pending = Completer<ResponseBody>();
+      gateway.pending = pending;
+      final first = preparation.prepare();
+      await gateway.sent.future;
+      subscription.close();
+      await container.pump();
+      final second = current().prepare();
+      pending.complete(response(201, reply));
+      final results = await Future.wait([first, second]);
+      expect(results.first, same(results.last));
+      expect(gateway.requests, hasLength(1));
+      expect(calls, hasLength(1));
+    },
+  );
+
+  test('cancel and reopen respects Retry-After, a new account starts independently', () async {
+    gateway.responses.add(response(429, {}, retry: 60));
+    await expectLater(
+      preparation.prepare(),
+      throwsA(isA<IdentityApiException>()),
+    );
+    preparation.cancel();
+    await expectLater(current().prepare(), unavailable);
+    expect(gateway.requests, hasLength(1));
+    gateway.responses.add(
+      response(200, {'accessToken': token('anna'), 'refreshToken': 'next'}),
+    );
+    await auth.login(email: 'anna@example.test', password: 'test');
+    await current().prepare();
+    expect(gateway.keys.toSet(), hasLength(2));
+    expect(calls.single.arguments['accountId'], 'anna');
+  });
+
+  test(
+    'cancel and retry after lost response retains the original key',
+    () async {
+      final pending = Completer<ResponseBody>();
+      gateway.pending = pending;
+      final first = preparation.prepare();
+      await gateway.sent.future;
+      preparation.cancel();
+      pending.complete(response(201, reply));
+      await expectLater(first, unavailable);
+      gateway.pending = null;
+      gateway.responses.add(response(200, reply));
+      await current().prepare();
+      expect(gateway.keys, hasLength(2));
+      expect(gateway.keys.first, gateway.keys.last);
+      expect(calls, hasLength(1));
+    },
+  );
+
   test('lost challenge response retries the same issuance', () async {
     final pending = Completer<ResponseBody>();
     gateway.pending = pending;
@@ -110,7 +181,7 @@ void main() {
     expect(calls, isEmpty);
     final retry = Completer<ResponseBody>();
     gateway.pending = retry;
-    final retried = preparation.prepare();
+    final retried = current().prepare();
     await gateway.retrySent.future;
     expect(gateway.keys.first, gateway.keys.last);
     retry.complete(response(200, issued[gateway.keys.last]!));
@@ -218,6 +289,8 @@ void main() {
     for (final invalid in [
       {'registrationChallengeId': 'bad'},
       {'challenge': null},
+      {'challenge': '${challenge.substring(0, 42)}!'},
+      {'challenge': '${challenge.substring(0, 40)}%3D'},
       {'challenge': '$challenge='},
       {'challenge': challenge.substring(1)},
       {'challenge': '${challenge.substring(0, 42)}t'},
@@ -324,7 +397,7 @@ void main() {
         );
         await auth.login(email: 'anna@example.test', password: 'test');
         native = (_) async => proof;
-        await RegistrationPreparation(api, auth).prepare();
+        await current().prepare();
         expect(calls.map((call) => call.arguments['accountId']), [
           'boris',
           'anna',

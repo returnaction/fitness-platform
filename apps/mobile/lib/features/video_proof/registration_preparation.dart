@@ -1,11 +1,42 @@
-import 'dart:convert';
-
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/network/identity_api_client.dart';
 import '../../core/network/identity_api_error.dart';
+import '../auth/auth_controller.dart';
 import '../auth/auth_repository.dart';
+import 'registration_challenge.dart';
+
+/// Живёт в контейнере приложения, поэтому закрытие экрана не сбрасывает повтор и Retry-After.
+final deviceRegistrationsProvider = Provider<DeviceRegistrations>((ref) {
+  final registrations = DeviceRegistrations._(
+    ref.watch(identityApiClientProvider),
+    ref.watch(authRepositoryProvider),
+  );
+  ref.onDispose(registrations._dispose);
+  return registrations;
+});
+
+class DeviceRegistrations {
+  DeviceRegistrations._(this._api, this._auth);
+
+  final AuthApiClient _api;
+  final AuthRepository _auth;
+  RegistrationPreparation? _current;
+
+  RegistrationPreparation get current {
+    final previous = _current;
+    if (previous != null && previous._generation == _auth.sessionGeneration) {
+      if (!previous._cancelled) return previous;
+      // Отмена ожидания не отменяет выдачу на сервере.
+      return _current = RegistrationPreparation._(_auth, previous._request);
+    }
+    return _current = RegistrationPreparation._(_auth, _ChallengeRequest(_api));
+  }
+
+  void _dispose() => _current?.cancel();
+}
 
 class PreparedRegistration {
   const PreparedRegistration._(
@@ -31,19 +62,15 @@ class RegistrationPreparationException implements Exception {
   final String message;
 }
 
-/// Один экземпляр на попытку регистрации. Повторы используют тот же ключ
-/// идемпотентности до ответа 410, включая повтор после потери ответа.
 class RegistrationPreparation {
-  RegistrationPreparation(this._api, this._auth)
+  RegistrationPreparation._(this._auth, this._request)
     : _generation = _auth.sessionGeneration;
 
   static const _channel = MethodChannel('fitness/device_registration');
-  final AuthApiClient _api;
   final AuthRepository _auth;
+  final _ChallengeRequest _request;
   final int _generation;
-  String _requestKey = const Uuid().v4();
   Future<PreparedRegistration>? _pending;
-  DateTime? _retryAt;
   bool _cancelled = false;
 
   void cancel() => _cancelled = true;
@@ -72,81 +99,52 @@ class RegistrationPreparation {
   Future<PreparedRegistration> _prepare() async {
     _checkSession();
     try {
-      final retryAt = _retryAt;
-      if (retryAt != null && DateTime.now().isBefore(retryAt)) {
-        throw RegistrationPreparationException(
-          'Try again in ${retryAt.difference(DateTime.now()).inSeconds + 1} seconds.',
-        );
-      }
       final owner = await _auth.profileAccountId();
       _checkSession();
-      final response = await _auth.authenticatedRequest((token) {
+      final challenge = await _auth.authenticatedRequest((token) {
         _checkSession();
-        return _api.post(
-          '/api/v1/video-proof/devices/registration-challenges',
-          headers: {
-            'Authorization': 'Bearer $token',
-            'Idempotency-Key': _requestKey,
-          },
-        );
+        return _request.fetch(token);
       });
       _checkSession();
-      final id = response['registrationChallengeId'];
-      final encoded = response['challenge'];
-      final expiry = response['expiresAt'];
-      if (response.length != 3 ||
-          id is! String ||
-          !Uuid.isValidUUID(fromString: id) ||
-          encoded is! String ||
-          !RegExp(r'^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$').hasMatch(encoded) ||
-          expiry is! String ||
-          !RegExp(r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$')
-              .hasMatch(expiry)) {
-        throw const FormatException('Invalid registration challenge.');
-      }
-      final expiresAt = DateTime.tryParse(expiry);
-      if (expiresAt == null ||
-          !expiresAt.toIso8601String().startsWith(expiry.substring(0, 19))) {
-        throw const FormatException('Invalid challenge expiry.');
-      }
-      _checkExpiry(expiresAt);
-      final proof = await _channel.invokeMethod<Object>('prepare', {
+      _checkExpiry(challenge);
+      final proof = await _prepareDeviceKey(owner, challenge);
+      _checkExpiry(challenge);
+      return proof;
+    } finally {
+      // Не отдаём другому аккаунту ни ответ, ни ошибку предыдущей сессии.
+      _checkSession();
+    }
+  }
+
+  Future<PreparedRegistration> _prepareDeviceKey(
+    String owner,
+    RegistrationChallenge challenge,
+  ) async {
+    final Object? proof;
+    try {
+      proof = await _channel.invokeMethod<Object>('prepare', {
         'accountId': owner,
-        'registrationChallengeId': id,
-        'challenge': base64Url.decode('$encoded='),
-        'expiresAt': expiresAt.millisecondsSinceEpoch,
+        'registrationChallengeId': challenge.id,
+        'challenge': challenge.bytes,
+        'expiresAt': challenge.expiresAt.millisecondsSinceEpoch,
       });
-      _checkSession();
-      _checkExpiry(expiresAt);
-      if (proof case {
-        'certificateChain': List chain,
-        'signature': String signature,
-      }) {
-        if (chain.isNotEmpty &&
+    } on PlatformException catch (error) {
+      if (error.code == 'challenge_expired') throw _expired;
+      throw _unavailable;
+    }
+    if (proof
+        case {'certificateChain': List chain, 'signature': String signature}
+        when chain.isNotEmpty &&
             chain.length <= 10 &&
             chain.every((item) => item is String && item.isNotEmpty) &&
             signature.isNotEmpty) {
-          return PreparedRegistration._(
-            id,
-            List<String>.unmodifiable(chain),
-            signature,
-          );
-        }
-      }
-      throw _unavailable;
-    } on IdentityApiException catch (error) {
-      if (error.statusCode == 410) _requestKey = const Uuid().v4();
-      final seconds = error.retryAfterSeconds;
-      if (error.statusCode == 429 && seconds != null && seconds > 0) {
-        _retryAt = DateTime.now().add(Duration(seconds: seconds));
-      }
-      rethrow;
-    } on PlatformException catch (error) {
-      if (error.code == 'challenge_expired') _expired();
-      throw _unavailable;
-    } finally {
-      _checkSession();
+      return PreparedRegistration._(
+        challenge.id,
+        List<String>.unmodifiable(chain),
+        signature,
+      );
     }
+    throw _unavailable;
   }
 
   void _checkSession() {
@@ -156,18 +154,49 @@ class RegistrationPreparation {
     }
   }
 
-  void _checkExpiry(DateTime expiresAt) {
-    if (!DateTime.now().isBefore(expiresAt)) _expired();
+  void _checkExpiry(RegistrationChallenge challenge) {
+    if (!DateTime.now().isBefore(challenge.expiresAt)) throw _expired;
   }
 
-  Never _expired() {
-    // Часы телефона могут спешить. Только серверный 410 требует новой выдачи.
-    throw const RegistrationPreparationException(
-      'Challenge expired. Check your device clock and try again.',
-    );
-  }
+  static const _expired = RegistrationPreparationException(
+    'Challenge expired. Check your device clock and try again.',
+  );
 
   static const _unavailable = RegistrationPreparationException(
     'Could not use the device key. Try again.',
   );
+}
+
+/// Один ключ повтора на выдачу. Локальные часы телефона могут спешить,
+/// поэтому только ответ 410 от сервера разрешает начать новую выдачу.
+class _ChallengeRequest {
+  _ChallengeRequest(this._api);
+
+  final AuthApiClient _api;
+  String _key = const Uuid().v4();
+  DateTime? _retryAt;
+
+  Future<RegistrationChallenge> fetch(String token) async {
+    final wait = _retryAt?.difference(DateTime.now());
+    if (wait != null && wait > Duration.zero) {
+      final seconds = (wait.inMicroseconds / Duration.microsecondsPerSecond)
+          .ceil();
+      throw RegistrationPreparationException('Try again in $seconds seconds.');
+    }
+    final key = _key;
+    try {
+      final response = await _api.post(
+        '/api/v1/video-proof/devices/registration-challenges',
+        headers: {'Authorization': 'Bearer $token', 'Idempotency-Key': key},
+      );
+      return RegistrationChallenge.fromJson(response);
+    } on IdentityApiException catch (error) {
+      if (error.statusCode == 410 && key == _key) _key = const Uuid().v4();
+      final seconds = error.retryAfterSeconds;
+      if (error.statusCode == 429 && seconds != null && seconds > 0) {
+        _retryAt = DateTime.now().add(Duration(seconds: seconds));
+      }
+      rethrow;
+    }
+  }
 }

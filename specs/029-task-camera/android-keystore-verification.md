@@ -9,7 +9,7 @@
 ## От запроса до подписи
 
 1. [RegistrationPreparation](../../apps/mobile/lib/features/video_proof/registration_preparation.dart) представляет одну попытку. Владелец определяется через `profileAccountId()` только для выбора локальных данных. За Bearer и однократное обновление по 401 отвечает [AuthRepository](../../apps/mobile/lib/features/auth/auth_repository.dart). Через [существующий HTTP-клиент](../../apps/mobile/lib/core/network/identity_api_client.dart) уходит POST registration-challenges без тела.
-2. Одновременные вызовы одной попытки получают общий Future. При таймауте, 503 и 429 повтор использует прежний Idempotency-Key. При 429 учитывается Retry-After. Только при HTTP 410 следующий вызов использует новый UUID. Локальное истечение срока сохраняет ключ повтора на случай неверных часов. Автоматического цикла нет. Ключ повтора живёт в памяти экземпляра.
+2. Одновременные вызовы одной попытки получают общий Future. При таймауте, 503 и 429 повтор использует прежний Idempotency-Key. При 429 учитывается Retry-After. Только при HTTP 410 следующий вызов использует новый UUID. Локальное истечение срока сохраняет ключ повтора на случай неверных часов. Автоматического цикла нет. Ключ повтора и срок ожидания хранятся в памяти текущей сессии в контейнере Riverpod. При завершении процесса это состояние теряется.
 3. До вызова Android проверяются поля выдачи, формат UUID, каноническое представление 32 байт и срок UTC. После ожидания очереди Kotlin проверяет время перед доступом к паре. Dart отбрасывает просроченный результат. Окончательное решение о сроке принимает сервер. Расхождение часов телефона и сервера может привести к локальному отказу.
 4. [MainActivity](../../apps/mobile/android/app/src/main/kotlin/io/github/returnaction/fitness/mobile/MainActivity.kt) подключает отдельную фоновую очередь `fitness/device_registration` и снимает обработчик при очистке движка. Существующий `fitness/profile_storage` сохранён. Нет метода подписи произвольных данных.
 5. [DeviceRegistrationKeys](../../apps/mobile/android/app/src/main/kotlin/io/github/returnaction/fitness/mobile/DeviceRegistrationKeys.kt) сериализует доступ в процессе приложения. Проверка `hasKey` открывает ключ и инициализирует подпись без генерации. При подготовке свободный alias получает пару EC secp256r1 с PURPOSE_SIGN, SHA-256 и исходными байтами challenge в [setAttestationChallenge](https://developer.android.com/reference/android/security/keystore/KeyGenParameterSpec.Builder#setAttestationChallenge(byte[])). Существующая запись открывается для подписи. Ошибка чтения, генерации или подписи не вызывает удаления или автоматической замены.
@@ -21,7 +21,7 @@ Alias имеет вид `fitness.video.registration.v1.<Base64URL(SHA-256(UTF-8(
 
 Отмена и смена сессии препятствуют выдаче результата. Уже начавшийся вызов Android может завершиться и оставить ключ исходного владельца. Автоматической очистки таких ключей нет. Удалять их без сведений об активных регистрациях и незавершённых записях небезопасно.
 
-## Матрица проверок
+## Матрица проверок исходного коммита c2a8ba1
 
 | Сценарии | Проверка и результат |
 | --- | --- |
@@ -35,7 +35,7 @@ Alias имеет вид `fitness.video.registration.v1.<Base64URL(SHA-256(UTF-8(
 | E01–E06, E09 | Результаты команд ниже. |
 | E07–E08 | Обработчик профиля сохранён по diff, Flutter-тесты профиля прошли с подменой flush. Отдельного вызова нативного flush на телефоне не было. Проверены места обработки ошибок, отсутствие логирования в новом коде и строковое представление результата. Полный системный журнал не собирали. |
 
-## Сборка и устройства
+## Сборка и устройства исходного коммита c2a8ba1
 
 - Из apps/mobile прошли `flutter pub get`, `flutter analyze` без замечаний, `flutter test` (220, в том числе 15 новых), `flutter build apk --debug`. Отдельный прогон нового файла — 15 из 15.
 - Из apps/mobile/android прошли задачи `gradlew.bat :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest` и `:app:signingReport`. JVM — 4 из 4 без пропусков. Новые зависимости только для тестов — JUnit 4.13.2 и AndroidX Test Runner 1.6.2. Версии инструментов не меняли. Предупреждения сборки касались Kotlin Android plugin, SDK XML и native access JDK.
@@ -63,6 +63,14 @@ foreach ($phase in 'create','read') {
 - Code reviewer, registration_preparation.dart 161–169. Спешащие часы расходовали квоту при повторе. Принято. Тест проверяет локальный отказ, прежний UUID до 410 и новый UUID после него.
 - Test engineer и security reviewer, DeviceRegistrationKeysTest.kt 49–51, 84–89, а при повторной проверке также проверка срока. Принято. Сравнения через boolean исключают печать цепочек, подписи и материала ключа при ошибке JUnit. Повторно собран и выполнен androidTest.
 - Test engineer, DeviceRegistrationKeysTest.kt 96–110 и registration_preparation_test.dart 98–124. Принято. Добавлены отдельные проверки B10 и потери ответа A02/A06, уточнено исключение непригодной записи. Ограничение E07 указано в матрице.
+
+## Исправления после ревью c2a8ba1
+
+- В одном контейнере приложения экран получает попытку через `ref.read(deviceRegistrationsProvider).current`. Повторное открытие во время запроса возвращает ту же операцию. Для явной отмены есть `cancel()`. Повтор после отмены сохраняет Idempotency-Key и срок Retry-After. При смене поколения сессии создаётся независимая попытка. Закрытие одного из двух экранов само по себе не отменяет общую команду.
+- [RegistrationChallenge](../../apps/mobile/lib/features/video_proof/registration_challenge.dart) проверяет ответ сервера. Для 32 байт проверяется точное совпадение исходной строки с результатом обратного кодирования Base64URL без дополнения.
+- [DeviceRegistrationChannel](../../apps/mobile/android/app/src/main/kotlin/io/github/returnaction/fitness/mobile/DeviceRegistrationChannel.kt) разбирает сообщения Flutter. Чтение и генерация пары остаются в одном общем для движков экземпляре DeviceRegistrationKeys. Вызов getKey возвращает ключ либо отсутствие. При исключении или неподходящем типе записи клиент сообщает об ошибке без генерации.
+- [JVM-тесты чтения](../../apps/mobile/android/app/src/test/kotlin/io/github/returnaction/fitness/mobile/DeviceRegistrationKeysReadTest.kt) воспроизводят ошибку чтения через подмену функции, проверяют отсутствие генерации и доступ к тому же ключу после восстановления чтения. Отдельно проверяется отсутствие записи. Тест с AES на Android проверяет только неподходящий тип записи.
+- После исправлений прошли flutter analyze, 223 теста Flutter, включая 18 тестов подготовки регистрации, и 6 тестов Kotlin/JVM. Контракт OpenAPI проверен для 14 операций, совпали 13 векторов Kotlin и Java. Gradle собрал debug APK приложения и APK инструментальных тестов. Прогоны на Samsung и эмуляторе выше относятся к исходному коммиту. После изменений на устройствах тесты не запускались.
 
 ## Что осталось
 

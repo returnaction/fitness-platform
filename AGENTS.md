@@ -85,7 +85,8 @@ were accepted through c13d4b0, including the Challenge migration from T013.
 [T008.1](specs/029-task-camera/registration-challenge-verification.md) was accepted through 2b43bf3.
 [T008.2](specs/029-task-camera/attestation-verification.md) was accepted through bb9d38b.
 [T008.3](specs/029-task-camera/device-registration-verification.md) was accepted through 6f16378.
-[T008.4](specs/029-task-camera/android-keystore-verification.md) was verified on the emulator and Samsung and awaits user review.
+[T008.4](specs/029-task-camera/android-keystore-verification.md) was revised after c2a8ba1 and awaits user review.
+The emulator and Samsung runs covered c2a8ba1. Device checks of the revised code remain pending.
 T006, T008 and T013 remain open. Do not start T008.5 or other work without explicit user approval.
 
 [Completed specification 028 and Android verification](specs/028-my-tasks/verification.md).

@@ -18,7 +18,7 @@ class MainActivity : FlutterActivity() {
             "fitness/device_registration",
             StandardMethodCodec.INSTANCE,
             messenger.makeBackgroundTaskQueue(),
-        ).also { it.setMethodCallHandler(DeviceRegistrationKeys) }
+        ).also { it.setMethodCallHandler(DeviceRegistrationChannel) }
         // Same default data preferences as pinned flutter_secure_storage 11.0.0.
         // Keep this aligned if the plugin version or storageNamespace changes.
         val preferences = applicationContext.getSharedPreferences("FlutterSecureStorage", MODE_PRIVATE)
