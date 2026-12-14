@@ -6,80 +6,61 @@ import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Build
-import android.os.Handler
-import kotlin.concurrent.thread
+import java.nio.ByteBuffer
 
-/** AudioRecord returns PCM even when Android has silenced this client. */
-internal class CaptureMicrophone(
-    private val audio: AudioManager,
-    private val main: Handler,
-    private val onFirstAudio: () -> Unit,
-    private val onFailure: () -> Unit,
-) {
-    @Volatile private var closed = false
+/** The encoder thread owns the recorder. The main thread can interrupt a pending read. */
+internal class CaptureMicrophone(private val audio: AudioManager) {
     private var recorder: AudioRecord? = null
+    @Volatile private var stopped = false
 
     @SuppressLint("MissingPermission")
+    @Synchronized
     fun start() {
-        thread(name = "capture-microphone") {
-            try {
-                val format = AudioFormat.Builder()
-                    .setSampleRate(48_000)
-                    .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .build()
-                val input = AudioRecord.Builder()
-                    .setAudioSource(MediaRecorder.AudioSource.CAMCORDER)
-                    .setAudioFormat(format)
-                    .build()
-                try {
-                    if (startInput(input)) read(input)
-                } finally {
-                    detachInput()
-                    input.release()
-                }
-            } catch (_: RuntimeException) {
-                if (!closed) main.post { if (!closed) onFailure() }
-            }
-        }
+        if (stopped) return
+        val format = AudioFormat.Builder()
+            .setSampleRate(SAMPLE_RATE)
+            .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+            .build()
+        // Reserve one second of PCM while the encoder commits a part to private storage.
+        recorder = AudioRecord.Builder()
+            .setAudioSource(MediaRecorder.AudioSource.CAMCORDER)
+            .setAudioFormat(format)
+            .setBufferSizeInBytes(SAMPLE_RATE * Short.SIZE_BYTES)
+            .build()
+        recorder!!.startRecording()
     }
 
-    @Synchronized
-    private fun startInput(input: AudioRecord): Boolean {
-        if (closed) return false
-        input.startRecording()
-        recorder = input
-        return true
-    }
-
-    @Synchronized
-    private fun detachInput() {
-        recorder = null
-    }
-
-    private fun read(input: AudioRecord) {
-        val samples = ShortArray(960) // 20 ms, private to this capture.
-        var first = true
-        while (!closed) {
-            check(input.recordingState == AudioRecord.RECORDSTATE_RECORDING)
-            check(input.read(samples, 0, samples.size) > 0)
-            check(!audio.isMicrophoneMute)
-            if (Build.VERSION.SDK_INT >= 29) check(input.activeRecordingConfiguration?.isClientSilenced != true)
-            if (first) {
-                first = false
-                main.post { if (!closed) onFirstAudio() }
-            }
-        }
+    /** Read up to 20 ms of PCM directly into the AAC input buffer. */
+    fun read(buffer: ByteBuffer): Int {
+        if (stopped) return 0
+        val input = checkNotNull(recorder)
+        val count = input.read(buffer, minOf(buffer.capacity(), SAMPLE_RATE / 50 * Short.SIZE_BYTES))
+        if (stopped) return 0
+        check(count > 0 && input.recordingState == AudioRecord.RECORDSTATE_RECORDING)
+        // Android may silently supply PCM even when another app has taken the microphone.
+        check(!audio.isMicrophoneMute)
+        if (Build.VERSION.SDK_INT >= 29) check(input.activeRecordingConfiguration?.isClientSilenced != true)
+        return count
     }
 
     @Synchronized
     fun stop() {
-        closed = true
-        // Unblock a pending read. Only the reader releases the recorder.
+        stopped = true
         try {
             recorder?.stop()
         } catch (_: IllegalStateException) {
             // The input has already disconnected.
         }
+    }
+
+    @Synchronized
+    fun release() {
+        recorder?.release()
+        recorder = null
+    }
+
+    companion object {
+        const val SAMPLE_RATE = 48_000
     }
 }

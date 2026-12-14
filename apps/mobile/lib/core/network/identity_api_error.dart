@@ -4,6 +4,7 @@ class IdentityApiException implements Exception {
     required this.code,
     required this.message,
     this.retryAfterSeconds,
+    this.expectedPartNumber,
     this.details = const [],
     this.requestId,
   });
@@ -12,6 +13,7 @@ class IdentityApiException implements Exception {
   final String? code;
   final String message;
   final int? retryAfterSeconds;
+  final int? expectedPartNumber;
   final List<ApiFieldError> details;
   final String? requestId;
 

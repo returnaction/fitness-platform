@@ -92,6 +92,8 @@ class _Api extends Fake implements IdentityApiClient {
   Future<_Response> Function()? lookup;
   Future<_Response> Function()? start;
   Future<_Response> Function()? complete;
+  Future<_Response> Function(Map)? commitment;
+  Future<_Response> Function()? finalPrompt;
   bool offline = false;
   String? abortError;
   String state = 'CAPTURING';
@@ -143,6 +145,15 @@ class _Api extends Fake implements IdentityApiClient {
       calls.add('complete');
       expectSync(data, {'signature': 'signed-complete'});
       return complete == null ? _complete : await complete!();
+    }
+    if (path == '$_path/$_attempt/commitments') {
+      calls.add('part${(data as Map)['partNumber']}');
+      return commitment!(data);
+    }
+    if (path == '$_path/$_attempt/final-prompt') {
+      calls.add('final');
+      expectSync(data, {'signature': 'signed-final-prompt-1'});
+      return finalPrompt!();
     }
     expectSync(path, '$_path/$_attempt/abort');
     calls.add('abort');
@@ -210,6 +221,11 @@ void main() {
   late int expectedStartMs, expectedTaskMs;
   late bool missingKey;
   late int signedReads;
+  const parts = MethodChannel('fitness/capture_parts');
+  late int next, latest;
+  late List<int> acked;
+  late List<String> interrupted;
+  late int deleted;
   setUp(() {
     auth = _Auth();
     api = _Api();
@@ -222,7 +238,54 @@ void main() {
     expectedTaskMs = 60000;
     missingKey = false;
     signedReads = 0;
+    next = -1;
+    latest = -2;
+    acked = [];
+    deleted = 0;
+    interrupted = [];
+    messenger.setMockMethodCallHandler(parts, (call) async {
+      expectSync(call.arguments['accountId'], 'test-owner');
+      if (call.method == 'storedAttempts') {
+        return [
+          for (final id in interrupted)
+            {
+              'attemptId': id,
+              'taskId': _task,
+              'deviceId': _device,
+              'registrationChallengeId': _key,
+            },
+        ];
+      }
+      expectSync(call.arguments['registrationChallengeId'], _key);
+      expectSync(call.arguments['deviceId'], _device);
+      expectSync(call.arguments['taskId'], _task);
+      if (call.method == 'interruptedAttempts') return interrupted;
+      expectSync(call.arguments['attemptId'], _attempt);
+      switch (call.method) {
+        case 'nextPart':
+          return next > latest
+              ? null
+              : {'partNumber': next, 'signature': 'recorded-$next'};
+        case 'latestPartNumber':
+          return latest;
+        case 'rewindParts':
+          next = call.arguments['partNumber'] as int;
+        case 'ackPart':
+          expectSync(call.arguments['partNumber'], next);
+          acked.add(next++);
+        case 'deleteParts':
+          deleted++;
+        default:
+          throw StateError(call.method);
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(parts, null));
+    var finalSignatures = 0;
     messenger.setMockMethodCallHandler(signatures, (call) async {
+      if (call.method == 'final-prompt') {
+        return 'signed-final-prompt-${++finalSignatures}';
+      }
       expectSync(call.arguments['accountId'], 'test-owner');
       expectSync(call.arguments['registrationChallengeId'], _key);
       expectSync(call.arguments['deviceId'], _device);
@@ -240,6 +303,11 @@ void main() {
     messenger.setMockMethodCallHandler(camera, (call) async {
       native.add(call.method);
       if (call.method == 'beginCapture') {
+        expectSync(call.arguments['accountId'], 'test-owner');
+        expectSync(call.arguments['registrationChallengeId'], _key);
+        expectSync(call.arguments['deviceId'], _device);
+        expectSync(call.arguments['taskId'], _task);
+        expectSync(call.arguments['attemptId'], _attempt);
         expectSync(call.arguments['captureSettings'], api.settings);
         expectSync(call.arguments['startBudgetMs'], expectedStartMs);
         expectSync(call.arguments['taskBudgetMs'], expectedTaskMs);
@@ -283,6 +351,329 @@ void main() {
     controller.start();
     await tester.pump();
   }
+
+  _Response accepted(Map part, {int ageMs = 0}) => (
+    status: 200,
+    body: {
+      'attemptId': _attempt,
+      'partNumber': part['partNumber'],
+      'serverTime': _opened,
+      'receivedAt': DateTime.parse(_opened)
+          .subtract(Duration(milliseconds: ageMs))
+          .toIso8601String(),
+    },
+  );
+
+  const issued = (
+    status: 200,
+    body: <String, dynamic>{
+      'attemptId': _attempt,
+      'state': 'CAPTURING',
+      'serverTime': _opened,
+      'prompt': {
+        'promptId': 'c92705ee-9c89-490b-8ddb-30ad4b3b2587',
+        'phase': 'FINAL',
+        'action': 'TURN_HEAD_RIGHT',
+        'issuedAt': _opened,
+      },
+    },
+  );
+
+  Future<void> exercise(WidgetTester tester) async {
+    latest = -1;
+    api.commitment = (part) async => accepted(part);
+    api.finalPrompt = () async => issued;
+    await start(tester);
+    await controller.confirm();
+    await tester.pump(const Duration(seconds: 3));
+    expect(controller.stage, CaptureStage.exercise);
+    expect(acked, [-1]);
+  }
+
+  Future<void> closePart(WidgetTester tester) async {
+    latest++;
+    controller.partReady();
+    await tester.pump();
+  }
+
+  testWidgets('T011 system outage between POSTs invalidates the last ACK', (
+    tester,
+  ) async {
+    await exercise(tester);
+    await closePart(tester);
+    controller.connectionLost();
+    await controller.connectionRestored();
+    controller.finishExercise();
+    await tester.pump();
+    expect(api.calls, isNot(contains('final')));
+    await closePart(tester);
+    expect(controller.stage, CaptureStage.finalAction);
+    controller.dispose();
+    await tester.pump();
+  });
+
+  testWidgets(
+    'T011 late ACK cannot clear the system outage before onAvailable',
+    (tester) async {
+      await exercise(tester);
+      final delayed = Completer<_Response>();
+      api.commitment = (_) => delayed.future;
+      await closePart(tester);
+      controller.connectionLost();
+      delayed.complete(accepted({'partNumber': 0}));
+      await tester.pump();
+      controller.finishExercise();
+      api.commitment = (part) async => accepted(part);
+      await closePart(tester);
+      await controller.connectionRestored();
+      expect(api.calls, isNot(contains('final')));
+      await closePart(tester);
+      expect(controller.stage, CaptureStage.finalAction);
+      controller.dispose();
+      await tester.pump();
+    },
+  );
+
+  testWidgets('T011 outage during start gates FINAL on a later fragment', (
+    tester,
+  ) async {
+    api.settings['fragmentDurationSeconds'] = 7;
+    api.start = () async => throw const IdentityNetworkException();
+    api.commitment = (part) async => accepted(part);
+    api.finalPrompt = () async => issued;
+
+    await start(tester);
+    await closePart(tester);
+    await tester.pump(const Duration(seconds: 7));
+    await closePart(tester);
+    expect(acked, isEmpty);
+    api.start = () async => _initial;
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(acked, [-1, 0]);
+    await controller.confirm();
+    await tester.pump(const Duration(seconds: 3));
+    controller.finishExercise();
+    await tester.pump();
+    expect(controller.stage, CaptureStage.waitingFinal);
+    expect(api.calls, isNot(contains('final')));
+    await tester.pump(const Duration(milliseconds: 3500));
+    await closePart(tester);
+    expect(acked, [-1, 0, 1]);
+    expect(controller.stage, CaptureStage.finalAction);
+    expect(api.calls.last, 'final');
+    controller.dispose();
+    await tester.pump();
+  });
+
+  testWidgets('T011 late part and response after stop do not restart sending', (
+    tester,
+  ) async {
+    await exercise(tester);
+    final delayed = Completer<_Response>();
+    api.commitment = (_) => delayed.future;
+    await closePart(tester);
+    controller.stop('USER_CANCELLED');
+    await tester.pump();
+    await closePart(tester);
+    delayed.complete(accepted({'partNumber': 0}));
+    await tester.pump(const Duration(seconds: 5));
+    expect(acked, [-1]);
+    expect(api.calls.skip(4), ['part0', 'abort']);
+    expect(deleted, 1);
+    controller.dispose();
+  });
+
+  testWidgets(
+    'T011 one in flight, ordered backlog, second outage, automatic FINAL, lost FINAL reply',
+    (tester) async {
+      await exercise(tester);
+      controller.finishExercise();
+      controller.finishExercise();
+      await tester.pump();
+      expect(api.calls, ['create', 'start', 'part-1', 'complete']);
+
+      final blocked = Completer<_Response>();
+      api.commitment = (part) => blocked.future;
+      await closePart(tester);
+      await closePart(tester);
+      expect(api.calls.last, 'part0');
+      expect(api.calls.where((name) => name == 'part0'), hasLength(1));
+      expect(acked, [-1]);
+      blocked.completeError(const IdentityNetworkException());
+      await tester.pump();
+      api.commitment = (part) async => accepted(part);
+      await tester.pump(const Duration(seconds: 1));
+      expect(acked, [-1, 0, 1]);
+      expect(controller.stage, CaptureStage.waitingFinal);
+      expect(api.calls, isNot(contains('final')));
+
+      api.commitment = (part) async => throw const IdentityNetworkException();
+      await closePart(tester);
+      api.commitment = (part) async => accepted(part);
+      await tester.pump(const Duration(seconds: 1));
+      expect(acked, [-1, 0, 1, 2]);
+      expect(api.calls, isNot(contains('final')));
+
+      api.finalPrompt = () async => throw const IdentityNetworkException();
+      await closePart(tester);
+      expect(api.calls.last, 'final');
+      expect(controller.stage, CaptureStage.waitingFinal);
+      api.finalPrompt = () async => issued;
+      await tester.pump(const Duration(seconds: 1));
+      expect(api.calls.skip(4), [
+        'part0',
+        'part0',
+        'part1',
+        'part2',
+        'part2',
+        'part3',
+        'final',
+        'final',
+      ]);
+      expect(controller.prompt?.id, (issued.body['prompt'] as Map)['promptId']);
+      expect(controller.stage, CaptureStage.finalAction);
+      expect(deleted, 0);
+      controller.dispose();
+      await tester.pump();
+    },
+  );
+
+  for (final age in [10000, 10001]) {
+    testWidgets(
+      'T011 media age $age ms uses receivedAt and includes the boundary',
+      (tester) async {
+        await exercise(tester);
+        await tester.pump(const Duration(seconds: 12));
+        api.commitment = (part) async => accepted(part, ageMs: age);
+        await closePart(tester);
+        controller.finishExercise();
+        await tester.pump();
+        if (age > 10000) {
+          expect(api.calls, isNot(contains('final')));
+          api.commitment = (part) async => accepted(part);
+          await closePart(tester);
+        }
+        expect(controller.stage, CaptureStage.finalAction);
+        expect(api.calls.where((name) => name == 'final'), hasLength(1));
+        controller.dispose();
+        await tester.pump();
+      },
+    );
+  }
+
+  testWidgets('T011 retries 1/2/4/5/5 from disk never move timeout', (
+    tester,
+  ) async {
+    await exercise(tester);
+    final origin = tester.binding.clock.now();
+    final times = <int>[];
+    api.commitment = (part) async {
+      expectSync(part, {'partNumber': 0, 'signature': 'recorded-0'});
+      times.add(tester.binding.clock.now().difference(origin).inSeconds);
+      throw const IdentityApiException(
+        statusCode: 503,
+        code: 'service_unavailable',
+        message: '',
+      );
+    };
+    await closePart(tester);
+    await closePart(tester);
+    await tester.pump(const Duration(seconds: 27));
+    expect(times, [0, 1, 3, 7, 12, 17, 22]);
+    expect(api.reasons, ['NETWORK_TIMEOUT']);
+    expect(native.last, 'stopCapture');
+    expect(acked, [-1]);
+    controller.dispose();
+  });
+
+  testWidgets('T011 successful replay cannot renew the network timeout', (
+    tester,
+  ) async {
+    await exercise(tester);
+    await tester.pump(const Duration(seconds: 19));
+    api.commitment = (part) async => accepted(part, ageMs: 12000);
+    await closePart(tester);
+    await tester.pump(const Duration(seconds: 17));
+    expect(controller.recording, isTrue);
+    await tester.pump(const Duration(seconds: 1));
+    expect(api.reasons, ['NETWORK_TIMEOUT']);
+    controller.dispose();
+  });
+
+  testWidgets('T011 recover missing part then conflict stops and aborts', (
+    tester,
+  ) async {
+    await exercise(tester);
+    next = 1;
+    latest = 1;
+    api.commitment = (part) async {
+      if (acked.length == 1 && part['partNumber'] == 1) {
+        throw const IdentityApiException(
+          statusCode: 409,
+          code: 'unexpected_part_number',
+          expectedPartNumber: 0,
+          message: '',
+        );
+      }
+      if (part['partNumber'] == 1) {
+        throw const IdentityApiException(
+          statusCode: 409,
+          code: 'commitment_conflict',
+          message: '',
+        );
+      }
+      return accepted(part);
+    };
+    controller.partReady();
+    await tester.pump();
+    expect(api.calls.skip(4), ['part1', 'part0', 'part1', 'abort']);
+    expect(acked, [-1, 0]);
+    expect(api.reasons, ['COMMITMENT_CONFLICT']);
+    expect(native.last, 'stopCapture');
+    expect(deleted, 1);
+    controller.dispose();
+  });
+
+  testWidgets(
+    'T011 cleanup without a listed task uses the old device and confirmed state only',
+    (tester) async {
+      interrupted = [_attempt];
+      Future<void> visit() =>
+          recovery.checkStoredAttempts(auth, api, 'test-owner');
+      api.offline = true;
+      await visit();
+      api.offline = false;
+      api.state = 'CAPTURING';
+      await visit();
+      expect(deleted, 0);
+      api.state = 'FAILED';
+      await visit();
+      expect(deleted, 1);
+      expect(api.calls, ['get', 'get', 'get']);
+      expect(native, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'T011 restart restores disk queue but never resumes capture or deletes on unknown state',
+    (tester) async {
+      interrupted = [_attempt];
+      controller = build(tester);
+      api.offline = true;
+      await expectLater(
+        recovery.restore(controller.api),
+        throwsA(isA<IdentityNetworkException>()),
+      );
+      expect(deleted, 0);
+      api.offline = false;
+      await recovery.restore(controller.api);
+      expect(api.calls, ['get', 'get', 'abort']);
+      expect(api.reasons, ['CAMERA_INTERRUPTED']);
+      expect(deleted, 1);
+      expect(native, isEmpty);
+      controller.dispose();
+    },
+  );
 
   testWidgets(
     'T010 exact minute, repeated create with the original key, no double start',
@@ -823,38 +1214,33 @@ void main() {
           return confirmed.future;
         };
         await start(tester);
-        // Model only the consumer of the start signal. Real commitments belong to T011.
-        final sent = <int>[];
-        final parts = <int>[];
-        void drain() {
-          if (controller.recording && controller.prompt != null) {
-            sent.addAll(parts);
-            parts.clear();
-          }
-        }
-
-        controller.addListener(drain);
-        parts.add(-1);
-        drain();
-        expect(sent, isEmpty);
+        api.commitment = (part) async => accepted(part);
+        await closePart(tester);
+        expect(acked, isEmpty);
+        expect(api.calls, ['create', 'start']);
         delayed.complete(_initial);
         await tester.pump();
-        expect(sent, [-1]);
+        expect(acked, [-1]);
         controller.confirm();
         controller.confirm();
         await tester.pump();
-        expect(api.calls, ['create', 'start', 'complete']);
+        expect(api.calls, ['create', 'start', 'part-1', 'complete']);
         expect(controller.countdown, 0);
-        parts.add(0);
-        drain();
-        expect(sent, [-1, 0]);
+        await closePart(tester);
+        expect(acked, [-1, 0]);
         await tester.pump(const Duration(milliseconds: 500));
-        expect(api.calls, ['create', 'start', 'complete', 'complete']);
+        expect(api.calls, [
+          'create',
+          'start',
+          'part-1',
+          'complete',
+          'part0',
+          'complete',
+        ]);
         confirmed.complete(_complete);
         await tester.pump();
-        parts.add(1);
-        drain();
-        expect(sent, [-1, 0, 1]);
+        await closePart(tester);
+        expect(acked, [-1, 0, 1]);
         for (var i = seconds; i > 0; i--) {
           await controller.confirm();
           expect(controller.stage, CaptureStage.countdown);

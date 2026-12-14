@@ -126,6 +126,10 @@ class IdentityApiClient implements AuthApiClient {
     return IdentityApiException(
       statusCode: response.statusCode,
       code: code is String ? code : null,
+      expectedPartNumber: switch (body) {
+        {'expectedPartNumber': final int number} => number,
+        _ => null,
+      },
       message: message is String ? message : 'Request could not be completed.',
       details: List.unmodifiable([
         if (values?['details'] case final List details)

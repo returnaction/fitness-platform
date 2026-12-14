@@ -87,14 +87,14 @@ class CaptureAccess {
         return row;
     }
 
-    private AttemptRow owned(UUID userId, UUID id) {
+    AttemptRow owned(UUID userId, UUID id) {
         AttemptRow row = attempts.findOwned(userId, id)
             .orElseThrow(() -> new CaptureException("capture_attempt_not_found"));
         requireActive(row.getDeviceStatus(), row.getAttestationMode());
         return row;
     }
 
-    private byte[] message(String operation, UUID... ids) {
+    static byte[] message(String operation, UUID... ids) {
         byte[] prefix = operation.getBytes(StandardCharsets.US_ASCII);
         ByteBuffer bytes = ByteBuffer.allocate(prefix.length + 2 * Long.BYTES * ids.length);
         bytes.put(prefix);
@@ -104,7 +104,8 @@ class CaptureAccess {
         return bytes.array();
     }
 
-    private void verify(AttemptRow row, byte[] bytes, String signature) {
+    /** Возвращает именно те байты DER, которые прошли проверку и могут храниться с описанием. */
+    byte[] verify(AttemptRow row, byte[] bytes, String signature) {
         byte[] der;
         try {
             der = Base64.getUrlDecoder().decode(signature);
@@ -117,6 +118,7 @@ class CaptureAccess {
         try {
             PublicKey key = KeyFactory.getInstance("EC").generatePublic(new X509EncodedKeySpec(row.getPublicKey()));
             verifier.verify(key, bytes, der);
+            return der;
         } catch (GeneralSecurityException failure) {
             throw new DeviceVerificationException(SERVICE_UNAVAILABLE);
         }

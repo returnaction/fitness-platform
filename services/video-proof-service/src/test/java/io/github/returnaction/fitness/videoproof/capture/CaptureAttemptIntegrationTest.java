@@ -38,6 +38,7 @@ import java.security.spec.ECGenParameterSpec;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
@@ -74,6 +75,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /** HTTP на Tomcat с настоящими подписями и PostgreSQL. Заменены только часы, планировщик и клиент Challenge. */
 @Testcontainers
@@ -137,11 +139,15 @@ class CaptureAttemptIntegrationTest {
         when(clock.instant()).thenReturn(NOW);
         allow(task, null);
         key = register(device);
-        SignedJWT jwt = new SignedJWT(new JWSHeader(JWSAlgorithm.ES256),
-            new JWTClaimsSet.Builder().subject(user.toString()).build());
-        jwt.sign(new ECDSASigner(new ECKeyGenerator(Curve.P_256).generate()));
-        bearer = "Bearer " + jwt.serialize();
+        bearer = token(user);
         SqlTrace.statements.clear();
+    }
+
+    private String token(UUID player) throws Exception {
+        SignedJWT jwt = new SignedJWT(new JWSHeader(JWSAlgorithm.ES256),
+            new JWTClaimsSet.Builder().subject(player.toString()).build());
+        jwt.sign(new ECDSASigner(new ECKeyGenerator(Curve.P_256).generate()));
+        return "Bearer " + jwt.serialize();
     }
 
     private KeyPair register(UUID deviceId) throws Exception {
@@ -540,6 +546,204 @@ class CaptureAttemptIntegrationTest {
             var completions = lock.holdAttempt(id, workers, () -> complete(id, prompt));
             assertThat(expect(completions.getFirst().get(), 200)).isEqualTo(expect(completions.getLast().get(), 200));
         }
+    }
+
+    @Test
+    void acceptsTwentyThreeSecondsAndKeepsFirstReceiptAfterClosure() throws Exception {
+        UUID id = authorize();
+        expect(start(id), 200);
+        SignedPart init = part(id, -1, 1_000_000, 0, null);
+        SqlTrace.statements.clear();
+        JsonNode accepted = expect(commit(id, init), 200);
+        assertSql(5);
+        assertThat(accepted.get("attemptId").asString()).isEqualTo(id.toString());
+        assertThat(accepted.get("partNumber").asInt()).isEqualTo(-1);
+        assertThat(accepted.get("receivedAt").asString()).isEqualTo(NOW.toString());
+        SignedPart previous = init;
+        int elapsed = 0;
+        for (int number = 0; number < 3; number++) {
+            int seconds = number == 2 ? 3 : 10;
+            elapsed += seconds;
+            when(clock.instant()).thenReturn(NOW.plusSeconds(elapsed));
+            previous = part(id, number, 10_000_000, seconds * 1000, previous.hash());
+            expect(commit(id, previous), 200);
+            assertSql(5);
+        }
+        when(clock.instant()).thenReturn(NOW.plusSeconds(28));
+        JsonNode replay = expect(commit(id, init), 200);
+        assertSql(3);
+        assertThat(replay.get("receivedAt")).isEqualTo(accepted.get("receivedAt"));
+        assertThat(replay.get("serverTime").asString()).isEqualTo(NOW.plusSeconds(28).toString());
+        assertThat(jdbc.queryForObject("""
+            select version=6 and updated_at=last_activity_at and last_activity_at=?
+              from video_capture_attempts where id=?
+            """, Boolean.class, java.sql.Timestamp.from(NOW.plusSeconds(23)), id)).isTrue();
+        assertThat(jdbc.queryForList("""
+            select duration_ms from capture_commitments where attempt_id=? order by part_number
+            """, Integer.class, id)).containsExactly(0, 10000, 10000, 3000);
+        assertThat(expect(status(id), 200).get("lastAcceptedPartNumber").asInt()).isEqualTo(2);
+        verify(challenge, times(1)).checkTaskAccess(user, task, null);
+
+        error(commit(id, part(id, -1, 2, 0, null)), 409, "commitment_conflict");
+        Base64.Decoder decoder = Base64.getUrlDecoder();
+        ObjectNode last = previous.body();
+        error(commit(id, part(id, 2, 100, 3000, decoder.decode(last.get("previousCommitmentHash").asString()))),
+            409, "commitment_conflict");
+        assertThat(jdbc.queryForObject("""
+            select size_bytes=? and sha256=? and previous_commitment_hash=? and commitment_hash=? and signature=?
+              from capture_commitments where attempt_id=? and part_number=2
+            """, Boolean.class, last.get("sizeBytes").asLong(), decoder.decode(last.get("sha256").asString()),
+            decoder.decode(last.get("previousCommitmentHash").asString()), previous.hash(),
+            decoder.decode(last.get("signature").asString()), id)).isTrue();
+        JsonNode failed = expect(abort(id, "COMMITMENT_CONFLICT"), 200);
+        assertThat(failed.get("failureCode").asString()).isEqualTo("COMMITMENT_CONFLICT");
+        assertThat(expect(commit(id, init), 200)).isEqualTo(replay);
+        error(commit(id, part(id, -1, 2, 0, null)), 409, "commitment_conflict");
+        error(commit(id, part(id, 3, 10, 1000, previous.hash())), 409, "invalid_capture_state");
+    }
+
+    @Test
+    void checksOwnerSignatureOrderChainAndSnapshotWithoutAdvancingOnFailure() throws Exception {
+        UUID id = authorize();
+        SignedPart init = part(id, -1, 100, 0, null);
+        error(commit(id, init), 409, "invalid_capture_state");
+        expect(start(id), 200);
+        String owner = bearer;
+        bearer = token(UUID.randomUUID());
+        error(commit(id, init), 404, "capture_attempt_not_found");
+        bearer = owner;
+        error(commit(id, part(UUID.randomUUID(), -1, 100, 0, null)), 422, "invalid_device_signature");
+        error(commit(id, part(id, -1, 1_000_001, 0, null)), 400, "invalid_request");
+
+        SignedPart first = part(id, 0, 200, 10000, init.hash());
+        JsonNode missing = expect(commit(id, first), 409);
+        assertThat(missing.at("/error/code").asString()).isEqualTo("unexpected_part_number");
+        assertThat(missing.get("expectedPartNumber").asInt()).isEqualTo(-1);
+        expect(commit(id, init), 200);
+        assertThat(expect(commit(id, part(id, 1, 200, 10000, first.hash())), 409)
+            .get("expectedPartNumber").asInt()).isZero();
+        error(commit(id, part(id, 0, 200, 10000, new byte[32])), 409, "invalid_commitment_chain");
+        jdbc.update("""
+            update video_capture_attempts set max_duration_seconds=11,
+                capture_settings=capture_settings || '{"maxMediaPartSizeBytes":200}' where id=?
+            """, id);
+        error(commit(id, part(id, 0, 201, 10000, init.hash())), 400, "invalid_request");
+        expect(commit(id, first), 200);
+        error(commit(id, part(id, 1, 100, Integer.MAX_VALUE, first.hash())), 400, "invalid_request");
+        error(commit(id, part(id, 1, 100, 1001, first.hash())), 400, "invalid_request");
+        expect(commit(id, part(id, 1, 100, 1000, first.hash())), 200);
+        jdbc.update("update trusted_capture_devices set status='REVOKED', revoked_at=now() where id=?", device);
+        error(commit(id, init), 409, "device_revoked");
+    }
+
+    @Test
+    void refusesInvalidCommitmentTypesAndMissingExplicitNullBeforeWriting() throws Exception {
+        UUID id = authorize();
+        expect(start(id), 200);
+        ObjectNode body = part(id, -1, 100, 0, null).body();
+        String path = "/" + id + "/commitments";
+        SqlTrace.statements.clear();
+        error(post(request(path), body.deepCopy().put("sizeBytes", 100.2)), 400, "invalid_request");
+        error(post(request(path), body.deepCopy().put("durationMs", "0")), 400, "invalid_request");
+        error(post(request(path), body.deepCopy().put("partNumber", -1.2)), 400, "invalid_request");
+        error(post(request(path), body.deepCopy().put("sha256", "AA")), 400, "invalid_request");
+        error(post(request(path), body.deepCopy().put("signature", 12)), 400, "invalid_request");
+        error(post(request(path), body.deepCopy().put("unexpected", true)), 400, "invalid_request");
+        error(post(request(path), body.deepCopy().put("durationMs", 1)), 400, "invalid_request");
+        error(post(request(path), body.deepCopy().put("partNumber", 0).put("durationMs", 1)), 400, "invalid_request");
+        body.remove("previousCommitmentHash");
+        error(post(request(path), body), 400, "invalid_request");
+        assertSql(0);
+    }
+
+    @Test
+    void rollsBackInsertOnActivityFailureThenSerializesTwoRetries(@Autowired DeviceLock lock) throws Exception {
+        UUID id = authorize();
+        expect(start(id), 200);
+        SignedPart init = part(id, -1, 100, 0, null);
+        jdbc.execute("alter table video_capture_attempts add constraint fail_activity check (false) not valid");
+        try {
+            error(commit(id, init), 503, "service_unavailable");
+        } finally {
+            jdbc.execute("alter table video_capture_attempts drop constraint fail_activity");
+        }
+        assertThat(jdbc.queryForObject("select count(*) from capture_commitments where attempt_id=?", Long.class, id))
+            .isZero();
+        try (ExecutorService workers = Executors.newFixedThreadPool(2)) {
+            List<Future<HttpResponse<String>>> responses = lock.holdAttempt(id, workers, () -> commit(id, init));
+            assertThat(expect(responses.getFirst().get(), 200)).isEqualTo(expect(responses.getLast().get(), 200));
+        }
+        assertThat(jdbc.queryForObject("select version from video_capture_attempts where id=?", Long.class, id))
+            .isEqualTo(3L);
+    }
+
+    @Test
+    void checksTimeoutAfterDeviceLockAndRejectsAtTaskDeadline(@Autowired DeviceLock lock) throws Exception {
+        UUID id = authorize();
+        expect(start(id), 200);
+        SignedPart init = part(id, -1, 100, 0, null);
+        try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
+            Future<HttpResponse<String>> delayed = lock.holdUntil(device, NOW.plusSeconds(30), () -> commit(id, init), worker);
+            error(delayed.get(), 409, "capture_timeout");
+        }
+        when(clock.instant()).thenReturn(NOW.plusSeconds(60));
+        error(commit(id, init), 409, "task_deadline_passed");
+    }
+
+    @Test
+    void onlyIssuedFinalGivesTimeForRemainingPartsWithinDurationLimit() throws Exception {
+        UUID id = authorize();
+        expect(start(id), 200);
+        SignedPart init = part(id, -1, 100, 0, null);
+        expect(commit(id, init), 200);
+        jdbc.update("""
+            update video_capture_attempts set max_duration_seconds=20,
+                capture_settings=capture_settings || '{"finishGracePeriodSeconds":5}' where id=?
+            """, id);
+        SignedPart media = part(id, 0, 200, 10000, init.hash());
+        when(clock.instant()).thenReturn(NOW.plusSeconds(20));
+        error(commit(id, media), 409, "capture_timeout");
+        jdbc.update("""
+            insert into capture_prompts(id, attempt_id, phase, action, issued_at)
+            values(?, ?, 'FINAL', 'TURN_HEAD_RIGHT', ?)
+            """, UUID.randomUUID(), id, java.sql.Timestamp.from(NOW.plusSeconds(19)));
+        when(clock.instant()).thenReturn(NOW.plusSeconds(24));
+        expect(commit(id, media), 200);
+        when(clock.instant()).thenReturn(NOW.plusSeconds(25));
+        error(commit(id, part(id, 1, 100, 10000, media.hash())), 409, "capture_timeout");
+    }
+
+    private record SignedPart(ObjectNode body, byte[] hash) {
+    }
+
+    /** Независимая сборка тела и подписи клиента, включая явный null для init. */
+    private SignedPart part(UUID id, int number, long size, int duration, byte[] previous) throws Exception {
+        Base64.Encoder url = Base64.getUrlEncoder().withoutPadding();
+        byte[] file = MessageDigest.getInstance("SHA-256").digest(uuid(UUID.randomUUID()));
+        ByteBuffer bytes = ByteBuffer.allocate(256);
+        bytes.put("VIDEO_PROOF_COMMITMENT_V1".getBytes(StandardCharsets.US_ASCII)).put(uuid(id)).put(uuid(device))
+            .putInt(number).putLong(size).putInt(duration).put(file);
+        if (previous == null) {
+            bytes.put((byte) 0);
+        } else {
+            bytes.put((byte) 1).put(previous);
+        }
+        Signature signature = signer("");
+        signature.update(bytes.flip());
+        byte[] hash = MessageDigest.getInstance("SHA-256").digest(Arrays.copyOf(bytes.array(), bytes.limit()));
+        ObjectNode body = json.createObjectNode().put("partNumber", number).put("sizeBytes", size)
+            .put("durationMs", duration).put("sha256", url.encodeToString(file))
+            .put("signature", url.encodeToString(signature.sign()));
+        if (previous == null) {
+            body.putNull("previousCommitmentHash");
+        } else {
+            body.put("previousCommitmentHash", url.encodeToString(previous));
+        }
+        return new SignedPart(body, hash);
+    }
+
+    private HttpResponse<String> commit(UUID id, SignedPart part) throws Exception {
+        return post(request("/" + id + "/commitments"), part.body());
     }
 
     private void assertSql(int count) {

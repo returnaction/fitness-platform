@@ -2,12 +2,17 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/network/identity_api_error.dart';
+import 'capture_commitments.dart';
 import 'capture_requests.dart';
 import 'capture_recovery.dart';
 import 'task_preparation.dart';
+
+// Server-side FINAL issuance follows in T012.
+final finalPromptEnabledProvider = Provider((ref) => false);
 
 enum CaptureStage {
   preview,
@@ -19,6 +24,8 @@ enum CaptureStage {
   confirming,
   countdown,
   exercise,
+  waitingFinal,
+  finalAction,
   stopped,
 }
 
@@ -28,7 +35,8 @@ class CaptureController extends ChangeNotifier {
   final CaptureRequests api;
   final CaptureRecovery recovery;
   CaptureStage stage = CaptureStage.preview;
-  InitialPrompt? prompt;
+  CapturePrompt? prompt;
+  CaptureCommitments? _commitments;
   TaskNotice? notice;
   MethodChannel? _camera;
   CaptureAttempt? _attempt;
@@ -107,7 +115,10 @@ class CaptureController extends ChangeNotifier {
         const Duration(milliseconds: 100),
         (_) => _tick(),
       );
+      final identity = await api.captureIdentity(attempt.id);
+      if (!_active()) return;
       await _camera!.invokeMethod<void>('beginCapture', {
+        ...identity,
         'captureSettings': attempt.settings,
         'startBudgetMs': (_startBy! - _now).inMilliseconds,
         'taskBudgetMs': (_taskEnd! - _now).inMilliseconds,
@@ -115,6 +126,18 @@ class CaptureController extends ChangeNotifier {
       if (!_active()) return;
       _started = _now;
       remaining = attempt.settings['maxDurationSeconds']!;
+      _commitments = CaptureCommitments(
+        api: api,
+        identity: identity,
+        maxAge: Duration(seconds: attempt.settings['maxCommitmentAgeSeconds']!),
+        now: () => _now,
+        active: _active,
+        onFailure: _commitmentFailed,
+        onFinal: (action) {
+          prompt = action;
+          _show(CaptureStage.finalAction);
+        },
+      );
       _show(CaptureStage.waiting);
       final result = await _retry(
         () => api.start(attempt.id, () {
@@ -127,6 +150,7 @@ class CaptureController extends ChangeNotifier {
       await _camera!.invokeMethod<void>('initialReceived');
       if (!_active()) return;
       prompt = result;
+      partReady();
       _show(CaptureStage.initial);
     } catch (error) {
       if (stopped &&
@@ -150,6 +174,39 @@ class CaptureController extends ChangeNotifier {
         );
       }
     }
+  }
+
+  void connectionLost() => _commitments?.networkLost();
+
+  Future<void> connectionRestored() async {
+    if (!stopped) await _commitments?.connectionRestored();
+  }
+
+  void partReady() {
+    // INITIAL proves that start was accepted. Parts closed before that
+    // response stay on disk, including those captured during a retry.
+    if (!stopped && prompt != null) _commitments!.partReady();
+  }
+
+  void finishExercise() {
+    if (stage != CaptureStage.exercise || !_active()) return;
+    _show(CaptureStage.waitingFinal);
+    _commitments!.finishExercise();
+  }
+
+  void _commitmentFailed(Object error) {
+    if (error is IdentityApiException &&
+        error.statusCode == 409 &&
+        error.code == 'commitment_conflict') {
+      stop(
+        'COMMITMENT_CONFLICT',
+        message: const TaskNotice(
+          'Conflicting video updates. Try recording again.',
+        ),
+      );
+      return;
+    }
+    stop('CAMERA_INTERRUPTED', message: _denied(error), verify: true);
   }
 
   Future<CaptureAttempt> _authorize(void Function() onSend) async {
@@ -202,9 +259,12 @@ class CaptureController extends ChangeNotifier {
         if (result.isCompleted) return;
         if (!isTemporaryCaptureError(error)) {
           result.completeError(error);
-        } else if (next.isActive) {
-          next.cancel();
-          retry = Timer(const Duration(milliseconds: 500), request);
+        } else {
+          _commitments!.connectionLost();
+          if (next.isActive) {
+            next.cancel();
+            retry = Timer(const Duration(milliseconds: 500), request);
+          }
         }
       }
     }
@@ -252,8 +312,8 @@ class CaptureController extends ChangeNotifier {
             'The first action did not arrive in time. Try again.',
           ),
         );
-      } else if (elapsed.inSeconds >= settings['networkTimeoutSeconds']!) {
-        // T011 will advance this boundary on accepted media commitments.
+      } else if ((now - (_commitments?.lastAcceptedAt ?? started)).inSeconds >=
+          settings['networkTimeoutSeconds']!) {
         stop(
           'NETWORK_TIMEOUT',
           message: const TaskNotice(
@@ -336,13 +396,21 @@ class CaptureController extends ChangeNotifier {
     if (stopped) return;
     _timer?.cancel();
     _cancelRetry?.call();
+    _commitments?.dispose();
     _reason = reason;
     final attempt = _attempt;
     if (stage == CaptureStage.retryAuthorization) {
       unawaited(recovery.abandonCreation(api, _creationKey, reason));
     } else if (attempt != null) {
-      unawaited(_stopCamera());
-      unawaited(recovery.interrupt(api, attempt.id, reason, verify: verify));
+      unawaited(
+        recovery.interrupt(
+          api,
+          attempt.id,
+          reason,
+          verify: verify,
+          stopped: _stopCamera(),
+        ),
+      );
     }
     notice = message;
     _show(CaptureStage.stopped);

@@ -107,6 +107,10 @@ final class PreparedRegistration extends DeviceRegistration {
 final class RegisteredDevice extends DeviceRegistration {
   const RegisteredDevice._(super.registrationChallengeId, this.deviceId);
 
+  // Decrypted attempt metadata may refer to a now-revoked device. Only use it for signed status reads.
+  factory RegisteredDevice.forStatus(String challenge, String device) =>
+      RegisteredDevice._(challenge, device);
+
   factory RegisteredDevice.fromResponse(String id, Map<String, dynamic> body) {
     if (body.length != 3 ||
         !_uuid(body['deviceId']) ||

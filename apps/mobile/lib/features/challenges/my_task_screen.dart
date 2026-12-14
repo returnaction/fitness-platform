@@ -129,18 +129,20 @@ class _MyTaskScreenState extends ConsumerState<MyTaskScreen>
     final device = await registration.ensureRegistered();
     await tasks.refreshing;
     if (!mounted || !available()) return null;
-    final selected = tasks.value.requireData.findTask(taskId)!;
-    final capture = CaptureController(
-      preview,
-      CaptureRequests(
-        ref.read(authRepositoryProvider),
-        ref.read(identityApiClientProvider),
-        taskId,
-        device,
-        registration: registration,
-      ),
-      ref.read(captureRecoveryProvider),
+    final api = CaptureRequests(
+      ref.read(authRepositoryProvider),
+      ref.read(identityApiClientProvider),
+      taskId,
+      device,
+      registration: registration,
     );
+    final recovery = ref.read(captureRecoveryProvider);
+    await recovery.restore(api);
+    await tasks.refreshing;
+    if (!mounted || !available()) return null;
+    final selected = tasks.value.requireData.findTask(taskId)!;
+    final capture = CaptureController(preview, api, recovery);
+    final finalPromptEnabled = ref.read(finalPromptEnabledProvider);
     return Navigator.push<TaskNotice>(
       context,
       MaterialPageRoute(
@@ -148,6 +150,7 @@ class _MyTaskScreenState extends ConsumerState<MyTaskScreen>
           title: selected.group.title,
           goal: '${selected.task.exercise} · ${selected.task.goal}',
           capture: capture,
+          finalPromptEnabled: finalPromptEnabled,
         ),
       ),
     );

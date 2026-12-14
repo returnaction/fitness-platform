@@ -1,0 +1,109 @@
+package io.github.returnaction.fitness.mobile
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import java.io.File
+import java.io.IOException
+import java.security.KeyStore
+import java.util.UUID
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+
+// Только для нового захвата. При восстановлении открываем очередь, не создавая ключ и не возобновляя съёмку.
+internal class CapturePartStore(context: Context, args: Map<*, *>) {
+    private val account = args["accountId"] as String
+    private val registration = UUID.fromString(args["registrationChallengeId"] as String)
+    private val attempt = UUID.fromString(args["attemptId"] as String)
+    private val device = UUID.fromString(args["deviceId"] as String)
+    private val settings = args["captureSettings"] as Map<*, *>
+    private val queue = CaptureFiles(context, args).create(attempt)
+    private var nextNumber = -1
+    private var previous: ByteArray? = null
+
+    fun append(partNumber: Int, durationMs: Int, bytes: ByteArray) = queue.publishPart(partNumber) {
+        check(partNumber == nextNumber)
+        val limit = if (partNumber == -1) "maxInitSizeBytes" else "maxMediaPartSizeBytes"
+        check(bytes.isNotEmpty() && bytes.size <= (settings[limit] as Number).toLong())
+        val digest = CaptureCommitment.hash(bytes)
+        val message = CaptureCommitment.message(
+            attempt, device, partNumber, bytes.size.toLong(), durationMs, digest, previous,
+        )
+        val signature = DeviceRegistrationKeys.android.signCapture(account, registration, message)
+        queue.save(partNumber, durationMs, bytes, digest, previous, signature)
+        previous = CaptureCommitment.hash(message)
+        nextNumber++
+    }
+}
+
+private val keys by lazy { KeyStore.getInstance("AndroidKeyStore").apply { load(null) } }
+
+internal class CaptureFiles(context: Context, args: Map<*, *>) {
+    private val owner = args["accountId"] as String
+    private val registration = UUID.fromString(args["registrationChallengeId"] as String)
+    private val device = UUID.fromString(args["deviceId"] as String)
+    private val task = args["taskId"] as String
+    private val scope = CaptureCommitment.base64.encode(
+        CaptureCommitment.hash("$owner.$registration.$device.$task".toByteArray()),
+    )
+    private val root = File(ownerDirectory(context, owner), scope)
+
+    companion object {
+        private fun ownerDirectory(context: Context, owner: String): File {
+            val id = CaptureCommitment.base64.encode(CaptureCommitment.hash(owner.toByteArray()))
+            return File(context.noBackupFilesDir, "capture-v1/$id")
+        }
+
+        private fun alias(directory: File) = "fitness.video.parts.v1.${directory.parentFile!!.name}.${directory.name}"
+
+        private fun open(directory: File) = CapturePartQueue(directory) {
+            keys.getKey(alias(directory), null) as SecretKey
+        }
+
+        fun origins(context: Context, owner: String): List<Map<String, String>> {
+            val root = ownerDirectory(context, owner)
+            if (!root.exists()) return emptyList()
+            return root.walkTopDown().maxDepth(3).filter { it.name == "origin" }.mapNotNull { file ->
+                // One missing key must not hide other attempts or authorize deletion.
+                try {
+                    open(checkNotNull(file.parentFile)).origin()
+                } catch (_: Exception) {
+                    null
+                }
+            }.toList()
+        }
+    }
+
+    fun attempts(): List<String> {
+        if (!root.exists()) return emptyList()
+        return checkNotNull(root.listFiles()).filter { it.isDirectory }.map { it.name }
+    }
+
+    fun create(attempt: UUID): CapturePartQueue = synchronized(keys) {
+        // Один каталог на попытку исключает повторную генерацию при гонке FlutterEngine.
+        val directory = File(root, attempt.toString())
+        if (!directory.mkdirs()) throw IOException("Could not create capture directory")
+        val alias = alias(directory)
+        check(keys.getKey(alias, null) == null)
+        val spec = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            .setKeySize(256)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .build()
+        val key = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
+            init(spec)
+            generateKey()
+        }
+        CapturePartQueue(directory) { key }.also {
+            it.saveOrigin(task, registration.toString(), device.toString())
+        }
+    }
+
+    fun open(attempt: UUID) = open(File(root, attempt.toString()))
+
+    fun delete(attempt: UUID) = synchronized(keys) {
+        val directory = File(root, attempt.toString())
+        keys.deleteEntry(alias(directory))
+        check(directory.deleteRecursively())
+    }
+}

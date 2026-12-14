@@ -14,6 +14,8 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
@@ -61,6 +63,7 @@ private class TaskPreview(
     private var camera: CameraDevice? = null
     private var session: CameraCaptureSession? = null
     private var capture: TaskCapture? = null
+    private var networkMonitor: ConnectivityManager.NetworkCallback? = null
     private var starting: MethodChannel.Result? = null
     private var closed = false
 
@@ -81,7 +84,11 @@ private class TaskPreview(
                 }
                 call.method == "stopCapture" -> {
                     close(PREVIEW_PAUSED)
-                    result.success(null)
+                    val recording = capture
+                    if (recording == null) result.success(null)
+                    else recording.finished.thenAccept { failure ->
+                        if (failure == null) result.success(null) else result.error(failure, null, null)
+                    }
                 }
                 call.method != "start" -> result.notImplemented()
                 closed -> result.error(PREVIEW_PAUSED, null, null)
@@ -129,16 +136,39 @@ private class TaskPreview(
             }
             val audio = activity.getSystemService(AudioManager::class.java) ?: return interrupt("MICROPHONE_INTERRUPTED")
             val recording = TaskCapture(
-                main, audio, deadlineMs, taskDeadlineMs, profile.maxDurationSeconds, initialTimeout,
+                main, audio, deadlineMs, taskDeadlineMs, profile, initialTimeout,
                 onStarted = {
                     starting?.success(null)
                     starting = null
                 },
+                onPartReady = { channel.invokeMethod("partReady", it) },
                 onFailure = ::interrupt,
             )
             capture = recording
-            recording.begin(device, preview, size)
+            recording.begin(activity.applicationContext, args, device, preview, size)
+            watchNetwork()
         }
+    }
+
+    // A brief outage between two successful POSTs is invisible to the HTTP client.
+    private fun watchNetwork() {
+        val connectivity = activity.getSystemService(ConnectivityManager::class.java) ?: return
+        val monitor = object : ConnectivityManager.NetworkCallback() {
+            private var lost = false
+
+            override fun onLost(network: Network) {
+                lost = true
+                main.post { if (!closed) channel.invokeMethod("connectionLost", null) }
+            }
+
+            override fun onAvailable(network: Network) {
+                if (!lost) return
+                lost = false
+                main.post { if (!closed) channel.invokeMethod("connectionRestored", null) }
+            }
+        }
+        connectivity.registerDefaultNetworkCallback(monitor)
+        networkMonitor = monitor
     }
 
     private fun backgroundReason(): String =
@@ -302,7 +332,10 @@ private class TaskPreview(
         if (closed) return
         closed = true
         capture?.close()
-        capture = null
+        networkMonitor?.let {
+            activity.getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(it)
+            networkMonitor = null
+        }
         starting?.error(reason, null, null)
         starting = null
         session?.close()

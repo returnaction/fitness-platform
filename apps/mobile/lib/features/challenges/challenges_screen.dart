@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../auth/auth_controller.dart';
 import '../home/wallet_balance.dart';
 import '../home/wallet_repository.dart';
+import '../video_proof/capture_recovery.dart';
 import 'challenge_list.dart';
 import 'my_task_screen.dart';
 import 'my_tasks_controller.dart';
@@ -130,8 +133,19 @@ class _ChallengesScreenState extends ConsumerState<_SessionChallenges>
 
   Future<void> load() async {
     try {
-      final account = await ref.read(authRepositoryProvider).profileAccountId();
-      if (!mounted) return;
+      final auth = ref.read(authRepositoryProvider);
+      final generation = auth.sessionGeneration;
+      final account = await auth.profileAccountId();
+      if (!mounted || generation != auth.sessionGeneration) return;
+      unawaited(
+        ref
+            .read(captureRecoveryProvider)
+            .checkStoredAttempts(
+              auth,
+              ref.read(identityApiClientProvider),
+              account,
+            ),
+      );
       final data = await ref.read(challengeStoreProvider).read(account);
       if (mounted) {
         setState(() {

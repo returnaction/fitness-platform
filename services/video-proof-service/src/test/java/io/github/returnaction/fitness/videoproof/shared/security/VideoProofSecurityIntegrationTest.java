@@ -28,6 +28,7 @@ import io.github.returnaction.fitness.videoproof.device.service.DeviceRegistrati
 import io.github.returnaction.fitness.videoproof.device.service.RegistrationChallengeResult;
 import io.github.returnaction.fitness.videoproof.device.service.RegistrationChallengeService;
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeAccessClient;
+import io.github.returnaction.fitness.videoproof.capture.repository.CaptureCommitmentRepository;
 import io.github.returnaction.fitness.videoproof.capture.repository.CapturePromptRepository;
 import io.github.returnaction.fitness.videoproof.capture.repository.VideoCaptureAttemptRepository;
 import io.github.returnaction.fitness.videoproof.preparation.repository.TaskPreparationRepository;
@@ -102,6 +103,8 @@ class VideoProofSecurityIntegrationTest {
     @MockitoBean
     private CapturePromptRepository prompts;
     @MockitoBean
+    private CaptureCommitmentRepository commitments;
+    @MockitoBean
     private ChallengeAccessClient challengeAccessClient;
     @MockitoBean
     private DeviceRegistrationService deviceRegistrationService;
@@ -148,7 +151,6 @@ class VideoProofSecurityIntegrationTest {
 
     @ParameterizedTest
     @CsvSource({
-            "POST, /capture-attempts/{id}/commitments",
             "POST, /capture-attempts/{id}/final-prompt",
             "POST, /capture-attempts/{id}/finish",
             "POST, /submissions/{id}/upload-urls",
@@ -168,6 +170,7 @@ class VideoProofSecurityIntegrationTest {
     @CsvSource({
             "POST, /capture-attempts",
             "POST, /capture-attempts/{id}/start",
+            "POST, /capture-attempts/{id}/commitments",
             "POST, /capture-attempts/{id}/prompts/{id}/complete",
             "POST, /capture-attempts/{id}/abort",
             "GET, /capture-attempts/{id}"
@@ -464,7 +467,7 @@ class VideoProofSecurityIntegrationTest {
     static class Probe {
 
         /** Возвращает результаты наблюдения в MVC без данных авторизации и исходного JSON. */
-        @RequestMapping({"/capture-attempts/{id}/commitments", "/capture-attempts/{id}/final-prompt",
+        @RequestMapping({"/capture-attempts/{id}/final-prompt",
                 "/capture-attempts/{id}/finish",
                 "/submissions/{id}/upload-urls", "/submissions/{id}/confirm-parts", "/submissions/{id}", "/unknown"})
         ResponseEntity<byte[]> inspect(@AuthenticationPrincipal UUID player, Authentication authentication,

@@ -21,10 +21,11 @@ class CaptureProofTest {
     private val registration = UUID.randomUUID()
 
     @Test
-    fun signedBytesMatchOperationsFiveSixTenAndEleven() {
+    fun signedBytesMatchCaptureCommands() {
         // contracts/examples/video-proof-v1/vectors.json
         val vectors = mapOf(
             "start" to "VklERU9fUFJPT0ZfQ0FQVFVSRV9TVEFSVF9WMU2hTJEXlEPGrs_anuzdLGZW3INabHdIS5Fp77Ir6duR",
+            "final-prompt" to "VklERU9fUFJPT0ZfRklOQUxfUFJPTVBUX1YxTaFMkReUQ8auz9qe7N0sZlbcg1psd0hLkWnvsivp25E",
             "complete" to "VklERU9fUFJPT0ZfUFJPTVBUX0NPTVBMRVRFX1YxTaFMkReUQ8auz9qe7N0sZqWNGA6OUEqKhG3xLbpHvZVW3INabHdIS5Fp77Ir6duR",
             "abort" to "VklERU9fUFJPT0ZfQUJPUlRfVjFNoUyRF5RDxq7P2p7s3SxmVtyDWmx3SEuRae-yK-nbkVVTRVJfQ0FOQ0VMTEVE",
             "get" to "VklERU9fUFJPT0ZfUkVRVUVTVF9WMQtW3INabHdIS5Fp77Ir6duRTaFMkReUQ8auz9qe7N0sZuOwxEKY_BwUmvv0yJlvuSQnrkHkZJuTTKSVmRt4UrhV",

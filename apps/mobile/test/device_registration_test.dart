@@ -191,6 +191,12 @@ void main() {
     );
     openApp();
     addTearDown(() => container.dispose());
+    const parts = MethodChannel('fitness/capture_parts');
+    messenger.setMockMethodCallHandler(parts, (call) async {
+      expect(call.method, 'interruptedAttempts');
+      return <String>[];
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(parts, null));
     messenger.setMockMethodCallHandler(keys, (call) async {
       final key = (
         call.arguments['accountId'] as String,

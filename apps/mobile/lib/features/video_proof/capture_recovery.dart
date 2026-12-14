@@ -1,8 +1,12 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/network/identity_api_client.dart';
 import '../../core/network/identity_api_error.dart';
+import '../auth/auth_repository.dart';
+import 'capture_commitments.dart';
 import 'capture_requests.dart';
+import 'registration_preparation.dart';
 
 // The same player can leave the route while start or abort is in flight.
 final captureRecoveryProvider = Provider((ref) => CaptureRecovery());
@@ -10,12 +14,68 @@ final captureRecoveryProvider = Provider((ref) => CaptureRecovery());
 class CaptureRecovery {
   final _pending = <String, _Interruption>{};
 
+  // A task can disappear from My Tasks before the player returns. A status
+  // read does not require camera permissions or a new device registration.
+  Future<void> checkStoredAttempts(
+    AuthRepository auth,
+    IdentityApiClient client,
+    String account,
+  ) async {
+    final generation = auth.sessionGeneration;
+    final List<dynamic>? attempts;
+    try {
+      attempts = await CaptureCommitments.channel.invokeListMethod<dynamic>(
+        'storedAttempts',
+        {'accountId': account},
+      );
+    } on MissingPluginException {
+      return;
+    } on PlatformException {
+      return;
+    }
+    for (final item in attempts ?? const []) {
+      if (auth.sessionGeneration != generation) return;
+      final api = CaptureRequests(
+        auth,
+        client,
+        item['taskId'],
+        RegisteredDevice.forStatus(
+          item['registrationChallengeId'],
+          item['deviceId'],
+        ),
+      );
+      final id = item['attemptId'] as String;
+      try {
+        await _openState(api, id);
+      } on Exception {
+        // No confirmed terminal state. Keep the files for the next visit.
+        continue;
+      }
+    }
+  }
+
   Future<void> interrupt(
     CaptureRequests api,
     String id,
     String reason, {
     required bool verify,
-  }) => _remember(_Interruption(api, reason, () async => id), verify);
+    Future<void>? stopped,
+  }) => _remember(_Interruption(api, reason, () async => id, stopped), verify);
+
+  // A process restart can recover the disk queue, never a live recording.
+  Future<void> restore(CaptureRequests api) async {
+    final ids = await CaptureCommitments.channel.invokeListMethod<String>(
+      'interruptedAttempts',
+      await api.captureIdentity(),
+    );
+    for (final id in ids!) {
+      if (!api.current) return;
+      await _resolve(
+        _Interruption(api, 'CAMERA_INTERRUPTED', () async => id),
+        true,
+      );
+    }
+  }
 
   Future<void> abandonCreation(
     CaptureRequests api,
@@ -74,7 +134,7 @@ class CaptureRecovery {
     final api = entry.api;
     final id = await entry.attemptId();
     if (id == null) return;
-    if (verify && await api.openState(id) == null) return;
+    if (verify && await _openState(api, id, entry.stopped) == null) return;
     try {
       await api.abort(id, entry.reason);
     } catch (error) {
@@ -84,7 +144,7 @@ class CaptureRecovery {
           error.statusCode == 409 &&
           error.code == 'invalid_capture_state';
       if (!earlyDeadline && !isTemporaryCaptureError(error)) rethrow;
-      final state = await api.openState(id);
+      final state = await _openState(api, id, entry.stopped);
       if (state == null) return;
       // The phone has already released both streams. The server decides
       // whether the deadline has passed when committing this interruption.
@@ -93,11 +153,39 @@ class CaptureRecovery {
           : 'CAMERA_INTERRUPTED';
       await api.abort(id, earlyDeadline ? interruption : entry.reason);
     }
+    await _deleteParts(api, id, entry.stopped);
+  }
+
+  Future<String?> _openState(
+    CaptureRequests api,
+    String id, [
+    Future<void>? stopped,
+  ]) async {
+    final state = await api.state(id);
+    if (state == 'ABORTED' || state == 'FAILED') {
+      await _deleteParts(api, id, stopped);
+    }
+    return state == 'AUTHORIZED' || state == 'CAPTURING' ? state : null;
+  }
+
+  Future<void> _deleteParts(
+    CaptureRequests api,
+    String id, [
+    Future<void>? stopped,
+  ]) async {
+    // The encoder may still be closing its last fragment after abort.
+    await stopped;
+    if (!api.current) return;
+    await CaptureCommitments.channel.invokeMethod<void>(
+      'deleteParts',
+      await api.captureIdentity(id),
+    );
   }
 }
 
 class _Interruption {
-  _Interruption(this.api, this.reason, this.attemptId);
+  _Interruption(this.api, this.reason, this.attemptId, [this.stopped]);
+  final Future<void>? stopped;
   final CaptureRequests api;
   final Future<String?> Function() attemptId;
   final String reason;

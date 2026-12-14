@@ -3,12 +3,14 @@
 import 'dart:convert';
 
 import 'package:fitness_app/core/network/identity_api_client.dart';
+import 'package:fitness_app/core/network/identity_api_error.dart';
 import 'package:fitness_app/features/auth/auth_controller.dart';
 import 'package:fitness_app/features/auth/auth_repository.dart';
 import 'package:fitness_app/features/challenges/my_task_screen.dart';
 import 'package:fitness_app/features/challenges/my_tasks.dart';
 import 'package:fitness_app/features/challenges/my_tasks_controller.dart';
 import 'package:fitness_app/features/challenges/my_tasks_list.dart';
+import 'package:fitness_app/features/video_proof/capture_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
@@ -17,6 +19,75 @@ const _device = '00000000-0000-4000-8000-000000000002';
 const _api = '/api/v1/video-proof';
 const _attempts = '$_api/capture-attempts';
 typedef _Reply = ({int? status, Map<String, dynamic> body});
+
+// Only this entry point simulates transport failures. No radio changes.
+class _Commitments {
+  final _requests = <int, String>{};
+  final _accepted = <int, String>{};
+  int _lost = 0;
+  String? _finalBody;
+  Map<String, String>? _prompt;
+
+  _Reply accept(String id, Map data, String time) {
+    final number = data['partNumber'] as int;
+    final immutable = jsonEncode(data);
+    if (number > _accepted.length - 1 ||
+        _requests.putIfAbsent(number, () => immutable) != immutable ||
+        data.length != 6 ||
+        (number == -1) != (data['previousCommitmentHash'] == null)) {
+      throw StateError('Unexpected or changed commitment');
+    }
+    if (const bool.fromEnvironment('T011_TIMEOUT') && _prompt != null) {
+      debugPrint('T011 offline after FINAL');
+      throw const IdentityNetworkException();
+    }
+    final first = _accepted.putIfAbsent(number, () => time);
+    if (const bool.fromEnvironment('T011_RECOVERY') &&
+        ((number == 0 && _lost < 4) || (number == 6 && _lost == 4))) {
+      _lost++;
+      debugPrint('T011 lost ACK $number');
+      throw const IdentityNetworkException();
+    }
+    debugPrint('T011 ACK $number durationMs=${data['durationMs']}');
+    return (
+      status: 200,
+      body: {
+        'attemptId': id,
+        'partNumber': number,
+        'receivedAt': first,
+        'serverTime': time,
+      },
+    );
+  }
+
+  _Reply issue(String id, Map data, String time) {
+    final body = jsonEncode(data);
+    if (_finalBody == null) {
+      _finalBody = body;
+      _prompt = {
+        'promptId': const Uuid().v4(),
+        'phase': 'FINAL',
+        'action': 'TURN_HEAD_RIGHT',
+        'issuedAt': time,
+      };
+      if (const bool.fromEnvironment('T011_RECOVERY')) {
+        debugPrint('T011 lost FINAL response');
+        throw const IdentityNetworkException();
+      }
+    }
+    if (_finalBody != body) throw StateError('Changed FINAL retry');
+    debugPrint('T011 FINAL after part ${_accepted.length - 2}');
+    return (
+      status: 200,
+      body: {
+        'attemptId': id,
+        'state': 'CAPTURING',
+        'serverTime': time,
+        'prompt': _prompt,
+      },
+    );
+  }
+}
 
 class _Session implements AuthRepository {
   @override
@@ -47,6 +118,7 @@ class _Preparation implements IdentityApiClient {
   String? _prompt;
   DateTime? _started;
   late DateTime _deadline;
+  late _Commitments _parts;
 
   // Use the real Android Keystore and capture channels. No HTTP, no proof logs.
   @override
@@ -75,6 +147,7 @@ class _Preparation implements IdentityApiClient {
       _attempt = const Uuid().v4();
       _prompt = const Uuid().v4();
       _started = null;
+      _parts = _Commitments();
       return (
         status: 201,
         body: {
@@ -88,7 +161,10 @@ class _Preparation implements IdentityApiClient {
           'captureSettings': {
             'maxDurationSeconds': 600,
             'finishGracePeriodSeconds': 30,
-            'fragmentDurationSeconds': 10,
+            'fragmentDurationSeconds': const int.fromEnvironment(
+              'FRAGMENT_SECONDS',
+              defaultValue: 10,
+            ),
             'maxCommitmentAgeSeconds': 10,
             'maxInitSizeBytes': 1000000,
             'maxMediaPartSizeBytes': 10000000,
@@ -155,7 +231,14 @@ class _Preparation implements IdentityApiClient {
         },
       );
     }
+    if (path == '$_attempts/$_attempt/commitments') {
+      return _parts.accept(_attempt!, data, time);
+    }
+    if (path == '$_attempts/$_attempt/final-prompt') {
+      return _parts.issue(_attempt!, data, time);
+    }
     if (path == '$_attempts/$_attempt/abort') {
+      debugPrint('T011 abort ${data['reason']}');
       if (data['reason'] == 'INITIAL_PROMPT_TIMEOUT') {
         debugPrint('T010 fixture: signed abort INITIAL_PROMPT_TIMEOUT');
       }
@@ -238,12 +321,13 @@ void main() {
     ProviderScope(
       overrides: [
         authRepositoryProvider.overrideWithValue(_Session()),
+        finalPromptEnabledProvider.overrideWithValue(true),
         identityApiClientProvider.overrideWithValue(_Preparation(tasks)),
       ],
       child: MaterialApp(
         home: Builder(
           builder: (context) => Scaffold(
-            appBar: AppBar(title: const Text('My Tasks · T010')),
+            appBar: AppBar(title: const Text('My Tasks · T011')),
             body: CustomScrollView(
               slivers: [
                 MyTasksList(

@@ -24,6 +24,7 @@ class MainActivity : FlutterActivity() {
 
         channels += backgroundChannel("fitness/device_registration", DeviceRegistrationChannel)
         channels += backgroundChannel("fitness/capture_signature", CaptureSignatureChannel)
+        channels += backgroundChannel("fitness/capture_parts", CapturePartsChannel(applicationContext))
         channels += backgroundChannel("fitness/profile_storage", SecureStorageChannel(applicationContext))
     }
 

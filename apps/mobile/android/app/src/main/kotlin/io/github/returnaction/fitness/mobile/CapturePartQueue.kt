@@ -1,0 +1,142 @@
+package io.github.returnaction.fitness.mobile
+
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+import javax.crypto.Cipher
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+internal class CapturePartQueue(private val directory: File, private val key: () -> SecretKey) {
+    private companion object {
+        // Capture and delivery open separate handles to the same attempt.
+        val writing = ConcurrentHashMap<File, Int>()
+    }
+
+    fun publishPart(number: Int, write: () -> Unit) {
+        writing[directory] = number
+        try {
+            write()
+        } finally {
+            writing.remove(directory)
+        }
+    }
+
+    private val cursor = File(directory, "next")
+    private fun part(number: Int) = File(directory, "$number.part")
+    private fun nextNumber() = if (cursor.exists()) cursor.readText().toInt() else -1
+
+    // Keep the original signing identity reachable if the task disappears or the device is re-registered.
+    fun saveOrigin(task: String, registration: String, device: String) {
+        val data = ByteArrayOutputStream()
+        DataOutputStream(data).use {
+            it.writeUTF(task)
+            it.writeUTF(registration)
+            it.writeUTF(device)
+        }
+        File(directory, "origin").publish { encrypt("origin", data.toByteArray()) }
+    }
+
+    fun origin(): Map<String, String> {
+        val data = DataInputStream(File(directory, "origin").inputStream()).use { it.decrypt("origin") }
+        return DataInputStream(data.inputStream()).use {
+            mapOf("taskId" to it.readUTF(), "registrationChallengeId" to it.readUTF(), "deviceId" to it.readUTF(),
+                "attemptId" to directory.name)
+        }
+    }
+
+    fun latestNumber(): Int {
+        // A part already being signed at reconnect cannot establish freshness.
+        writing[directory]?.let { return it }
+        if (!directory.exists()) return -2
+        return checkNotNull(directory.list()).mapNotNull { name ->
+            if (name.endsWith(".part")) name.removeSuffix(".part").toInt() else null
+        }.maxOrNull() ?: -2
+    }
+
+    // Два независимых блока GCM в одном файле. Для повторного POST читаем только описание.
+    fun save(
+        number: Int,
+        durationMs: Int,
+        bytes: ByteArray,
+        digest: ByteArray,
+        previous: ByteArray?,
+        signature: String,
+    ) {
+        val header = ByteArrayOutputStream()
+        DataOutputStream(header).use {
+            it.writeLong(bytes.size.toLong())
+            it.writeInt(durationMs)
+            it.write(digest)
+            if (previous != null) it.write(previous)
+            it.writeUTF(signature)
+        }
+        part(number).publish {
+            encrypt("description:$number", header.toByteArray())
+            encrypt("media:$number", bytes)
+        }
+    }
+
+    fun next(): Map<String, Any?>? {
+        val number = nextNumber()
+        val file = part(number)
+        if (!file.exists()) return null
+        val header = DataInputStream(file.inputStream()).use { it.decrypt("description:$number") }
+        val codec = CaptureCommitment.base64
+        return DataInputStream(header.inputStream()).use {
+            fun hash() = codec.encode(ByteArray(32).also(it::readFully))
+            mapOf(
+                "partNumber" to number,
+                "sizeBytes" to it.readLong(),
+                "durationMs" to it.readInt(),
+                "sha256" to hash(),
+                "previousCommitmentHash" to if (number == -1) null else hash(),
+                "signature" to it.readUTF(),
+            )
+        }
+    }
+
+    fun acknowledge(number: Int) {
+        check(number == nextNumber() && part(number).isFile)
+        cursor.publish { writeBytes((number + 1).toString()) }
+    }
+
+    fun rewind(number: Int) {
+        check(number in -1..nextNumber() && part(number).isFile)
+        cursor.publish { writeBytes(number.toString()) }
+    }
+
+    private fun DataOutputStream.encrypt(label: String, data: ByteArray) {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        // Провайдер Android Keystore выбирает новый случайный IV при каждом init.
+        cipher.init(Cipher.ENCRYPT_MODE, key())
+        cipher.updateAAD(label.toByteArray())
+        val encrypted = cipher.doFinal(data)
+        writeInt(encrypted.size)
+        write(cipher.iv)
+        write(encrypted)
+    }
+
+    private fun DataInputStream.decrypt(label: String): ByteArray {
+        val size = readInt()
+        // Заголовок с двумя хешами и DER-подписью меньше 1 КиБ. Не выделяем память по повреждённой длине.
+        check(size in 1..1024)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, ByteArray(12).also(::readFully)))
+        cipher.updateAAD(label.toByteArray())
+        return cipher.doFinal(ByteArray(size).also(::readFully))
+    }
+
+    // До rename ни незаконченная часть, ни новое положение очереди не видны читателю.
+    private fun File.publish(block: DataOutputStream.() -> Unit) {
+        val pending = File(parentFile, "$name.pending")
+        pending.outputStream().use {
+            DataOutputStream(it).block()
+            it.fd.sync()
+        }
+        if (!pending.renameTo(this)) throw IOException("Could not publish capture data")
+    }
+}

@@ -9,7 +9,7 @@ import java.util.UUID
 // Only canonical TVP1 messages can be signed. Flutter cannot submit arbitrary bytes.
 internal object CaptureSignatureChannel : MethodChannel.MethodCallHandler {
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
-        if (call.method !in setOf("start", "complete", "abort", "get")) {
+        if (call.method !in setOf("start", "complete", "final-prompt", "abort", "get")) {
             result.notImplemented()
             return
         }
@@ -39,6 +39,7 @@ internal object CaptureProof {
         val device = UUID.fromString(args["deviceId"] as String)
         return when (method) {
             "start" -> encode("VIDEO_PROOF_CAPTURE_START_V1", attempt, device)
+            "final-prompt" -> encode("VIDEO_PROOF_FINAL_PROMPT_V1", attempt, device)
             "complete" -> encode(
                 "VIDEO_PROOF_PROMPT_COMPLETE_V1", attempt, UUID.fromString(args["promptId"] as String), device,
             )

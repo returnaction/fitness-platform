@@ -13,11 +13,13 @@ class TaskPreviewScreen extends StatefulWidget {
     required this.title,
     required this.goal,
     required this.capture,
+    this.finalPromptEnabled = false,
   });
 
   final String title;
   final String goal;
   final CaptureController capture;
+  final bool finalPromptEnabled;
 
   @override
   State<TaskPreviewScreen> createState() => _TaskPreviewScreenState();
@@ -90,6 +92,11 @@ class _TaskPreviewScreenState extends State<TaskPreviewScreen>
     _channel = channel;
     channel.setMethodCallHandler((call) async {
       if (call.method == 'paused') _leave();
+      if (call.method == 'partReady') capture.partReady();
+      if (call.method == 'connectionLost') capture.connectionLost();
+      if (call.method == 'connectionRestored') {
+        await capture.connectionRestored();
+      }
       if (call.method == 'interrupted') {
         capture.interrupt(call.arguments as String);
       }
@@ -280,7 +287,24 @@ class _TaskPreviewScreenState extends State<TaskPreviewScreen>
         ),
       ],
       CaptureStage.countdown => [const Text('Get ready')],
-      CaptureStage.exercise => [const Text('Exercise in progress')],
+      CaptureStage.exercise => [
+        const Text('Exercise in progress'),
+        if (widget.finalPromptEnabled)
+          FilledButton(
+            onPressed: capture.finishExercise,
+            child: const Text('Finish exercise'),
+          ),
+      ],
+      CaptureStage.waitingFinal => [
+        const Text('Waiting for a fresh video update…'),
+      ],
+      CaptureStage.finalAction => [
+        Text(
+          capture.prompt!.action.label(
+            View.of(context).platformDispatcher.locale.languageCode,
+          ),
+        ),
+      ],
       CaptureStage.stopped => [],
     };
   }

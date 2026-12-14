@@ -92,7 +92,7 @@ enum CaptureAction {
   String label(String language) => language == 'ru' ? russian : english;
 }
 
-typedef InitialPrompt = ({String id, CaptureAction action});
+typedef CapturePrompt = ({String id, CaptureAction action});
 
 bool isTemporaryCaptureError(Object error) =>
     error is IdentityNetworkException ||
@@ -176,21 +176,36 @@ class CaptureRequests {
     }
   }
 
-  Future<_Response> _signed(
-    String method,
-    String attemptId, {
-    String? promptId,
-    String? reason,
-    bool Function()? canSend,
-  }) async {
+  Future<Map<String, String>> captureIdentity([String? attemptId]) async {
     auth.checkSession(_generation);
     final owner = await auth.profileAccountId();
     auth.checkSession(_generation);
-    final signature = await _signatures.invokeMethod<String>(method, {
+    return {
       'accountId': owner,
       'registrationChallengeId': device.registrationChallengeId,
       'deviceId': device.deviceId,
-      'attemptId': attemptId,
+      'taskId': taskId,
+      'attemptId': ?attemptId,
+    };
+  }
+
+  // ECDSA signatures can differ for identical messages. Reuse the exact
+  // signed request while recovering a lost FINAL response.
+  ({String id, String signature})? _finalRequest;
+
+  Future<String> _signature(
+    String method,
+    String attemptId,
+    String? promptId,
+    String? reason,
+  ) async {
+    final cached = _finalRequest;
+    if (method == 'final-prompt' && cached?.id == attemptId) {
+      return cached!.signature;
+    }
+    final identity = await captureIdentity(attemptId);
+    final signature = await _signatures.invokeMethod<String>(method, {
+      ...identity,
       'promptId': ?promptId,
       'reason': ?reason,
     });
@@ -198,6 +213,21 @@ class CaptureRequests {
     if (signature == null || signature.isEmpty) {
       throw PlatformException(code: 'key_unavailable');
     }
+    if (method == 'final-prompt') {
+      _finalRequest = (id: attemptId, signature: signature);
+    }
+    return signature;
+  }
+
+  Future<_Response> _signed(
+    String method,
+    String attemptId, {
+    String? promptId,
+    String? reason,
+    bool Function()? canSend,
+  }) async {
+    final signature = await _signature(method, attemptId, promptId, reason);
+    auth.checkSession(_generation);
     return auth.authenticatedRequest((token) {
       if (canSend != null && !canSend()) throw const CaptureStopped();
       final path = '$_path/$attemptId';
@@ -230,7 +260,7 @@ class CaptureRequests {
     return body;
   }
 
-  Future<InitialPrompt> start(String id, bool Function() canSend) async {
+  Future<CapturePrompt> start(String id, bool Function() canSend) async {
     final body = _checked(await _signed('start', id, canSend: canSend), id);
     final prompt = body['prompt'];
     if (body.length != 5 ||
@@ -241,6 +271,10 @@ class CaptureRequests {
         _time(body['startedAt']) != _time(prompt['issuedAt'])) {
       throw const FormatException('Invalid INITIAL.');
     }
+    return _prompt(prompt);
+  }
+
+  CapturePrompt _prompt(_Json prompt) {
     final action = CaptureAction.values
         .where((a) => a.code == prompt['action'])
         .firstOrNull;
@@ -265,19 +299,63 @@ class CaptureRequests {
     _time(body['completedAt']);
   }
 
-  Future<String?> openState(String id) async {
+  // Age is measured on one server clock, even when replaying a lost response.
+  Future<Duration> commitPart(
+    String id,
+    Map<String, dynamic> description,
+    void Function() onSend,
+  ) async {
+    auth.checkSession(_generation);
+    final response = await auth.authenticatedRequest((token) {
+      onSend();
+      return _api.postWithStatus(
+        '$_path/$id/commitments',
+        headers: {'Authorization': 'Bearer $token'},
+        data: description,
+      );
+    });
+    final body = _checked(response, id);
+    if (body.length != 4 ||
+        body['partNumber'] is! int ||
+        body['partNumber'] != description['partNumber']) {
+      throw const FormatException('Mismatched commitment response.');
+    }
+    final age = _time(body['serverTime']).difference(_time(body['receivedAt']));
+    if (age.isNegative) throw const FormatException('Invalid commitment time.');
+    return age;
+  }
+
+  Future<CapturePrompt> finalPrompt(String id, bool Function() canSend) async {
+    final body = _checked(
+      await _signed('final-prompt', id, canSend: canSend),
+      id,
+    );
+    final prompt = body['prompt'];
+    if (body.length != 4 ||
+        body['state'] != 'CAPTURING' ||
+        prompt is! _Json ||
+        prompt.length != 4 ||
+        prompt['phase'] != 'FINAL') {
+      throw const FormatException('Invalid FINAL.');
+    }
+    _time(prompt['issuedAt']);
+    return _prompt(prompt);
+  }
+
+  Future<String> state(String id) async {
     final body = _checked(await _signed('get', id), id);
     if (body['taskId'] != taskId) {
       throw const FormatException('Mismatched task.');
     }
     _time(body['taskDeadlineAt']);
     return switch (body['state']) {
-      'AUTHORIZED' || 'CAPTURING' => body['state'] as String,
+      'AUTHORIZED' ||
+      'CAPTURING' ||
       'SEALED' ||
       'UPLOAD_STARTED' ||
       'COMPLETED' ||
       'ABORTED' ||
-      'FAILED' => null,
+      'FAILED' => body['state'] as String,
       _ => throw const FormatException('Invalid capture state.'),
     };
   }

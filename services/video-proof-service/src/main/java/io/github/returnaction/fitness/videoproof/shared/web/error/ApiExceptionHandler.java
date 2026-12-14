@@ -1,6 +1,7 @@
 package io.github.returnaction.fitness.videoproof.shared.web.error;
 
 import io.github.returnaction.fitness.videoproof.capture.exception.CaptureException;
+import io.github.returnaction.fitness.videoproof.capture.exception.UnexpectedPartNumberException;
 import io.github.returnaction.fitness.videoproof.device.exception.DeviceRegistrationConflictException;
 import io.github.returnaction.fitness.videoproof.device.exception.RegistrationChallengeConsumedException;
 import io.github.returnaction.fitness.videoproof.device.exception.RegistrationChallengeExpiredException;
@@ -34,11 +35,25 @@ public class ApiExceptionHandler {
 
     private static final String NO_STORE = "no-store";
 
+    /** Только при пропуске части номер должен быть на одном уровне с error. */
+    record UnexpectedPartNumberResponse(ApiErrorResponse.Error error, int expectedPartNumber) {
+    }
+
+    @ExceptionHandler(UnexpectedPartNumberException.class)
+    ResponseEntity<UnexpectedPartNumberResponse> handleMissingPart(UnexpectedPartNumberException failure,
+                                                                  HttpServletRequest request) {
+        ApiErrorResponse body = errorBody("unexpected_part_number", "Сначала отправьте описание предыдущей части",
+            List.of(), request);
+        return ResponseEntity.status(HttpStatus.CONFLICT).header(HttpHeaders.CACHE_CONTROL, NO_STORE)
+            .body(new UnexpectedPartNumberResponse(body.error(), failure.getExpectedPartNumber()));
+    }
+
     /** При отсутствии ресурса не раскрывает принадлежность другому игроку. */
     @ExceptionHandler(CaptureException.class)
     ResponseEntity<ApiErrorResponse> handleCapture(CaptureException failure, HttpServletRequest request) {
         String code = failure.getMessage();
         HttpStatus status = switch (code) {
+            case "invalid_request" -> HttpStatus.BAD_REQUEST;
             case "capture_attempt_not_found", "capture_prompt_not_found", "device_not_found" -> HttpStatus.NOT_FOUND;
             default -> HttpStatus.CONFLICT;
         };
