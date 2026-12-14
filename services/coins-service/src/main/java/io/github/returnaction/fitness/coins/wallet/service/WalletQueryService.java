@@ -1,6 +1,5 @@
 package io.github.returnaction.fitness.coins.wallet.service;
 
-import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import io.github.returnaction.fitness.coins.shared.persistence.ConnectionFailures;
 import io.github.returnaction.fitness.coins.wallet.dto.WalletBalanceResponse;
 import io.github.returnaction.fitness.coins.wallet.exception.CoinsUnavailableException;
@@ -18,7 +17,6 @@ import org.springframework.transaction.CannotCreateTransactionException;
 
 @Service
 @RequiredArgsConstructor
-@SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "Spring-managed repository is shared and not exposed")
 public class WalletQueryService {
 
     private final WalletRepository walletRepository;

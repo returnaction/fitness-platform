@@ -1,6 +1,5 @@
 package io.github.returnaction.fitness.coins.dailyreward.service;
 
-import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import io.github.returnaction.fitness.coins.dailyreward.config.DailyRewardProperties;
 import io.github.returnaction.fitness.coins.dailyreward.dto.DailyRewardClaimResponse;
 import io.github.returnaction.fitness.coins.dailyreward.entity.DailyRewardClaimEntity;
@@ -42,7 +41,6 @@ import java.util.UUID;
  */
 @Service
 @RequiredArgsConstructor
-@SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "Spring-managed repositories and clock are shared")
 public class DailyRewardClaimTransactionService {
 
     private final WalletRepository walletRepository;
