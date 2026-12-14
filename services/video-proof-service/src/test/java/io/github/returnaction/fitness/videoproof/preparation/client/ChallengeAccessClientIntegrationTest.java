@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.google.protobuf.Timestamp;
+import com.google.protobuf.util.Timestamps;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.ChallengeTaskAccessServiceGrpc;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.CheckTaskAccessRequest;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.CheckTaskAccessResponse;
@@ -163,6 +164,16 @@ class ChallengeAccessClientIntegrationTest {
         assertThat(challenge.calls.get()).isOne();
     }
 
+    @Test
+    void acceptsBothProtobufTimestampLimits() {
+        challenge.reply = ALLOWED.toBuilder()
+            .setServerTime(Timestamps.MIN_VALUE)
+            .setDeadlineAt(Timestamps.MAX_VALUE)
+            .build();
+
+        assertThat(client.checkTaskAccess(PLAYER, TASK, null)).isEqualTo(challenge.reply);
+    }
+
     @ParameterizedTest
     @MethodSource("invalidReplies")
     void rejectsMalformedReply(CheckTaskAccessResponse reply) {
@@ -174,6 +185,8 @@ class ChallengeAccessClientIntegrationTest {
 
     /** Повреждает по одному условию успешного RPC. */
     private static List<CheckTaskAccessResponse> invalidReplies() {
+        long beforeMin = Timestamps.MIN_VALUE.getSeconds() - 1;
+        long afterMax = Timestamps.MAX_VALUE.getSeconds() + 1;
         return List.of(
             ALLOWED.toBuilder().clearDecision().build(),
             ALLOWED.toBuilder().setDecisionValue(99).build(),
@@ -183,7 +196,9 @@ class ChallengeAccessClientIntegrationTest {
             ALLOWED.toBuilder().setChallengeId("1-2-3-4-5").build(),
             ALLOWED.toBuilder().setDeadlineAt(ALLOWED.getServerTime()).build(),
             ALLOWED.toBuilder().setServerTime(Timestamp.newBuilder().setNanos(-1)).build(),
-            ALLOWED.toBuilder().setDeadlineAt(Timestamp.newBuilder().setSeconds(253_402_300_800L)).build(),
+            ALLOWED.toBuilder().setServerTime(Timestamp.newBuilder().setNanos(1_000_000_000)).build(),
+            ALLOWED.toBuilder().setServerTime(Timestamp.newBuilder().setSeconds(beforeMin)).build(),
+            ALLOWED.toBuilder().setDeadlineAt(Timestamp.newBuilder().setSeconds(afterMax)).build(),
             ALLOWED.toBuilder().setDecision(TaskAccessDecision.UNAVAILABLE).build()
         );
     }

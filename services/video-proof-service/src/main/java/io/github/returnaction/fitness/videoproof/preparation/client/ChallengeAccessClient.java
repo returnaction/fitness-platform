@@ -1,6 +1,7 @@
 package io.github.returnaction.fitness.videoproof.preparation.client;
 
 import com.google.protobuf.Timestamp;
+import com.google.protobuf.util.Timestamps;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.ChallengeTaskAccessServiceGrpc;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.CheckTaskAccessRequest;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.CheckTaskAccessResponse;
@@ -24,11 +25,6 @@ import java.util.concurrent.TimeUnit;
 /** Запрашивает у Challenge решение о допуске к заданию по mTLS. */
 @Component
 public final class ChallengeAccessClient {
-
-    // Диапазон google.protobuf.Timestamp от начала 0001 года до конца 9999 года в UTC.
-    private static final long MIN_TIMESTAMP_SECONDS = -62_135_596_800L;
-    private static final long MAX_TIMESTAMP_SECONDS = 253_402_300_799L;
-    private static final int NANOS_PER_SECOND = 1_000_000_000;
 
     private final ManagedChannel channel;
     private final ChallengeTaskAccessServiceGrpc.ChallengeTaskAccessServiceBlockingStub stub;
@@ -105,10 +101,10 @@ public final class ChallengeAccessClient {
             throw new ChallengeUnavailableException();
         }
 
-        Instant serverTime = instant(response.getServerTime());
+        Instant serverTime = toInstant(response.getServerTime());
         switch (response.getDecision()) {
             case ALLOWED -> {
-                if (!response.hasDeadlineAt() || !instant(response.getDeadlineAt()).isAfter(serverTime)) {
+                if (!response.hasDeadlineAt() || !toInstant(response.getDeadlineAt()).isAfter(serverTime)) {
                     throw new ChallengeUnavailableException();
                 }
                 validateChallengeId(response.getChallengeId());
@@ -135,11 +131,10 @@ public final class ChallengeAccessClient {
     }
 
     /** Instant допускает более широкий диапазон и нормализует лишние наносекунды. */
-    private static Instant instant(Timestamp value) {
-        if (value.getSeconds() < MIN_TIMESTAMP_SECONDS || value.getSeconds() > MAX_TIMESTAMP_SECONDS
-                || value.getNanos() < 0 || value.getNanos() >= NANOS_PER_SECOND) {
+    private static Instant toInstant(Timestamp timestamp) {
+        if (!Timestamps.isValid(timestamp)) {
             throw new ChallengeUnavailableException();
         }
-        return Instant.ofEpochSecond(value.getSeconds(), value.getNanos());
+        return Instant.ofEpochSecond(timestamp.getSeconds(), timestamp.getNanos());
     }
 }
