@@ -1,6 +1,7 @@
 package io.github.returnaction.fitness.challenge.program.repository;
 
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeJoinOperationEntity;
+import io.github.returnaction.fitness.challenge.program.entity.ChallengeJoinOperationEntity.Phase;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.*;
 import java.util.List;
@@ -32,9 +33,14 @@ public interface JoinOperationRepository extends JpaRepository<ChallengeJoinOper
     int insert(UUID player, UUID challenge, UUID key, long amount);
 
     @Query(value = """
-        select id from challenge_join_operations where next_attempt_at <= clock_timestamp()
+        select id, status from challenge_join_operations where next_attempt_at <= clock_timestamp()
         order by next_attempt_at, id limit 100
         """, nativeQuery = true)
-    List<UUID> dueOperations();
+    List<DueJoin> dueOperations();
 
+    /** Шаг для восстановления. Перед изменением попытки сервис сверяет его под блокировкой. */
+    interface DueJoin {
+        UUID getId();
+        Phase getStatus();
+    }
 }

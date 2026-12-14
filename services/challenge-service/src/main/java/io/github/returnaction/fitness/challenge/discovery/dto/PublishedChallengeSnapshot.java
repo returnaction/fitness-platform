@@ -31,35 +31,4 @@ public record PublishedChallengeSnapshot(UUID id,
         days = List.copyOf(days);
         memberIds = List.copyOf(memberIds);
     }
-
-    /**
-     * Собирает ответ игроку из программы челленджа и публичных профилей участников.
-     */
-    public ChallengeDetail toChallengeDetail(List<ParticipantProfile> profiles) {
-
-        List<ChallengeDetail.Participant> participants = profiles.stream()
-            .map(profile -> new ChallengeDetail.Participant(
-                profile.publicProfileId(),
-                profile.nickname(),
-                profile.userId().equals(creator)))
-            .toList();
-
-        return new ChallengeDetail(
-            id,
-            title,
-            description,
-            mode,
-            status,
-            stakeAmount,
-            minParticipants,
-            maxParticipants,
-            participants.size(),
-            startMode,
-            scheduledAt,
-            status == ChallengeStatus.CANCELLED,
-            myRefundStatus,
-            days,
-            participants
-        );
-    }
 }

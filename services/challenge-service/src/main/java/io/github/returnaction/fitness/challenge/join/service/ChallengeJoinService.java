@@ -9,6 +9,7 @@ import io.github.returnaction.fitness.challenge.publication.exception.InvalidCoi
 import io.github.returnaction.fitness.challenge.publication.exception.OperationNotFoundException;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseReason;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReserveCoinsForParticipationResponse;
+import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReserveOutcome;
 import io.grpc.StatusRuntimeException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -23,7 +24,6 @@ import static io.github.returnaction.fitness.challenge.program.entity.ChallengeJ
 import static io.github.returnaction.fitness.challenge.program.entity.ChallengeJoinOperationEntity.Phase.RELEASING;
 
 /** Доводит сохранённую попытку до решения, вызывая Coins вне транзакций Challenge. */
-//TODO сделать рефактор ChallengeJoinService JoinTransactions JoinOperationRepository
 @Service
 @Slf4j
 @RequiredArgsConstructor
@@ -43,7 +43,7 @@ public class ChallengeJoinService {
 
         UUID operationId = operation.getId();
         try {
-            resume(operationId);
+            resume(operationId, operation.getStatus());
             return status(player, operationId);
         } catch (DataAccessException | TransactionException uncertainCommit) {
             return new JoinResult.Pending(operationId);
@@ -51,10 +51,21 @@ public class ChallengeJoinService {
     }
 
     /** Продолжает попытку с сохранённого шага при первом запросе и при восстановлении. */
-    public void resume(UUID attemptId) {
-        reservePlayerStakeIfDue(attemptId);
-        transactions.confirmParticipationOrPrepareRelease(attemptId);
-        releasePlayerStakeIfDue(attemptId);
+    public void resume(UUID attemptId, Phase phase) {
+        switch (phase) {
+            case PENDING_RESERVE -> reservePlayerStakeIfDue(attemptId);
+            case RESERVED -> confirmParticipation(attemptId);
+            case RELEASING -> releasePlayerStakeIfDue(attemptId);
+            case CONFIRMED, FAILED -> {
+            }
+        }
+    }
+
+    private void confirmParticipation(UUID id) {
+        boolean releaseRequired = transactions.confirmParticipationOrPrepareRelease(id);
+        if (releaseRequired) {
+            releasePlayerStakeIfDue(id);
+        }
     }
 
     /** Регистрирует попытку. При сбое регистрации ищет результат по ключу игрока. */
@@ -91,19 +102,24 @@ public class ChallengeJoinService {
             return;
         }
         ChallengeJoinOperationEntity operation = claimed.get();
+        ReserveCoinsForParticipationResponse result;
         try {
-            ReserveCoinsForParticipationResponse result = coins.reserve(id, operation.getUserId(),
-                operation.getChallengeId(), operation.getAmount());
-            switch (result.getOutcome()) {
-                case RESERVED -> transactions.reserved(id, UUID.fromString(result.getHoldId()));
-                case INSUFFICIENT_FUNDS -> transactions.insufficientFunds(id);
-                case ACTIVE_HOLD_EXISTS -> transactions.rejectConflictingReservation(id);
-                default -> review(id, PENDING_RESERVE, "invalid_coins_response");
-            }
+            result = coins.reserve(id, operation.getUserId(), operation.getChallengeId(), operation.getAmount());
         } catch (InvalidCoinsResponseException invalid) {
             review(id, PENDING_RESERVE, "invalid_coins_response");
+            return;
         } catch (StatusRuntimeException rpc) {
             handleRpcFailure(id, PENDING_RESERVE, rpc);
+            return;
+        }
+
+        if (result.getOutcome() == ReserveOutcome.RESERVED) {
+            transactions.reserved(id, UUID.fromString(result.getHoldId()));
+            confirmParticipation(id);
+        } else if (result.getOutcome() == ReserveOutcome.INSUFFICIENT_FUNDS) {
+            transactions.insufficientFunds(id);
+        } else {
+            transactions.rejectConflictingReservation(id);
         }
     }
 
@@ -127,11 +143,8 @@ public class ChallengeJoinService {
 
     /** Сохраняет назначенный повтор при временном сбое и отправляет постоянный сбой на сверку. */
     private void handleRpcFailure(UUID id, Phase phase, StatusRuntimeException rpc) {
-        switch (rpc.getStatus().getCode()) {
-            case UNAVAILABLE, DEADLINE_EXCEEDED, INTERNAL, UNKNOWN, CANCELLED, ABORTED, RESOURCE_EXHAUSTED -> {
-                // Повтор уже назначен до вызова Coins.
-            }
-            default -> review(id, phase, rpc.getStatus().getCode().name());
+        if (CoinReservationClient.permanentErrorCode(rpc.getStatus()) != null) {
+            review(id, phase, rpc.getStatus().getCode().name());
         }
     }
 

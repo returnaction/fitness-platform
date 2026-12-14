@@ -57,14 +57,14 @@ class ChallengePublicationReplayTest {
     void returnsSavedPendingOperationAfterDeadline(ChallengeCreationOperationState state) {
         saved(state);
         PublicationResult response = replay(request);
-        assertThat(response).isEqualTo(PendingChallengeResponse.from(operationId));
+        assertThat(response).isEqualTo(new PendingChallengeResponse(operationId));
     }
 
     @Test
     void returnsPublishedChallengeAfterDeadline() {
         saved(ChallengeCreationOperationState.SUCCEEDED);
         PublicationResult response = replay(request);
-        assertThat(response).isEqualTo(CreateChallengeResponse.from(challengeId));
+        assertThat(response).isEqualTo(new CreateChallengeResponse(challengeId));
     }
 
     @Test
@@ -76,10 +76,12 @@ class ChallengePublicationReplayTest {
     }
 
     @Test
-    void changedIncompleteBodyConflictsBeforeValidation() {
+    void changedStakeConflictsBeforeCatalogLookup() {
         saved(ChallengeCreationOperationState.SUCCEEDED);
-        CreateChallengeRequest changed = new CreateChallengeRequest(null, null, null, null, null, null, null, null);
+        CreateChallengeRequest changed = new CreateChallengeRequest(request.title(), request.description(),
+            request.mode(), request.visibility(), 20L, request.participants(), request.start(), request.days());
         assertThatThrownBy(() -> replay(changed)).isInstanceOf(IdempotencyKeyConflictException.class);
+        verifyNoInteractions(preparation);
     }
 
     @Test

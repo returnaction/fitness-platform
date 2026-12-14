@@ -7,7 +7,6 @@ import io.github.returnaction.fitness.challenge.publication.exception.InvalidCoi
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseReason;
 import io.grpc.Status;
 import io.github.returnaction.fitness.challenge.program.repository.ChallengeCreationOperationRepository;
-import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -18,20 +17,24 @@ class PublicationReleaseTest {
     private final ChallengeCreationOperationRepository operations = mock();
     private final CoinReservationClient coins = mock();
     private final PublicationTransactionService transactions = mock();
-    private final Instant now = Instant.parse("2026-01-01T00:00:00Z");
     private final ChallengePublicationService publication = new ChallengePublicationService(
         operations, mock(), mock(), coins, mock(), transactions);
-    private final ChallengeCreationOperationEntity operation = new ChallengeCreationOperationEntity(
-        UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), new byte[32], UUID.randomUUID(), "{}", now);
 
     @Test
     void retriesTheSameReleaseAndStopsForReviewOnAnInvalidReply() {
-        operation.reserved(UUID.randomUUID(), now);
-        operation.beginRelease(now);
-        UUID id = operation.getId();
+        UUID id = UUID.randomUUID();
+        UUID release = UUID.randomUUID();
+        UUID hold = UUID.randomUUID();
+        UUID challenge = UUID.randomUUID();
+        ChallengeCreationOperationEntity operation = mock();
+        when(operation.getId()).thenReturn(id);
+        when(operation.getState()).thenReturn(ChallengeCreationOperationState.RELEASING);
+        when(operation.getReleaseOperationId()).thenReturn(release);
+        when(operation.getHoldId()).thenReturn(hold);
+        when(operation.getChallengeId()).thenReturn(challenge);
         when(operations.findById(id)).thenReturn(Optional.of(operation));
         when(transactions.tryStartAttempt(id, ChallengeCreationOperationState.RELEASING)).thenReturn(Optional.of(operation));
-        when(coins.release(operation.getReleaseOperationId(), operation.getHoldId(), operation.getChallengeId(),
+        when(coins.release(release, hold, challenge,
             ReleaseReason.JOIN_NOT_CONFIRMED)).thenThrow(Status.UNAVAILABLE.asRuntimeException())
             .thenThrow(new InvalidCoinsResponseException());
 

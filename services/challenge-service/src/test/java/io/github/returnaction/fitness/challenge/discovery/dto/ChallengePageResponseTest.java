@@ -17,7 +17,7 @@ class ChallengePageResponseTest {
         var first = card(1);
         var second = card(2);
         var rows = new ArrayList<>(List.of(first, second, card(3)));
-        var page = new ChallengePageResponse(rows.subList(0, 2), second.challengeId());
+        var page = new ChallengePageResponse<>(rows.subList(0, 2), second.challengeId());
 
         rows.set(0, rows.getLast());
 
@@ -27,7 +27,7 @@ class ChallengePageResponseTest {
     @Test
     void itemsCannotBeRemovedThroughTheAccessor() {
         var first = card(1);
-        var page = new ChallengePageResponse(new ArrayList<>(List.of(first)), null);
+        var page = new ChallengePageResponse<>(new ArrayList<>(List.of(first)), null);
 
         assertThatThrownBy(() -> page.items().removeFirst())
                 .isInstanceOf(UnsupportedOperationException.class);

@@ -9,9 +9,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.validation.Errors;
-import org.springframework.validation.beanvalidation.SpringValidatorAdapter;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
 
@@ -22,23 +22,20 @@ import java.util.List;
 @RequiredArgsConstructor
 public class ChallengeProgramValidator {
 
-    private final SpringValidatorAdapter beanValidator;
-
     private final Clock clock;
 
     /**
      * Проверяет новую программу до обращения к Catalog.
      *
      * <ol>
-     *   <li>Собирает нарушения ограничений полей и проверяет публичную видимость.</li>
+     *   <li>После проверки полей в контроллере разрешает только публичную публикацию.</li>
      *   <li>Сверяет число участников с режимом, условия старта и порядок дней и заданий.</li>
      *   <li>Если найдены ошибки, передаёт все накопленные пути полей в обработчик ответа.</li>
      * </ol>
      */
     public void validateNew(CreateChallengeRequest request) {
         BeanPropertyBindingResult errors = new BeanPropertyBindingResult(request, "program");
-        beanValidator.validate(request, errors);
-        if (request.visibility() != null && request.visibility() != ChallengeVisibility.PUBLIC) {
+        if (request.visibility() != ChallengeVisibility.PUBLIC) {
             errors.rejectValue("visibility", "invalid_value");
         }
         validateParticipants(request, errors);
@@ -55,15 +52,11 @@ public class ChallengeProgramValidator {
      */
     private void validateParticipants(CreateChallengeRequest request, Errors errors) {
         CreateChallengeRequest.Participants participants = request.participants();
-        if (participants == null) {
-            return; // Обязательность participants уже проверяет @NotNull.
-        }
-
-        Integer min = participants.min();
+        int min = participants.min();
         Integer max = participants.max();
 
         if (request.mode() == ChallengeMode.HEAD_TO_HEAD) {
-            if (min != null && min != 2) {
+            if (min != 2) {
                 errors.rejectValue("participants.min", "out_of_range");
             }
             if (max == null) {
@@ -74,12 +67,11 @@ public class ChallengeProgramValidator {
             return;
         }
 
-        if (min != null && max != null && max < min) {
+        if (max != null && max < min) {
             errors.rejectValue("participants.max", "out_of_range");
         }
 
-        if (max == null && request.start() != null
-            && request.start().mode() == ChallengeStartMode.WHEN_FULL) {
+        if (max == null && request.start().mode() == ChallengeStartMode.WHEN_FULL) {
             errors.rejectValue("participants.max", "required");
         }
     }
@@ -90,19 +82,14 @@ public class ChallengeProgramValidator {
      */
     private void validateStart(CreateChallengeRequest request, Errors errors) {
         CreateChallengeRequest.Start start = request.start();
-        if (start == null || start.mode() == null) {
-            return; // Обязательность этих полей уже проверяет @NotNull.
-        }
-
-        if (start.mode() == ChallengeStartMode.AT_SCHEDULE && start.scheduledAt() == null) {
+        Instant scheduledAt = start.scheduledAt();
+        if (start.mode() == ChallengeStartMode.WHEN_FULL) {
+            if (scheduledAt != null) {
+                errors.rejectValue("start.scheduledAt", "invalid_value");
+            }
+        } else if (scheduledAt == null) {
             errors.rejectValue("start.scheduledAt", "required");
-        }
-
-        if (start.scheduledAt() != null && !start.scheduledAt().isAfter(clock.instant())) {
-            errors.rejectValue("start.scheduledAt", "invalid_value");
-        }
-
-        if (start.mode() == ChallengeStartMode.WHEN_FULL && start.scheduledAt() != null) {
+        } else if (!scheduledAt.isAfter(clock.instant())) {
             errors.rejectValue("start.scheduledAt", "invalid_value");
         }
     }
@@ -112,26 +99,15 @@ public class ChallengeProgramValidator {
      * каждого дня на проверку позиций.
      */
     private void validateDays(List<CreateChallengeRequest.Day> days, Errors errors) {
-        if (days == null) {
-            return;
-        }
-
         HashSet<Integer> dayNumbers = new HashSet<>();
         for (int i = 0; i < days.size(); i++) {
             CreateChallengeRequest.Day day = days.get(i);
-            if (day == null) {
-                continue;
-            }
-
             String path = "days[" + i + "]";
-            Integer number = day.dayNumber();
-            if (number != null) {
-                // При N днях уникальные номера от 1 до N образуют полную программу.
-                if (number > days.size()) {
-                    errors.rejectValue(path + ".dayNumber", "out_of_range");
-                } else if (!dayNumbers.add(number)) {
-                    errors.rejectValue(path + ".dayNumber", "invalid_value");
-                }
+            int number = day.dayNumber();
+            if (number > days.size()) {
+                errors.rejectValue(path + ".dayNumber", "out_of_range");
+            } else if (!dayNumbers.add(number)) {
+                errors.rejectValue(path + ".dayNumber", "invalid_value");
             }
             validateTaskPositions(day.tasks(), path, errors);
         }
@@ -142,14 +118,10 @@ public class ChallengeProgramValidator {
      * полю запроса.
      */
     private void validateTaskPositions(List<CreateChallengeRequest.Task> tasks, String dayPath, Errors errors) {
-        if (tasks == null) {
-            return;
-        }
-
         HashSet<Integer> positions = new HashSet<>();
         for (int i = 0; i < tasks.size(); i++) {
             CreateChallengeRequest.Task task = tasks.get(i);
-            if (task != null && task.position() != null && !positions.add(task.position())) {
+            if (!positions.add(task.position())) {
                 errors.rejectValue(dayPath + ".tasks[" + i + "].position", "invalid_value");
             }
         }

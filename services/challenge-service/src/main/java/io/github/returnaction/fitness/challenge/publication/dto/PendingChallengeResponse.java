@@ -10,8 +10,8 @@ public record PendingChallengeResponse(UUID operationId, String status, String s
     /**
      * Собирает ответ со статусом ожидания и адресом проверки по ID заявки.
      */
-    public static PendingChallengeResponse from(UUID operationId) {
-        return new PendingChallengeResponse(
+    public PendingChallengeResponse(UUID operationId) {
+        this(
             operationId,
             "PENDING",
             "/api/v1/challenge-operations/" + operationId

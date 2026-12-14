@@ -353,11 +353,10 @@ public class ApiExceptionHandler {
      */
     private String validationCode(String constraint) {
         return switch (constraint) {
-            case "NotNull", "NotBlank", "NotEmpty", "required" -> "required";
+            case "NotNull", "NotBlank", "required" -> "required";
             case "Size", "CodePointLength", "invalid_length" -> "invalid_length";
-            case "Pattern", "Email", "invalid_format" -> "invalid_format";
-            case "Min", "Max", "DecimalMin", "DecimalMax", "Positive", "PositiveOrZero", "Negative", "NegativeOrZero",
-                 "out_of_range" -> "out_of_range";
+            case "Pattern", "invalid_format" -> "invalid_format";
+            case "Min", "Max", "Positive", "out_of_range" -> "out_of_range";
             case null, default -> "invalid_value";
         };
     }

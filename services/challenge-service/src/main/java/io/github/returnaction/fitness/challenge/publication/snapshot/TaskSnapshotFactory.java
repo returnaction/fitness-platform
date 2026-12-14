@@ -51,7 +51,7 @@ public class TaskSnapshotFactory {
     /**
      * Ищет выбранное упражнение в полученном каталоге.
      */
-    public ExerciseCatalogResponse.Exercise findExercise(ExerciseCatalogResponse catalog, Short exerciseId) {
+    private ExerciseCatalogResponse.Exercise findExercise(ExerciseCatalogResponse catalog, Short exerciseId) {
 
         return catalog.categories().stream()
             .flatMap(category -> category.exercises().stream())
@@ -63,7 +63,7 @@ public class TaskSnapshotFactory {
     /**
      * Ищет выбранный вариант внутри упражнения.
      */
-    public ExerciseCatalogResponse.Variation findVariation(ExerciseCatalogResponse.Exercise exercise,
+    private ExerciseCatalogResponse.Variation findVariation(ExerciseCatalogResponse.Exercise exercise,
                                                            Short variationId) {
 
         return exercise.variations().stream()
@@ -75,9 +75,8 @@ public class TaskSnapshotFactory {
     /**
      * Проверяет цель по пределам и шагу выбранного варианта.
      */
-    public void validateTarget(ExerciseCatalogResponse.Variation variation, long targetValue) {
-        if (targetValue <= 0
-            || targetValue < variation.minTarget()
+    private void validateTarget(ExerciseCatalogResponse.Variation variation, long targetValue) {
+        if (targetValue < variation.minTarget()
             || targetValue > variation.maxTarget()) {
             throw new InvalidTaskField("targetValue", "out_of_range");
         }
@@ -94,7 +93,7 @@ public class TaskSnapshotFactory {
     /**
      * Проверяет метрику задания и определяет единицу измерения.
      */
-    public String resolveUnit(ExerciseCatalogResponse.Exercise exercise, String requestedMetric) {
+    private String resolveUnit(ExerciseCatalogResponse.Exercise exercise, String requestedMetric) {
         if (exercise.metric() == null || !exercise.metric().equals(requestedMetric)) {
             throw new InvalidTaskField("metric", "invalid_value");
         }

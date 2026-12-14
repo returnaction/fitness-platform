@@ -49,7 +49,7 @@ public class ChallengeOperationController {
     private OperationResponse<JoinedResponse> joinStatus(UUID operationId, JoinResult result, String requestId) {
         return switch (result) {
             case JoinResult.Joined joined -> new OperationResponse<>(operationId, "SUCCEEDED",
-                JoinedResponse.from(joined.challengeId()), null);
+                new JoinedResponse(joined.challengeId()), null);
             case JoinResult.Pending pending -> new OperationResponse<>(pending.operationId(), "PENDING", null, null);
             case JoinResult.Rejected rejected -> new OperationResponse<>(operationId, "FAILED", null,
                 new ApiErrorResponse.Error(rejected.code(), JoinRejectedException.description(rejected.code()),

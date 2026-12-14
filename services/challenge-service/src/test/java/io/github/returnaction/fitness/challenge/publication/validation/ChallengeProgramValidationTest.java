@@ -1,17 +1,20 @@
 package io.github.returnaction.fitness.challenge.publication.validation;
 
 import io.github.returnaction.fitness.challenge.publication.dto.CreateChallengeRequest;
-import java.time.Clock;
 import io.github.returnaction.fitness.challenge.publication.exception.InvalidProgramException;
 import jakarta.validation.Validation;
 import jakarta.validation.ValidatorFactory;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.springframework.validation.beanvalidation.SpringValidatorAdapter;
 import tools.jackson.databind.json.JsonMapper;
 
-import static org.assertj.core.api.Assertions.*;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ChallengeProgramValidationTest {
     private static final String VALID = """
@@ -22,31 +25,55 @@ class ChallengeProgramValidationTest {
         """;
     private final JsonMapper mapper = JsonMapper.builder().build();
 
-    private void validate(String body) {
-        try (ValidatorFactory factory = Validation.buildDefaultValidatorFactory()) {
-            new ChallengeProgramValidator(new SpringValidatorAdapter(factory.getValidator()), Clock.systemUTC())
-                .validateNew(mapper.readValue(body, CreateChallengeRequest.class));
-        }
-    }
+    private final ChallengeProgramValidator validator = new ChallengeProgramValidator(
+        Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC));
 
     @Test
     void countsUnicodeCodePoints() {
-        validate(VALID.replace("Training", "🏋".repeat(100)));
+        CreateChallengeRequest request = mapper.readValue(VALID.replace("Training", "🏋".repeat(100)), CreateChallengeRequest.class);
+        try (ValidatorFactory factory = Validation.buildDefaultValidatorFactory()) {
+            assertThat(factory.getValidator().validate(request)).isEmpty();
+        }
     }
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-        "PUBLIC|PRIVATE|visibility", "\"max\":2|\"max\":3|participants.max",
-        "2099-|2001-|start.scheduledAt",
         "\"maxCount\":0|\"maxCount\":1|start.extension.maxCount",
         "\"intervalSeconds\":null|\"intervalSeconds\":1|start.extension.intervalSeconds",
-        "\"dayNumber\":1|\"dayNumber\":2|days[0].dayNumber",
         "\"targetValue\":10|\"targetValue\":0|days[0].tasks[0].targetValue",
         "\"position\":1|\"position\":11|days[0].tasks[0].position"
     })
-    void identifiesInvalidField(String before, String after, String field) {
-        assertThatThrownBy(() -> validate(VALID.replace(before, after)))
+    void rejectsInvalidDtoField(String before, String after, String field) {
+        CreateChallengeRequest request = mapper.readValue(VALID.replace(before, after), CreateChallengeRequest.class);
+        try (ValidatorFactory factory = Validation.buildDefaultValidatorFactory()) {
+            assertThat(factory.getValidator().validate(request))
+                .extracting(error -> error.getPropertyPath().toString()).containsExactly(field);
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "PUBLIC|PRIVATE|visibility",
+        "\"max\":2|\"max\":3|participants.max",
+        "2099-|2001-|start.scheduledAt",
+        "\"dayNumber\":1|\"dayNumber\":2|days[0].dayNumber"
+    })
+    void rejectsInvalidProgram(String before, String after, String field) {
+        CreateChallengeRequest request = mapper.readValue(VALID.replace(before, after), CreateChallengeRequest.class);
+        assertThatThrownBy(() -> validator.validateNew(request))
             .isInstanceOfSatisfying(InvalidProgramException.class, ex ->
-                assertThat(ex.getErrors()).extracting("field").contains(field));
+                assertThat(ex.getErrors()).extracting("field").containsExactly(field));
+    }
+
+    @Test
+    void reportsPastDateOnlyOnceForWhenFull() {
+        String body = VALID.replace("AT_SCHEDULE", "WHEN_FULL").replace("2099-", "2001-");
+        CreateChallengeRequest request = mapper.readValue(body, CreateChallengeRequest.class);
+        assertThatThrownBy(() -> validator.validateNew(request))
+            .isInstanceOfSatisfying(InvalidProgramException.class, ex ->
+                assertThat(ex.getErrors()).singleElement().satisfies(error -> {
+                    assertThat(error.getField()).isEqualTo("start.scheduledAt");
+                    assertThat(error.getCode()).isEqualTo("invalid_value");
+                }));
     }
 }

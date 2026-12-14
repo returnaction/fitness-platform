@@ -20,6 +20,7 @@ import jakarta.servlet.Filter;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -252,6 +253,26 @@ class ChallengeJoinTest {
             .andExpect(jsonPath("$.error.code").value("already_joined"));
         assertThat(participants()).isEqualTo(2);
         verify(coins, times(2)).reserve(id, player, group, 10);
+        verifyNoMoreInteractions(coins);
+    }
+
+    @Test
+    void insufficientFundsOnlyLocksAttemptForReservationAndItsResult() throws Exception {
+        when(coins.reserve(any(), eq(player), eq(group), eq(10L))).thenAnswer(call ->
+            ReserveCoinsForParticipationResponse.newBuilder().setJoinOperationId(call.getArgument(0).toString())
+                .setOutcome(ReserveOutcome.INSUFFICIENT_FUNDS).build());
+        List<String> sql = new ArrayList<>();
+        CommitFaultDriver.preparedStatements.set(sql);
+        try {
+            join(player, group, key).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("insufficient_coins"));
+        } finally {
+            CommitFaultDriver.preparedStatements.remove();
+        }
+        assertThat(sql.stream().map(statement -> statement.toLowerCase(Locale.ROOT))
+            .filter(statement -> statement.contains("from challenge_join_operations") && statement.contains(" for ")))
+            .hasSize(2);
+        verify(coins).reserve(any(), eq(player), eq(group), eq(10L));
         verifyNoMoreInteractions(coins);
     }
 

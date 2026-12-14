@@ -6,8 +6,6 @@ import io.github.returnaction.fitness.challenge.discovery.service.ChallengeQuery
 import io.github.returnaction.fitness.challenge.program.repository.JoinOperationRepository;
 import io.github.returnaction.fitness.challenge.join.service.JoinTransactions;
 import io.github.returnaction.fitness.challenge.start.service.ChallengeStartService;
-import io.github.returnaction.fitness.challenge.program.entity.ChallengeEntity;
-import io.github.returnaction.fitness.challenge.program.entity.ChallengeVisibility;
 import io.github.returnaction.fitness.challenge.program.repository.ChallengeParticipantRepository;
 import io.github.returnaction.fitness.challenge.program.repository.ChallengeRepository;
 import io.github.returnaction.fitness.challenge.discovery.service.PublishedTaskReader;
@@ -35,20 +33,18 @@ class JoinVisibilityTest {
     }
 
     @Test
-    void newKeyForPrivateGroupHidesPendingAttempt() {
-        var operations = mock(JoinOperationRepository.class);
-        var challenges = mock(ChallengeRepository.class);
-        var group = mock(ChallengeEntity.class);
+    void missingChallengeDoesNotStartJoin() {
+        ChallengeRepository challenges = mock(ChallengeRepository.class);
+        JoinOperationRepository operations = mock(JoinOperationRepository.class);
         UUID groupId = UUID.randomUUID();
         UUID player = UUID.randomUUID();
-        UUID newKey = UUID.randomUUID();
-        when(challenges.lockById(groupId)).thenReturn(Optional.of(group));
-        when(group.getVisibility()).thenReturn(ChallengeVisibility.PRIVATE);
-        when(operations.hasPending(player, groupId)).thenReturn(true);
+        when(challenges.lockById(groupId)).thenReturn(Optional.empty());
 
-        var transactions = new JoinTransactions(operations, challenges, mock(ChallengeParticipantRepository.class),
+        JoinTransactions transactions = new JoinTransactions(operations, challenges, mock(ChallengeParticipantRepository.class),
             mock(ChallengeStartService.class), Clock.systemUTC());
-        var failure = assertThrows(JoinRejectedException.class, () -> transactions.register(player, groupId, newKey));
+        JoinRejectedException failure = assertThrows(JoinRejectedException.class,
+            () -> transactions.register(player, groupId, UUID.randomUUID()));
         assertEquals("challenge_not_found", failure.getMessage());
+        verify(operations, never()).hasPending(player, groupId);
     }
 }

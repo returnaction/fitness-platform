@@ -15,7 +15,7 @@ public record CreateChallengeResponse(UUID challengeId,
     /**
      * Формирует результат для указанного ID: челлендж открыт, автор уже в числе участников.
      */
-    public static CreateChallengeResponse from(UUID challengeId) {
-        return new CreateChallengeResponse(challengeId, ChallengeStatus.OPEN, ChallengeParticipantStatus.JOINED);
+    public CreateChallengeResponse(UUID challengeId) {
+        this(challengeId, ChallengeStatus.OPEN, ChallengeParticipantStatus.JOINED);
     }
 }

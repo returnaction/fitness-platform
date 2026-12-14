@@ -5,6 +5,7 @@ import io.github.returnaction.fitness.challenge.discovery.dto.ChallengeDetail;
 import io.github.returnaction.fitness.challenge.discovery.dto.ParticipantProfile;
 import io.github.returnaction.fitness.challenge.discovery.dto.PublishedChallengeSnapshot;
 import io.github.returnaction.fitness.challenge.discovery.exception.DetailUnavailableException;
+import io.github.returnaction.fitness.challenge.discovery.mapper.ChallengeDetailMapper;
 import io.grpc.Deadline;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataAccessException;
@@ -22,13 +23,16 @@ import java.util.concurrent.TimeUnit;
 public class ChallengeDetailService {
     private final ChallengeQueryService challengeQueryService;
     private final AccountsProfileClient accountsProfileGrpcClient;
+    private final ChallengeDetailMapper challengeDetailMapper;
     private final long timeoutMillis;
 
     public ChallengeDetailService(ChallengeQueryService challengeQueryService,
                                   AccountsProfileClient accountsProfileGrpcClient,
+                                  ChallengeDetailMapper challengeDetailMapper,
                                   @Value("${challenge.accounts-grpc.deadline-seconds}") long timeoutSeconds) {
         this.challengeQueryService = challengeQueryService;
         this.accountsProfileGrpcClient = accountsProfileGrpcClient;
+        this.challengeDetailMapper = challengeDetailMapper;
         this.timeoutMillis = TimeUnit.SECONDS.toMillis(timeoutSeconds);
     }
 
@@ -52,7 +56,7 @@ public class ChallengeDetailService {
             accountsProfileGrpcClient.fetchParticipantProfiles(challengeSnapshot.memberIds(), requestId, deadline);
 
         // Шаг 4: собираем карточку и отмечаем создателя в списке участников.
-        return challengeSnapshot.toChallengeDetail(participantProfiles);
+        return challengeDetailMapper.toDetail(challengeSnapshot, participantProfiles);
     }
 
     /**

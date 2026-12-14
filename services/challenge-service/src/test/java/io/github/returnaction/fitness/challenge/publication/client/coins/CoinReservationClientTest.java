@@ -38,6 +38,8 @@ class CoinReservationClientTest {
             .build();
         for (ReserveCoinsForParticipationResponse reply : List.of(
                 reserved.toBuilder().clearHoldId().build(),
+                reserved.toBuilder().clearOutcome().build(),
+                reserved.toBuilder().setOutcomeValue(999).build(),
                 reserved.toBuilder().setOutcome(ReserveOutcome.INSUFFICIENT_FUNDS).build(),
                 reserved.toBuilder().setOutcome(ReserveOutcome.ACTIVE_HOLD_EXISTS).build(),
                 reserved.toBuilder().setJoinOperationId(UUID.randomUUID().toString()).build())) {

@@ -15,6 +15,7 @@ import io.github.returnaction.fitness.challenge.program.repository.ChallengeCrea
 import io.github.returnaction.fitness.challenge.shared.web.error.ApiErrorResponse;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseReason;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReserveCoinsForParticipationResponse;
+import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReserveOutcome;
 import io.grpc.StatusRuntimeException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataAccessException;
@@ -117,7 +118,7 @@ public class ChallengePublicationService {
             return publicationResult(operation);
         } catch (DataAccessException | TransactionException ex) {
             // После потери подтверждения COMMIT только чтение из БД покажет результат.
-            return PendingChallengeResponse.from(id);
+            return new PendingChallengeResponse(id);
         }
     }
 
@@ -169,11 +170,12 @@ public class ChallengePublicationService {
         try {
             ReserveCoinsForParticipationResponse result = coins.reserve(id, operation.getCreatorUserId(),
                 operation.getChallengeId(), payload.program().stakeAmount());
-            switch (result.getOutcome()) {
-                case RESERVED -> transactions.confirmReservation(id, UUID.fromString(result.getHoldId()));
-                case INSUFFICIENT_FUNDS -> transactions.rejectInsufficientFunds(id);
-                case ACTIVE_HOLD_EXISTS -> transactions.requireReview(id, PENDING_RESERVE, "active_hold_exists");
-                default -> transactions.requireReview(id, PENDING_RESERVE, "invalid_coins_response");
+            if (result.getOutcome() == ReserveOutcome.RESERVED) {
+                transactions.confirmReservation(id, UUID.fromString(result.getHoldId()));
+            } else if (result.getOutcome() == ReserveOutcome.INSUFFICIENT_FUNDS) {
+                transactions.rejectInsufficientFunds(id);
+            } else {
+                transactions.requireReview(id, PENDING_RESERVE, "active_hold_exists");
             }
         } catch (InvalidCoinsResponseException | StatusRuntimeException failure) {
             handleCoinsFailure(operation, failure);
@@ -242,7 +244,7 @@ public class ChallengePublicationService {
         return switch (operation.getState()) {
             case PENDING_RESERVE, RESERVED, RELEASING -> new OperationResponse<>(id, "PENDING", null, null);
             case SUCCEEDED ->
-                new OperationResponse<>(id, "SUCCEEDED", CreateChallengeResponse.from(operation.getChallengeId()), null);
+                new OperationResponse<>(id, "SUCCEEDED", new CreateChallengeResponse(operation.getChallengeId()), null);
             case FAILED -> {
                 String message = switch (operation.getFailureCode()) {
                     case "insufficient_coins" -> "Недостаточно монет для ставки.";
@@ -262,8 +264,8 @@ public class ChallengePublicationService {
      */
     private PublicationResult publicationResult(ChallengeCreationOperationEntity operation) {
         return switch (operation.getState()) {
-            case PENDING_RESERVE, RESERVED, RELEASING -> PendingChallengeResponse.from(operation.getId());
-            case SUCCEEDED -> CreateChallengeResponse.from(operation.getChallengeId());
+            case PENDING_RESERVE, RESERVED, RELEASING -> new PendingChallengeResponse(operation.getId());
+            case SUCCEEDED -> new CreateChallengeResponse(operation.getChallengeId());
             case FAILED -> {
                 throw switch (operation.getFailureCode()) {
                     case "insufficient_coins" -> new InsufficientCoinsException();

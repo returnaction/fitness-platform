@@ -2,7 +2,8 @@ package io.github.returnaction.fitness.challenge.discovery.controller;
 
 import io.github.returnaction.fitness.challenge.discovery.dto.ChallengeDetail;
 import io.github.returnaction.fitness.challenge.discovery.dto.ChallengePageResponse;
-import io.github.returnaction.fitness.challenge.discovery.dto.MyChallengePageResponse;
+import io.github.returnaction.fitness.challenge.discovery.dto.JoinableChallenge;
+import io.github.returnaction.fitness.challenge.discovery.dto.JoinedChallenge;
 import io.github.returnaction.fitness.challenge.discovery.dto.MyTasksResponse;
 import io.github.returnaction.fitness.challenge.discovery.service.ChallengeDetailService;
 import io.github.returnaction.fitness.challenge.discovery.service.ChallengeQueryService;
@@ -34,14 +35,14 @@ public class ChallengeDiscoveryController {
     private final ChallengeDetailService details;
     private final MyTasksService myTasksService;
 
-
     /**
      * Возвращает карточки после переданного курсора в порядке возрастания UUID.
      */
     @GetMapping
-    public ChallengePageResponse list(@AuthenticationPrincipal UUID player,
-                                      @RequestParam(defaultValue = "20") @Min(20) @Max(100) int limit,
-                                      @RequestParam(required = false) UUID cursor) {
+    public ChallengePageResponse<JoinableChallenge> list(
+        @AuthenticationPrincipal UUID player,
+        @RequestParam(defaultValue = "20") @Min(20) @Max(100) int limit,
+        @RequestParam(required = false) UUID cursor) {
         return queryService.getJoinableChallenges(player, limit, cursor);
     }
 
@@ -66,10 +67,10 @@ public class ChallengeDiscoveryController {
      * @return страница челленджей игрока. На последней странице nextCursor равен null
      */
     @GetMapping("/me")
-    public MyChallengePageResponse getMyChallenges(@AuthenticationPrincipal UUID user,
-                                                   @RequestParam(defaultValue = "20") @Min(20) @Max(100) int limit,
-                                                   @RequestParam(required = false) UUID cursor) {
-
+    public ChallengePageResponse<JoinedChallenge> getMyChallenges(
+        @AuthenticationPrincipal UUID user,
+        @RequestParam(defaultValue = "20") @Min(20) @Max(100) int limit,
+        @RequestParam(required = false) UUID cursor) {
         return queryService.getMyChallenges(user, limit, cursor);
     }
 

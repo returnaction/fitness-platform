@@ -74,28 +74,6 @@ public class ChallengeCreationOperationEntity {
     private Instant updatedAt;
 
     /**
-     * Создаёт операцию, готовую к первой попытке резервирования ставки.
-     */
-    public ChallengeCreationOperationEntity(UUID id,
-                                            UUID creatorUserId,
-                                            UUID idempotencyKey,
-                                            byte[] requestFingerprint,
-                                            UUID challengeId,
-                                            String publicationPayload,
-                                            Instant now) {
-        this.id = id;
-        this.creatorUserId = creatorUserId;
-        this.idempotencyKey = idempotencyKey;
-        this.requestFingerprint = requestFingerprint.clone();
-        this.challengeId = challengeId;
-        this.publicationPayload = publicationPayload;
-        this.state = ChallengeCreationOperationState.PENDING_RESERVE;
-        this.nextAttemptAt = now;
-        this.createdAt = now;
-        this.updatedAt = now;
-    }
-
-    /**
      * Проверяет, применим ли пришедший ответ: заявка всё ещё на ожидаемом шаге и не передана на ручную
      * сверку.
      */
@@ -107,7 +85,7 @@ public class ChallengeCreationOperationEntity {
      * Проверяет, наступило ли время назначенной попытки. Заявки на ручной сверке пропускаются.
      */
     public boolean availableAt(Instant now) {
-        return nextAttemptAt != null && !nextAttemptAt.isAfter(now) && reviewReason == null;
+        return nextAttemptAt != null && !nextAttemptAt.isAfter(now);
     }
 
     /**

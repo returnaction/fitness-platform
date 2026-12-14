@@ -1,8 +1,8 @@
 package io.github.returnaction.fitness.challenge.join.scheduler;
 
-import io.github.returnaction.fitness.challenge.program.repository.JoinOperationRepository;
 import io.github.returnaction.fitness.challenge.join.service.ChallengeJoinService;
-import java.util.UUID;
+import io.github.returnaction.fitness.challenge.program.repository.JoinOperationRepository;
+import io.github.returnaction.fitness.challenge.program.repository.JoinOperationRepository.DueJoin;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -20,11 +20,11 @@ public class ChallengeJoinRecoveryScheduler {
     /** Передаёт сервису каждую попытку, для которой наступило время продолжения. */
     @Scheduled(cron = "${challenge.resume-pending-operations.cron}")
     public void recover() {
-        for (UUID id : operations.dueOperations()) {
+        for (DueJoin attempt : operations.dueOperations()) {
             try {
-                joinService.resume(id);
+                joinService.resume(attempt.getId(), attempt.getStatus());
             } catch (RuntimeException failure) {
-                log.warn("Join recovery failed: operation={}, type={}", id, failure.getClass().getSimpleName());
+                log.warn("Join recovery failed: operation={}, type={}", attempt.getId(), failure.getClass().getSimpleName());
             }
         }
     }

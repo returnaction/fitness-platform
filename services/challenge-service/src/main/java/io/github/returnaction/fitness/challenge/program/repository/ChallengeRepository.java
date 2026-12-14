@@ -46,7 +46,7 @@ public interface ChallengeRepository extends JpaRepository<ChallengeEntity, UUID
         select c.id, c.title, c.mode, c.stakeAmount,
                count(p), c.maxParticipants, c.startMode, c.scheduledStartAt
         from ChallengeEntity c join ChallengeParticipantEntity p on p.challenge = c
-        where c.visibility = PUBLIC and c.status = OPEN
+        where c.status = OPEN
           and (c.startMode <> AT_SCHEDULE or instant < c.scheduledStartAt)
           and (cast(:cursor as uuid) is null or c.id > :cursor)
           and not exists (select mine.id from ChallengeParticipantEntity mine
@@ -83,7 +83,6 @@ public interface ChallengeRepository extends JpaRepository<ChallengeEntity, UUID
         join ChallengeParticipantEntity p on p.challenge = c
         where mine.userId = :user
           and mine.status in (JOINED, ACTIVE, AWAITING_DECISION, ELIMINATED)
-          and c.visibility = PUBLIC
           and (c.status in (OPEN, ACTIVE) or c.cancellationReason = INSUFFICIENT_PARTICIPANTS)
           and (cast(:cursor as uuid) is null or c.id > :cursor)
         group by c.id, c.title, c.mode, c.status, mine.status, c.stakeAmount,

@@ -5,6 +5,7 @@ import io.github.returnaction.fitness.challenge.publication.client.catalog.Exerc
 import io.github.returnaction.fitness.challenge.discovery.client.AccountsProfileClient;
 import io.github.returnaction.fitness.challenge.publication.client.coins.CoinReservationClient;
 import io.github.returnaction.fitness.challenge.publication.dto.CreateChallengeRequest;
+import io.github.returnaction.fitness.challenge.publication.dto.PendingChallengeResponse;
 import io.github.returnaction.fitness.challenge.publication.dto.PublicationResult;
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeMode;
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeStartMode;
@@ -25,7 +26,6 @@ import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReserveCoinsForParticipationResponse;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReserveOutcome;
 import io.grpc.Status;
-import jakarta.persistence.EntityManager;
 import javax.sql.DataSource;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -143,7 +143,7 @@ class ChallengeServiceApplicationTest extends ChallengeHttpTestSupport {
             PublicationResult b = second.get(20, TimeUnit.SECONDS);
             ChallengeCreationOperationEntity stored = operations.findByCreatorAndKey(creator, key).orElseThrow();
             assertThat(a).isEqualTo(b).isEqualTo(
-                io.github.returnaction.fitness.challenge.publication.dto.PendingChallengeResponse.from(stored.getId()));
+                new PendingChallengeResponse(stored.getId()));
             assertThat(stored.getState()).isEqualTo(ChallengeCreationOperationState.PENDING_RESERVE);
             assertThat(stored.getPublicationPayload()).contains("Instructions", "REP", "Variant").doesNotContain(token);
             verify(catalog, times(2)).getCatalog(token);
@@ -548,6 +548,8 @@ class ChallengeServiceApplicationTest extends ChallengeHttpTestSupport {
         assertThat(mvc.perform(request.content(program.replace("Group", "Changed"))).andReturn().getResponse().getStatus()).isEqualTo(409);
         mvc.perform(request.content(program.replace("GROUP", "UNKNOWN"))).andExpect(status().isConflict());
         mvc.perform(request.content(program.replace("\"targetValue\":10", "\"targetValue\":0"))).andExpect(status().isConflict());
+        mvc.perform(request.content("{}")).andExpect(status().isConflict())
+            .andExpect(jsonPath("$.error.code").value("idempotency_key_conflict"));
         verify(catalog).getCatalog(anyString());
         verify(coinReservationClient).reserve(any(), eq(author), any(), eq(10L));
     }
@@ -760,6 +762,14 @@ class ChallengeServiceApplicationTest extends ChallengeHttpTestSupport {
         String program = mapper.writeValueAsString(samplePayload(Instant.now().plusSeconds(120)).program());
         mvc.perform(req.content(program.replace("\"targetValue\":10", "\"targetValue\":0")))
             .andExpect(status().is(422)).andExpect(jsonPath("$.error.details[0].field").value("days[0].tasks[0].targetValue"));
+        mvc.perform(req.content(program.replace("PUBLIC", "PRIVATE")))
+            .andExpect(status().is(422))
+            .andExpect(jsonPath("$.error.details[0].field").value("visibility"));
+        String pastStart = mapper.writeValueAsString(samplePayload(Instant.EPOCH).program());
+        mvc.perform(req.content(pastStart.replace("AT_SCHEDULE", "WHEN_FULL")))
+            .andExpect(status().is(422))
+            .andExpect(jsonPath("$.error.details.length()").value(1))
+            .andExpect(jsonPath("$.error.details[0].field").value("start.scheduledAt"));
         mvc.perform(req.content(program.replace("GROUP", "UNKNOWN")))
             .andExpect(status().is(422)).andExpect(jsonPath("$.error.details[0].field").value("mode"));
         mvc.perform(req.content(program.replace("Z\"", "+03:00\"")))
@@ -829,22 +839,18 @@ class ChallengeServiceApplicationTest extends ChallengeHttpTestSupport {
 
     @Test
     @Transactional
-    void roundTripsNewPublicationOperation(@Autowired EntityManager entityManager,
-                                          @Autowired ChallengeCreationOperationRepository operations) {
+    void roundTripsNewPublicationOperation(@Autowired PublicationRequestFingerprint fingerprints) {
         UUID id = UUID.randomUUID();
         UUID author = UUID.randomUUID();
         UUID key = UUID.randomUUID();
         UUID challenge = UUID.randomUUID();
-        byte[] fingerprint = {1, 2, 3};
-        Instant now = Instant.parse("2026-11-30T12:00:00Z");
-        entityManager.persist(new ChallengeCreationOperationEntity(id, author, key, fingerprint,
-            challenge, "{}", now));
+        PublicationPayload payload = samplePayload(Instant.now().plusSeconds(120));
+        byte[] fingerprint = fingerprints.calculate(payload.program());
+        String json = mapper.writeValueAsString(payload);
+        assertEquals(1, operations.insertPending(id, author, key, fingerprint, challenge, json));
         UUID secondAuthor = UUID.randomUUID();
         UUID secondOperation = UUID.randomUUID();
-        entityManager.persist(new ChallengeCreationOperationEntity(secondOperation, secondAuthor, key,
-            fingerprint, UUID.randomUUID(), "{}", now));
-        entityManager.flush();
-        entityManager.clear();
+        assertEquals(1, operations.insertPending(secondOperation, secondAuthor, key, fingerprint, UUID.randomUUID(), json));
 
         assertTrue(operations.findByCreatorAndKey(author, UUID.randomUUID()).isEmpty());
         assertEquals(secondOperation, operations.findByCreatorAndKey(secondAuthor, key).orElseThrow().getId());
@@ -854,12 +860,12 @@ class ChallengeServiceApplicationTest extends ChallengeHttpTestSupport {
         assertEquals(key, stored.getIdempotencyKey());
         assertArrayEquals(fingerprint, stored.getRequestFingerprint());
         assertEquals(challenge, stored.getChallengeId());
-        assertEquals("{}", stored.getPublicationPayload());
+        assertEquals(payload, mapper.readValue(stored.getPublicationPayload(), PublicationPayload.class));
         assertEquals(ChallengeCreationOperationState.PENDING_RESERVE, stored.getState());
-        assertEquals(now, stored.getNextAttemptAt());
+        assertEquals(stored.getCreatedAt(), stored.getNextAttemptAt());
         assertEquals(0, stored.getAttemptCount());
-        assertEquals(now, stored.getCreatedAt());
-        assertEquals(now, stored.getUpdatedAt());
+        assertNotNull(stored.getCreatedAt());
+        assertEquals(stored.getCreatedAt(), stored.getUpdatedAt());
     }
 
     @Test

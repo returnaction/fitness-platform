@@ -8,7 +8,6 @@ import io.github.returnaction.fitness.challenge.program.repository.JoinOperation
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeEntity;
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeStartMode;
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeStatus;
-import io.github.returnaction.fitness.challenge.program.entity.ChallengeVisibility;
 import io.github.returnaction.fitness.challenge.publication.exception.IdempotencyKeyConflictException;
 import io.github.returnaction.fitness.challenge.program.repository.ChallengeParticipantRepository;
 import io.github.returnaction.fitness.challenge.program.repository.ChallengeRepository;
@@ -48,7 +47,7 @@ public class JoinTransactions {
             return replay(existing.get(), challengeId);
         }
 
-        ChallengeEntity group = lockedGroup.filter(candidate -> candidate.getVisibility() == ChallengeVisibility.PUBLIC)
+        ChallengeEntity group = lockedGroup
             .orElseThrow(() -> new JoinRejectedException("challenge_not_found"));
         if (joinOperationRepo.hasPending(player, challengeId)) {
             throw new JoinRejectedException("join_in_progress");
@@ -138,12 +137,12 @@ public class JoinTransactions {
         }
     }
 
-    /** Под блокировками попытки и группы фиксирует либо участие, либо команду возврата. */
+    /** Фиксирует решение под блокировками. Возвращает true только при создании команды возврата. */
     @Transactional
-    public void confirmParticipationOrPrepareRelease(UUID attemptId) {
+    public boolean confirmParticipationOrPrepareRelease(UUID attemptId) {
         ChallengeJoinOperationEntity operation = joinOperationRepo.lockOperation(attemptId);
         if (operation.getStatus() != RESERVED) {
-            return;
+            return false;
         }
         ChallengeEntity group = challengeRepo.lockById(operation.getChallengeId()).orElseThrow();
         Instant checkedAt = clock.instant();
@@ -153,20 +152,19 @@ public class JoinTransactions {
         String reason = rejection(group, operation.getUserId(), checkedAt, closedReason);
         if (reason != null) {
             operation.release(reason, checkedAt);
-        } else {
-            challengeParticipantRepo.save(group.join(operation.getUserId(), checkedAt));
-            operation.confirm();
-            if (group.getStartMode() == ChallengeStartMode.WHEN_FULL) {
-                challengeStartService.startWhenFull(group, checkedAt);
-            }
+            return true;
         }
+
+        challengeParticipantRepo.save(group.join(operation.getUserId(), checkedAt));
+        operation.confirm();
+        if (group.getStartMode() == ChallengeStartMode.WHEN_FULL) {
+            challengeStartService.startWhenFull(group, checkedAt);
+        }
+        return false;
     }
 
     /** Проверяет доступность набора для конкретного игрока в момент проверки. */
     private String rejection(ChallengeEntity group, UUID player, Instant now, String closedReason) {
-        if (group.getVisibility() != ChallengeVisibility.PUBLIC) {
-            return "challenge_not_found";
-        }
         if (challengeParticipantRepo.existsByChallengeIdAndUserId(group.getId(), player)) {
             return "already_joined";
         }

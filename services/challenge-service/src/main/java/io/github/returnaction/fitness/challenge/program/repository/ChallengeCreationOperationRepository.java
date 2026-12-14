@@ -59,12 +59,11 @@ public interface ChallengeCreationOperationRepository extends JpaRepository<Chal
 
     /**
      * Выбирает до 100 незавершённых заявок с наступившим временем повтора, начиная с самых ранних. Заявки
-     * с причиной ручной сверки пропускает.
+     * на ручной сверке и завершённые операции по ограничению БД имеют пустой next_attempt_at.
      */
     @Query(value = """
         SELECT id FROM challenge_creation_operations
-        WHERE next_attempt_at <= now() AND review_reason IS NULL
-          AND state IN ('PENDING_RESERVE','RESERVED','RELEASING')
+        WHERE next_attempt_at <= now()
         ORDER BY next_attempt_at, id LIMIT 100
         """, nativeQuery = true)
     List<UUID> dueOperations();

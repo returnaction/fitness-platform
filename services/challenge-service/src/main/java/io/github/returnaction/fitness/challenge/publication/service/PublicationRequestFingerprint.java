@@ -1,6 +1,8 @@
 package io.github.returnaction.fitness.challenge.publication.service;
 
 import io.github.returnaction.fitness.challenge.publication.dto.CreateChallengeRequest;
+import io.github.returnaction.fitness.challenge.publication.dto.CreateChallengeRequest.Day;
+import io.github.returnaction.fitness.challenge.publication.dto.CreateChallengeRequest.Task;
 import io.github.returnaction.fitness.challenge.publication.exception.IdempotencyKeyConflictException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -57,29 +59,21 @@ public class PublicationRequestFingerprint {
             throw new IllegalStateException("SHA-256 is unavailable", exception);
         }
     }
+
     /**
      * Возвращает дни и задания в стабильном порядке для вычисления отпечатка.
      */
-    private List<CreateChallengeRequest.Day> orderedDays(CreateChallengeRequest request) {
-        if (request.days() == null) {
-            return null;
-        }
-        Comparator<CreateChallengeRequest.Day> byDay =
-            Comparator.comparing(CreateChallengeRequest.Day::dayNumber, Comparator.nullsFirst(Integer::compare));
-        Comparator<CreateChallengeRequest.Task> byPosition =
-            Comparator.comparing(CreateChallengeRequest.Task::position, Comparator.nullsFirst(Integer::compare));
+    private List<Day> orderedDays(CreateChallengeRequest request) {
         return request.days().stream()
-            .sorted(Comparator.nullsFirst(byDay))
-            .map(day -> {
-                if (day == null || day.tasks() == null) {
-                    return day;
-                }
-                List<CreateChallengeRequest.Task> orderedTasks = day.tasks().stream()
-                    .sorted(Comparator.nullsFirst(byPosition))
-                    .toList();
-
-                return new CreateChallengeRequest.Day(day.dayNumber(), orderedTasks);
-            })
+            .sorted(Comparator.comparingInt(Day::dayNumber))
+            .map(this::orderTasks)
             .toList();
+    }
+
+    private Day orderTasks(Day day) {
+        List<Task> tasks = day.tasks().stream()
+            .sorted(Comparator.comparingInt(Task::position))
+            .toList();
+        return new Day(day.dayNumber(), tasks);
     }
 }

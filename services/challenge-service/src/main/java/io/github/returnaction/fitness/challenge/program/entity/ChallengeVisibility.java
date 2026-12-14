@@ -5,5 +5,5 @@ package io.github.returnaction.fitness.challenge.program.entity;
  */
 public enum ChallengeVisibility {
     PUBLIC,
-    PRIVATE // TODO в будущем будут приватные challenge. Пока реализации нету.
+    PRIVATE
 }

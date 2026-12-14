@@ -7,7 +7,6 @@ import io.github.returnaction.fitness.challenge.start.service.ChallengeStartServ
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeEntity;
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeStartMode;
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeStatus;
-import io.github.returnaction.fitness.challenge.program.entity.ChallengeVisibility;
 import io.github.returnaction.fitness.challenge.program.repository.ChallengeParticipantRepository;
 import io.github.returnaction.fitness.challenge.program.repository.ChallengeRepository;
 import java.time.Clock;
@@ -36,7 +35,6 @@ class JoinDeadlineTest {
         when(operation.getUserId()).thenReturn(player);
         when(challenges.lockById(groupId)).thenReturn(Optional.of(group));
         when(group.getId()).thenReturn(groupId);
-        when(group.getVisibility()).thenReturn(ChallengeVisibility.PUBLIC);
         when(group.getStatus()).thenReturn(ChallengeStatus.OPEN);
         when(group.getStartMode()).thenReturn(ChallengeStartMode.AT_SCHEDULE);
         when(group.getScheduledStartAt()).thenReturn(deadline);

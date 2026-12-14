@@ -123,7 +123,7 @@ class ChallengeRefundSchedulerTest {
         when(clock.instant()).thenReturn(NOW.plusSeconds(60));
         scheduler.processRefunds();
         assertState(player, "REFUNDED");
-        assertThat(publication.publish(author, authorKey, request, "test")).isEqualTo(CreateChallengeResponse.from(challenge));
+        assertThat(publication.publish(author, authorKey, request, "test")).isEqualTo(new CreateChallengeResponse(challenge));
         assertThat(joins.join(player, challenge, playerKey)).isEqualTo(new JoinResult.Joined(challenge));
         verify(coins).release(authorRefund, authorHold, challenge, CHALLENGE_CANCELLED);
         verify(coins, times(2)).release(playerRefund, playerHold, challenge, CHALLENGE_CANCELLED);

@@ -4,7 +4,6 @@ import io.github.returnaction.fitness.challenge.discovery.dto.ChallengeDetail;
 import io.github.returnaction.fitness.challenge.discovery.dto.ChallengePageResponse;
 import io.github.returnaction.fitness.challenge.discovery.dto.JoinableChallenge;
 import io.github.returnaction.fitness.challenge.discovery.dto.JoinedChallenge;
-import io.github.returnaction.fitness.challenge.discovery.dto.MyChallengePageResponse;
 import io.github.returnaction.fitness.challenge.discovery.dto.PublishedChallengeSnapshot;
 import io.github.returnaction.fitness.challenge.discovery.exception.ChallengeDetailStatusException;
 import io.github.returnaction.fitness.challenge.discovery.exception.ChallengeNotFoundException;
@@ -14,8 +13,6 @@ import io.github.returnaction.fitness.challenge.program.entity.ChallengeStatus;
 import io.github.returnaction.fitness.challenge.program.entity.RefundStatus;
 import io.github.returnaction.fitness.challenge.program.repository.ChallengeParticipantRepository;
 import io.github.returnaction.fitness.challenge.program.repository.ChallengeRepository;
-import jakarta.validation.constraints.Max;
-import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
@@ -24,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Function;
 
 /**
  * Читает список доступных челленджей и данные для карточки из базы Challenge.
@@ -40,13 +38,9 @@ public class ChallengeQueryService {
      * Читает одну дополнительную карточку для определения следующей страницы.
      */
     @Transactional(readOnly = true)
-    public ChallengePageResponse getJoinableChallenges(UUID player, int limit, UUID cursor) {
-        List<JoinableChallenge> challengesList = challengeRepo.findJoinable(player, cursor, Limit.of(limit + 1));
-        if (challengesList.size() <= limit) {
-            return new ChallengePageResponse(challengesList, null);
-        }
-        List<JoinableChallenge> items = challengesList.subList(0, limit);
-        return new ChallengePageResponse(items, items.getLast().challengeId());
+    public ChallengePageResponse<JoinableChallenge> getJoinableChallenges(UUID player, int limit, UUID cursor) {
+        List<JoinableChallenge> rows = challengeRepo.findJoinable(player, cursor, Limit.of(limit + 1));
+        return page(rows, limit, JoinableChallenge::challengeId);
     }
 
     /**
@@ -55,7 +49,7 @@ public class ChallengeQueryService {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public PublishedChallengeSnapshot loadPublishedChallengeSnapshot(UUID challengeId, UUID player) {
 
-        // Шаг 1: находим челлендж по ID.
+        // Находим челлендж по ID.
         ChallengeEntity challenge = challengeRepo.findById(challengeId)
             .orElseThrow(ChallengeNotFoundException::new);
 
@@ -68,7 +62,7 @@ public class ChallengeQueryService {
             throw new ChallengeDetailStatusException();
         }
 
-        // Шаг 3: загружаем программу по дням вместе с заданиями каждого дня.
+        // Загружаем программу по дням вместе с заданиями каждого дня.
         List<ChallengeDetail.Day> days = challengeRepo.findProgram(challengeId).stream()
             .map(day -> new ChallengeDetail.Day(
                 day.getDayNumber(),
@@ -78,10 +72,10 @@ public class ChallengeQueryService {
                     .map(taskReader::read).toList()))
             .toList();
 
-        // Шаг 4: получаем ID участников в порядке вступления.
+        // Получаем ID участников в порядке вступления.
         List<UUID> challengeParticipants = challengeParticipantRepo.findMemberIds(challengeId);
 
-        // Шаг 5: собираем снимок карточки. Профили участников сервис добавит после чтения БД.
+        // Собираем снимок карточки. Профили участников сервис добавит после чтения БД.
         return new PublishedChallengeSnapshot(
             challengeId,
             challenge.getCreatorUserId(),
@@ -101,15 +95,16 @@ public class ChallengeQueryService {
     }
 
     @Transactional(readOnly = true)
-    public MyChallengePageResponse getMyChallenges(UUID user, @Min(20) @Max(100) int limit, UUID cursor) {
+    public ChallengePageResponse<JoinedChallenge> getMyChallenges(UUID user, int limit, UUID cursor) {
+        List<JoinedChallenge> rows = challengeRepo.findJoined(user, cursor, Limit.of(limit + 1));
+        return page(rows, limit, JoinedChallenge::challengeId);
+    }
 
-        List<JoinedChallenge> joinedList = challengeRepo.findJoined(user, cursor, Limit.of(limit + 1));
-
-        if (joinedList.size() <= limit) {
-            return new MyChallengePageResponse(joinedList, null);
+    private <T> ChallengePageResponse<T> page(List<T> rows, int limit, Function<T, UUID> challengeId) {
+        if (rows.size() <= limit) {
+            return new ChallengePageResponse<>(rows, null);
         }
-
-        List<JoinedChallenge> items = joinedList.subList(0, limit);
-        return new MyChallengePageResponse(items, items.getLast().challengeId());
+        List<T> items = rows.subList(0, limit);
+        return new ChallengePageResponse<>(items, challengeId.apply(items.getLast()));
     }
 }

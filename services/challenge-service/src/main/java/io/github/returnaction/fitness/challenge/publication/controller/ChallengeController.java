@@ -69,9 +69,9 @@ public class ChallengeController {
         JoinResult result = challengeJoinService.join(player, challengeId, idempotencyKey);
 
         return switch (result) {
-            case JoinResult.Joined joined -> ResponseEntity.ok(JoinedResponse.from(joined.challengeId()));
+            case JoinResult.Joined joined -> ResponseEntity.ok(new JoinedResponse(joined.challengeId()));
             case JoinResult.Rejected rejected -> throw new JoinRejectedException(rejected.code());
-            case JoinResult.Pending pending -> ResponseEntity.accepted().body(PendingChallengeResponse.from(pending.operationId()));
+            case JoinResult.Pending pending -> ResponseEntity.accepted().body(new PendingChallengeResponse(pending.operationId()));
         };
     }
 }
