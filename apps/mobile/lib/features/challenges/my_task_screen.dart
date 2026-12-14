@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../auth/auth_controller.dart';
+import '../video_proof/capture_controller.dart';
+import '../video_proof/capture_recovery.dart';
+import '../video_proof/capture_requests.dart';
 import '../video_proof/registration_preparation.dart';
 import '../video_proof/task_preparation.dart';
 import '../video_proof/task_preview_screen.dart';
@@ -69,6 +72,8 @@ class _MyTaskScreenState extends ConsumerState<MyTaskScreen>
     });
     TaskNotice? result;
     try {
+      await ref.read(captureRecoveryProvider).resume(widget.taskId);
+      if (!active()) return;
       final action = await readTaskPreparation(
         auth,
         ref.read(identityApiClientProvider),
@@ -76,10 +81,7 @@ class _MyTaskScreenState extends ConsumerState<MyTaskScreen>
       );
       if (!active()) return;
       result = switch (action) {
-        TaskPreview(:final maxDurationSeconds) => await _prepareDevice(
-          active,
-          maxDurationSeconds,
-        ),
+        TaskPreview() => await _prepareDevice(active, action),
         TaskAction.waiting => const TaskNotice('Waiting for authorization.'),
         TaskAction.resume => const TaskNotice('Resume upload.'),
         TaskAction.verifying => const TaskNotice('Verification in progress.'),
@@ -88,6 +90,9 @@ class _MyTaskScreenState extends ConsumerState<MyTaskScreen>
           blockStart: true,
         ),
       };
+      if (active() && result?.refreshTasks == true) {
+        await widget.controller.refresh();
+      }
     } catch (error) {
       if (!active()) return;
       result = preparationError(error);
@@ -104,7 +109,7 @@ class _MyTaskScreenState extends ConsumerState<MyTaskScreen>
 
   Future<TaskNotice?> _prepareDevice(
     bool Function() active,
-    int duration,
+    TaskPreview preview,
   ) async {
     final tasks = widget.controller;
     final taskId = widget.taskId;
@@ -120,17 +125,29 @@ class _MyTaskScreenState extends ConsumerState<MyTaskScreen>
     await tasks.refreshing;
     if (!available()) return null;
     if (!granted) return taskPermissionsRequired;
-    await ref.read(deviceRegistrationsProvider).current.ensureRegistered();
+    final registration = ref.read(deviceRegistrationsProvider).current;
+    final device = await registration.ensureRegistered();
     await tasks.refreshing;
     if (!mounted || !available()) return null;
     final selected = tasks.value.requireData.findTask(taskId)!;
+    final capture = CaptureController(
+      preview,
+      CaptureRequests(
+        ref.read(authRepositoryProvider),
+        ref.read(identityApiClientProvider),
+        taskId,
+        device,
+        registration: registration,
+      ),
+      ref.read(captureRecoveryProvider),
+    );
     return Navigator.push<TaskNotice>(
       context,
       MaterialPageRoute(
         builder: (_) => TaskPreviewScreen(
           title: selected.group.title,
           goal: '${selected.task.exercise} · ${selected.task.goal}',
-          maxDurationSeconds: duration,
+          capture: capture,
         ),
       ),
     );

@@ -1,0 +1,388 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:uuid/uuid.dart';
+
+import '../../core/network/identity_api_error.dart';
+import 'capture_requests.dart';
+import 'capture_recovery.dart';
+import 'task_preparation.dart';
+
+enum CaptureStage {
+  preview,
+  authorizing,
+  opening,
+  waiting,
+  initial,
+  confirming,
+  countdown,
+  exercise,
+  stopped,
+}
+
+class CaptureController extends ChangeNotifier {
+  CaptureController(this.preview, this.api, this.recovery);
+  final TaskPreview preview;
+  final CaptureRequests api;
+  final CaptureRecovery recovery;
+  CaptureStage stage = CaptureStage.preview;
+  InitialPrompt? prompt;
+  TaskNotice? notice;
+  MethodChannel? _camera;
+  CaptureAttempt? _attempt;
+  Timer? _timer;
+  void Function()? _cancelRetry;
+  Duration? _startBy;
+  Duration? _taskEnd;
+  Duration? _started;
+  Duration? _countdownAt;
+  bool _sentStart = false;
+  int remaining = 0;
+  int countdown = 0;
+
+  bool get stopped => stage == CaptureStage.stopped;
+  bool get busy => !stopped && stage != CaptureStage.preview;
+  bool get recording => !stopped && _started != null;
+  Duration get _now => preview.elapsed();
+  Duration get _left => preview.timeLeft - _now;
+  bool get canStart =>
+      stage == CaptureStage.preview && _left >= const Duration(minutes: 1);
+  String? get previewWarning {
+    if (_left <= Duration.zero) return 'This task has expired.';
+    if (!canStart) {
+      return 'Less than a minute remains. You cannot start a new recording.';
+    }
+    return null;
+  }
+
+  void ready(MethodChannel camera) {
+    _camera = camera;
+    _refreshPreview();
+  }
+
+  void _refreshPreview() {
+    if (stage != CaptureStage.preview) return;
+    notifyListeners();
+    final left = _left;
+    if (left > Duration.zero) {
+      final untilChange = left >= const Duration(minutes: 1)
+          ? left - const Duration(minutes: 1) + const Duration(milliseconds: 1)
+          : left;
+      _timer = Timer(untilChange, _refreshPreview);
+    }
+  }
+
+  void _show(CaptureStage value) {
+    stage = value;
+    notifyListeners();
+  }
+
+  Future<void> start() async {
+    if (!canStart || _camera == null) return;
+    _timer?.cancel();
+    _show(CaptureStage.authorizing);
+    final key = const Uuid().v4();
+    try {
+      CaptureAttempt attempt;
+      late Duration sentAt;
+      Future<CaptureAttempt> create() => api.create(
+        key,
+        onSend: () {
+          if (stopped) throw const CaptureStopped();
+          sentAt = _now;
+        },
+      );
+      try {
+        attempt = await create();
+      } on IdentityNetworkException {
+        if (stopped || !api.current) return;
+        // A lost 201 can only be recovered with the original command.
+        attempt = await create();
+      }
+      if (!api.current) return stop('APP_BACKGROUNDED');
+      if (stopped) {
+        unawaited(recovery.interrupt(api, attempt.id, _reason, verify: false));
+        return;
+      }
+      _attempt = attempt;
+      // Include time in transit. A replay has its own serverTime and send instant.
+      _taskEnd = sentAt + attempt.taskBudget;
+      _startBy = sentAt + attempt.startBudget;
+      _show(CaptureStage.opening);
+      if (!_active()) return;
+      _timer = Timer.periodic(
+        const Duration(milliseconds: 100),
+        (_) => _tick(),
+      );
+      await _camera!.invokeMethod<void>('beginCapture', {
+        'captureSettings': attempt.settings,
+        'startBudgetMs': (_startBy! - _now).inMilliseconds,
+        'taskBudgetMs': (_taskEnd! - _now).inMilliseconds,
+      });
+      if (!_active()) return;
+      _started = _now;
+      remaining = attempt.settings['maxDurationSeconds']!;
+      _show(CaptureStage.waiting);
+      final result = await _retry(
+        () => api.start(attempt.id, () {
+          if (stage != CaptureStage.waiting || !_active()) return false;
+          _sentStart = true;
+          return true;
+        }),
+      );
+      if (!_active()) return;
+      await _camera!.invokeMethod<void>('initialReceived');
+      if (!_active()) return;
+      prompt = result;
+      _show(CaptureStage.initial);
+    } catch (error) {
+      if (stopped) return;
+      if (_attempt == null) {
+        stop('CAMERA_START_FAILED', message: _denied(error));
+      } else if (error is PlatformException) {
+        interrupt(error.code);
+      } else {
+        stop(
+          'CAMERA_START_FAILED',
+          message: _denied(error),
+          verify: _sentStart,
+        );
+      }
+    }
+  }
+
+  Future<void> confirm() async {
+    if (stage != CaptureStage.initial || !_active()) return;
+    _show(CaptureStage.confirming);
+    try {
+      await _retry(
+        () => api.complete(
+          _attempt!.id,
+          prompt!.id,
+          () => stage == CaptureStage.confirming && _active(),
+        ),
+      );
+      if (!_active()) return;
+      _countdownAt = _now;
+      countdown = _attempt!.settings['countdownSeconds']!;
+      _show(CaptureStage.countdown);
+    } catch (error) {
+      if (!stopped) {
+        stop('CAMERA_INTERRUPTED', message: _denied(error), verify: true);
+      }
+    }
+  }
+
+  Future<T> _retry<T>(Future<T> Function() send) async {
+    final result = Completer<T>();
+    Timer? retry;
+    _cancelRetry = () {
+      if (!result.isCompleted) result.completeError(const CaptureStopped());
+    };
+    // Send again if a reply is slow. All replies still compete until the
+    // operation's deadline, including the first one after a retry was sent.
+    Future<void> request() async {
+      if (result.isCompleted || !_active()) return;
+      final next = Timer(const Duration(seconds: 3), request);
+      retry = next;
+      try {
+        final value = await send();
+        if (!result.isCompleted) result.complete(value);
+      } catch (error) {
+        if (result.isCompleted) return;
+        final transient =
+            error is IdentityNetworkException ||
+            error is TimeoutException ||
+            error is IdentityApiException && (error.statusCode ?? 0) >= 500;
+        if (!transient) {
+          result.completeError(error);
+        } else if (next.isActive) {
+          next.cancel();
+          retry = Timer(const Duration(milliseconds: 500), request);
+        }
+      }
+    }
+
+    try {
+      unawaited(request());
+      return await result.future;
+    } finally {
+      retry?.cancel();
+      _cancelRetry = null;
+    }
+  }
+
+  bool _active() {
+    if (stopped) return false;
+    if (!api.current) {
+      stop('APP_BACKGROUNDED');
+      return false;
+    }
+    final now = _now;
+    final settings = _attempt!.settings;
+    final started = _started;
+    if (now >= _taskEnd!) {
+      stop(
+        'TASK_DEADLINE_PASSED',
+        message: const TaskNotice(
+          'This task has expired.',
+          blockStart: true,
+          refreshTasks: true,
+        ),
+      );
+    } else if (!_sentStart && now >= _startBy!) {
+      stop(
+        'CAMERA_START_FAILED',
+        message: const TaskNotice(
+          'The camera start deadline has passed. Try again.',
+        ),
+      );
+    } else if (started != null) {
+      final elapsed = now - started;
+      if (elapsed.inSeconds >= settings['maxDurationSeconds']!) {
+        stop(
+          'CAPTURE_TIMEOUT',
+          message: const TaskNotice('Recording time is up.'),
+        );
+      } else if (stage == CaptureStage.waiting &&
+          elapsed.inSeconds >= settings['initialPromptTimeoutSeconds']!) {
+        stop(
+          'INITIAL_PROMPT_TIMEOUT',
+          verify: _sentStart,
+          message: const TaskNotice(
+            'The first action did not arrive in time. Try again.',
+          ),
+        );
+      } else if (elapsed.inSeconds >= settings['networkTimeoutSeconds']!) {
+        // T011 will advance this boundary on accepted media commitments.
+        stop(
+          'NETWORK_TIMEOUT',
+          message: const TaskNotice(
+            'Recording interrupted. The server has not received video updates.',
+          ),
+        );
+      }
+    }
+    return !stopped;
+  }
+
+  void _tick() {
+    if (!_active() || !recording) return;
+    final now = _now;
+    final settings = _attempt!.settings;
+    final seconds =
+        settings['maxDurationSeconds']! - (now - _started!).inSeconds;
+    final count = stage == CaptureStage.countdown
+        ? settings['countdownSeconds']! - (now - _countdownAt!).inSeconds
+        : 0;
+    if (remaining == seconds && countdown == count) return;
+    remaining = seconds;
+    countdown = count;
+    if (stage == CaptureStage.countdown && countdown <= 0) {
+      stage = CaptureStage.exercise;
+    }
+    notifyListeners();
+  }
+
+  void interrupt(String code) {
+    if (code == 'INITIAL_PROMPT_TIMEOUT') {
+      stop(
+        code,
+        verify: _sentStart,
+        message: const TaskNotice(
+          'The first action did not arrive in time. Try again.',
+        ),
+      );
+      return;
+    }
+    if (code == 'CAPTURE_TIMEOUT' || code == 'TASK_DEADLINE_PASSED') {
+      stop(
+        code,
+        message: TaskNotice(
+          code == 'CAPTURE_TIMEOUT'
+              ? 'Recording time is up.'
+              : 'This task has expired.',
+          refreshTasks: code == 'TASK_DEADLINE_PASSED',
+        ),
+      );
+      return;
+    }
+    final reason = switch (code) {
+      'INSUFFICIENT_STORAGE' ||
+      'DEVICE_OVERHEATED' ||
+      'MICROPHONE_INTERRUPTED' ||
+      'CAMERA_INTERRUPTED' ||
+      'APP_BACKGROUNDED' ||
+      'SCREEN_LOCKED' => code,
+      _ => 'CAMERA_START_FAILED',
+    };
+    final message = switch (code) {
+      'INSUFFICIENT_STORAGE' => 'Not enough storage. Free up space or wait for the previous upload to finish.',
+      'DEVICE_OVERHEATED' => 'Let your phone cool down and try again.',
+      'LOW_BATTERY' => 'Connect your charger and try again.',
+      'PERMISSION_DENIED' => taskPermissionsRequired.message,
+      'MICROPHONE_INTERRUPTED' => 'The microphone was interrupted. Try again.',
+      'APP_BACKGROUNDED' || 'SCREEN_LOCKED' =>
+        'Recording stopped because the app left the foreground.',
+      _ => 'The camera was interrupted. Try again.',
+    };
+    stop(
+      reason,
+      message: TaskNotice(message, showSettings: code == 'PERMISSION_DENIED'),
+    );
+  }
+
+  String _reason = 'APP_BACKGROUNDED';
+  void stop(String reason, {TaskNotice? message, bool verify = false}) {
+    if (stopped) return;
+    _timer?.cancel();
+    _cancelRetry?.call();
+    _reason = reason;
+    final attempt = _attempt;
+    if (attempt != null) {
+      unawaited(_stopCamera());
+      unawaited(recovery.interrupt(api, attempt.id, reason, verify: verify));
+    }
+    notice = message;
+    _show(CaptureStage.stopped);
+  }
+
+  Future<void> _stopCamera() async {
+    try {
+      await _camera?.invokeMethod<void>('stopCapture');
+    } on PlatformException {
+      // The Android view also releases resources on pause/dispose.
+    } on MissingPluginException {
+      // The route may already have disposed the channel.
+    }
+  }
+
+  @override
+  void dispose() {
+    stop('APP_BACKGROUNDED');
+    super.dispose();
+  }
+}
+
+TaskNotice _denied(Object error) => switch (error) {
+  IdentityApiException(code: 'insufficient_time_to_start') => const TaskNotice(
+    'Less than a minute remains. You cannot start a new recording.',
+    blockStart: true,
+  ),
+  IdentityApiException(code: 'submission_already_exists') => const TaskNotice(
+    'A recording was already submitted for this task.',
+    blockStart: true,
+  ),
+  IdentityApiException(
+    code: 'device_registration_required' || 'device_not_found',
+  ) =>
+    const TaskNotice('Register this device again to start recording.'),
+  IdentityApiException(code: 'capture_start_timeout') => const TaskNotice(
+    'The camera start deadline has passed. Try again.',
+  ),
+  IdentityApiException(code: 'idempotency_conflict') => const TaskNotice(
+    'This recording request conflicts with an earlier one. Reopen the task.',
+  ),
+  _ => preparationError(error),
+};

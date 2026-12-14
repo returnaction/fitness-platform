@@ -44,6 +44,27 @@ management:
 video-proof:
   max-duration-seconds: ${VIDEO_PROOF_MAX_DURATION_SECONDS}
 
+  capture:
+    max-duration-seconds: ${video-proof.max-duration-seconds}
+    finish-grace-period-seconds: ${VIDEO_PROOF_FINISH_GRACE_PERIOD_SECONDS}
+    fragment-duration-seconds: ${VIDEO_PROOF_FRAGMENT_DURATION_SECONDS}
+    max-commitment-age-seconds: ${VIDEO_PROOF_MAX_COMMITMENT_AGE_SECONDS}
+    max-init-size-bytes: ${VIDEO_PROOF_MAX_INIT_SIZE_BYTES}
+    max-media-part-size-bytes: ${VIDEO_PROOF_MAX_MEDIA_PART_SIZE_BYTES}
+    camera-start-timeout-seconds: ${VIDEO_PROOF_CAMERA_START_TIMEOUT_SECONDS}
+    initial-prompt-timeout-seconds: ${VIDEO_PROOF_INITIAL_PROMPT_TIMEOUT_SECONDS}
+    countdown-seconds: ${VIDEO_PROOF_COUNTDOWN_SECONDS}
+    network-timeout-seconds: ${VIDEO_PROOF_NETWORK_TIMEOUT_SECONDS}
+    warning-before-end-seconds: ${VIDEO_PROOF_WARNING_BEFORE_END_SECONDS}
+    video-width: ${VIDEO_PROOF_VIDEO_WIDTH}
+    video-height: ${VIDEO_PROOF_VIDEO_HEIGHT}
+    video-bitrate: ${VIDEO_PROOF_VIDEO_BITRATE}
+    audio-bitrate: ${VIDEO_PROOF_AUDIO_BITRATE}
+    frame-rate: ${VIDEO_PROOF_FRAME_RATE}
+
+  capture-cleanup-interval: ${VIDEO_PROOF_CAPTURE_CLEANUP_INTERVAL}
+  capture-cleanup-batch-size: ${VIDEO_PROOF_CAPTURE_CLEANUP_BATCH_SIZE}
+
   challenge-grpc:
     host: ${VIDEO_PROOF_CHALLENGE_GRPC_HOST}
     port: ${VIDEO_PROOF_CHALLENGE_GRPC_PORT}

@@ -6,7 +6,34 @@
 В T006.3 реализована первая прикладная операция [getTaskPreparation](../../contracts/openapi/video-proof-v1.yaml).
 В T008.1 реализована [выдача значения для Android](../../specs/029-task-camera/registration-challenge-verification.md).
 В T008.3 реализована [регистрация Android](../../specs/029-task-camera/device-registration-verification.md).
-Остальные 11 маршрутов пока проверяются с тестовыми обработчиками.
+В T010 реализованы создание попытки, start, подтверждение INITIAL, abort и чтение попытки.
+Оставшиеся 6 маршрутов пока проверяются с тестовыми обработчиками.
+
+## Начало записи
+
+Все операции идут через Gateway с действующей сессией владельца.
+Поля, подписи и ответы приведены в [контракте Video Proof v1](../../contracts/openapi/video-proof-v1.yaml).
+
+1. В `POST /api/v1/video-proof/capture-attempts` передайте taskId, deviceId и UUID в
+   `Idempotency-Key`. Для новой записи Video Proof повторяет проверку в Challenge.
+   При остатке меньше 60 секунд запуск запрещён. Новая попытка даёт 201, повтор
+   с теми же данными даёт 200 и исходные настройки без продления срока запуска.
+2. После первого кадра и звука отправьте подписанный `POST /capture-attempts/{attemptId}/start`
+   относительно `/api/v1/video-proof`. Пока попытка в CAPTURING, повтор возвращает
+   исходную подсказку INITIAL. Запрос не продлевает активность.
+3. Нажатие игрока подтверждается подписанным `POST /capture-attempts/{attemptId}/prompts/{promptId}/complete`.
+   Отсчёт начинается после ответа. Повтор возвращает прежнее время подтверждения.
+4. При техническом прерывании отправьте подписанный `POST /capture-attempts/{attemptId}/abort`.
+   Для сверки состояния используйте `GET /capture-attempts/{attemptId}` с `X-Device-Id`
+   и `X-Device-Signature` исходной регистрации. При отзыве ключа чтение остаётся доступным владельцу.
+
+Параметры съёмки задаются в [.env.example](.env.example) от `VIDEO_PROOF_MAX_DURATION_SECONDS`
+до `VIDEO_PROOF_FRAME_RATE`. Video Proof фиксирует их для каждой новой попытки.
+По умолчанию запуск занимает до 30 секунд, на получение подсказки даётся 10 секунд,
+на отсчёт 3 секунды. `VIDEO_PROOF_CAPTURE_CLEANUP_INTERVAL` и
+`VIDEO_PROOF_CAPTURE_CLEANUP_BATCH_SIZE` управляют обработкой зависших попыток
+каждые 15 секунд партиями по 100 строк. При обновлении перенесите новые переменные
+в локальный файл окружения до запуска сервиса.
 
 ## Получение значения для регистрации Android
 

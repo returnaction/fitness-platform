@@ -7,7 +7,7 @@ import tools.jackson.databind.DeserializationContext;
 import tools.jackson.databind.deser.jdk.UUIDDeserializer;
 
 /** По умолчанию Jackson также принимает UUID в Base64 и отбрасывает пробелы. */
-final class ChallengeIdDeserializer extends UUIDDeserializer {
+public final class ChallengeIdDeserializer extends UUIDDeserializer {
     /** Передаёт штатному разбору UUID только полную строковую запись. */
     @Override
     public UUID deserialize(JsonParser parser, DeserializationContext context) {

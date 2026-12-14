@@ -1,5 +1,6 @@
 package io.github.returnaction.fitness.videoproof.shared.web.error;
 
+import io.github.returnaction.fitness.videoproof.capture.exception.CaptureException;
 import io.github.returnaction.fitness.videoproof.device.exception.DeviceRegistrationConflictException;
 import io.github.returnaction.fitness.videoproof.device.exception.RegistrationChallengeConsumedException;
 import io.github.returnaction.fitness.videoproof.device.exception.RegistrationChallengeExpiredException;
@@ -32,6 +33,17 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 public class ApiExceptionHandler {
 
     private static final String NO_STORE = "no-store";
+
+    /** При отсутствии ресурса не раскрывает принадлежность другому игроку. */
+    @ExceptionHandler(CaptureException.class)
+    ResponseEntity<ApiErrorResponse> handleCapture(CaptureException failure, HttpServletRequest request) {
+        String code = failure.getMessage();
+        HttpStatus status = switch (code) {
+            case "capture_attempt_not_found", "capture_prompt_not_found", "device_not_found" -> HttpStatus.NOT_FOUND;
+            default -> HttpStatus.CONFLICT;
+        };
+        return response(status, code, "Не удалось выполнить операцию записи.", List.of(), request);
+    }
 
     /** Для чужого и отсутствующего задания ответ одинаковый. */
     @ExceptionHandler(TaskNotFoundException.class)

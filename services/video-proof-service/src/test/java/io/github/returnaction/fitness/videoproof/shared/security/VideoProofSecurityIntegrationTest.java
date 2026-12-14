@@ -28,6 +28,8 @@ import io.github.returnaction.fitness.videoproof.device.service.DeviceRegistrati
 import io.github.returnaction.fitness.videoproof.device.service.RegistrationChallengeResult;
 import io.github.returnaction.fitness.videoproof.device.service.RegistrationChallengeService;
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeAccessClient;
+import io.github.returnaction.fitness.videoproof.capture.repository.CapturePromptRepository;
+import io.github.returnaction.fitness.videoproof.capture.repository.VideoCaptureAttemptRepository;
 import io.github.returnaction.fitness.videoproof.preparation.repository.TaskPreparationRepository;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.ByteArrayInputStream;
@@ -96,6 +98,10 @@ class VideoProofSecurityIntegrationTest {
     @MockitoBean
     private TaskPreparationRepository taskPreparationRepo;
     @MockitoBean
+    private VideoCaptureAttemptRepository attempts;
+    @MockitoBean
+    private CapturePromptRepository prompts;
+    @MockitoBean
     private ChallengeAccessClient challengeAccessClient;
     @MockitoBean
     private DeviceRegistrationService deviceRegistrationService;
@@ -142,14 +148,9 @@ class VideoProofSecurityIntegrationTest {
 
     @ParameterizedTest
     @CsvSource({
-            "POST, /capture-attempts",
-            "POST, /capture-attempts/{id}/start",
-            "POST, /capture-attempts/{id}/prompts/{id}/complete",
             "POST, /capture-attempts/{id}/commitments",
             "POST, /capture-attempts/{id}/final-prompt",
             "POST, /capture-attempts/{id}/finish",
-            "POST, /capture-attempts/{id}/abort",
-            "GET, /capture-attempts/{id}",
             "POST, /submissions/{id}/upload-urls",
             "POST, /submissions/{id}/confirm-parts",
             "GET, /submissions/{id}"
@@ -161,6 +162,22 @@ class VideoProofSecurityIntegrationTest {
         assertError(send(method, path, EMPTY, false, "Bearer invalid"), 401, "invalid_access_token");
         String wrongMethod = method.equals("GET") ? "POST" : "GET";
         assertError(send(wrongMethod, path, EMPTY, false, bearer), 403, "forbidden");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "POST, /capture-attempts",
+            "POST, /capture-attempts/{id}/start",
+            "POST, /capture-attempts/{id}/prompts/{id}/complete",
+            "POST, /capture-attempts/{id}/abort",
+            "GET, /capture-attempts/{id}"
+    })
+    void captureRequiresAuthenticationBeforeValidation(String method, String template) throws Exception {
+        String path = API + template.replace("{id}", UUID.randomUUID().toString());
+        assertError(send(method, path, EMPTY, false, bearer), 400, "invalid_request");
+        assertError(send(method, path, EMPTY, false), 401, "invalid_access_token");
+        assertError(send(method, path, EMPTY, false, "Bearer invalid"), 401, "invalid_access_token");
+        assertError(send(method.equals("GET") ? "POST" : "GET", path, EMPTY, false, bearer), 403, "forbidden");
     }
 
     @Test
@@ -352,11 +369,11 @@ class VideoProofSecurityIntegrationTest {
     }
 
     @Test
-    void passesTheFourRawSignatureVectorsToMvcUnchanged() throws Exception {
+    void passesTheThreeSubmissionSignatureVectorsToMvcUnchanged() throws Exception {
         Path vectors = Path.of("../../contracts/examples/video-proof-v1/vectors.json");
         int checked = 0;
         for (JsonNode vector : objectMapper.readTree(vectors.toFile()).get("vectors")) {
-            if (vector.get("operation").asInt() < 11) {
+            if (vector.get("operation").asInt() < 12) {
                 continue;
             }
             String method = vector.get("method").asString();
@@ -369,7 +386,7 @@ class VideoProofSecurityIntegrationTest {
             assertAccepted(send(method, path, body, true, bearer), body);
             checked++;
         }
-        assertThat(checked).isEqualTo(4);
+        assertThat(checked).isEqualTo(3);
     }
 
     private HttpResponse<byte[]> issue(String key) throws Exception {
@@ -447,9 +464,8 @@ class VideoProofSecurityIntegrationTest {
     static class Probe {
 
         /** Возвращает результаты наблюдения в MVC без данных авторизации и исходного JSON. */
-        @RequestMapping({"/capture-attempts", "/capture-attempts/{id}/start", "/capture-attempts/{id}/prompts/{prompt}/complete",
-                "/capture-attempts/{id}/commitments", "/capture-attempts/{id}/final-prompt",
-                "/capture-attempts/{id}/finish", "/capture-attempts/{id}/abort", "/capture-attempts/{id}",
+        @RequestMapping({"/capture-attempts/{id}/commitments", "/capture-attempts/{id}/final-prompt",
+                "/capture-attempts/{id}/finish",
                 "/submissions/{id}/upload-urls", "/submissions/{id}/confirm-parts", "/submissions/{id}", "/unknown"})
         ResponseEntity<byte[]> inspect(@AuthenticationPrincipal UUID player, Authentication authentication,
                                        @PathVariable(name = "id", required = false) UUID id,

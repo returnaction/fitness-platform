@@ -8,6 +8,7 @@ import java.security.KeyStore
 import java.security.PrivateKey
 import java.security.spec.ECGenParameterSpec
 import java.util.UUID
+import kotlin.io.encoding.Base64
 
 private const val PROVIDER = "AndroidKeyStore"
 private val store by lazy { KeyStore.getInstance(PROVIDER).apply { load(null) } }
@@ -26,6 +27,16 @@ internal class DeviceRegistrationKeys(
         val key = signingKey(RegistrationProof.alias(accountId, id)) ?: return false
         RegistrationProof.signer(key)
         return true
+    }
+
+    @Synchronized
+    fun signCapture(accountId: String, id: UUID, message: ByteArray): String {
+        val key = checkNotNull(signingKey(RegistrationProof.alias(accountId, id)))
+        val signature = RegistrationProof.signer(key).run {
+            update(message)
+            sign()
+        }
+        return Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT).encode(signature)
     }
 
     @Synchronized

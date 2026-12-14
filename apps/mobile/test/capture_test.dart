@@ -1,0 +1,800 @@
+import 'dart:async';
+
+import 'package:fitness_app/core/network/identity_api_client.dart';
+import 'package:fitness_app/core/network/identity_api_error.dart';
+import 'package:fitness_app/features/auth/auth_repository.dart';
+import 'package:fitness_app/features/video_proof/capture_controller.dart';
+import 'package:fitness_app/features/video_proof/capture_recovery.dart';
+import 'package:fitness_app/features/video_proof/capture_requests.dart';
+import 'package:fitness_app/features/video_proof/registration_store.dart';
+import 'package:fitness_app/features/video_proof/task_preparation.dart';
+import 'package:fitness_app/features/video_proof/task_preview_screen.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+const _task = 'c58e1a60-9c4c-4c94-922e-b56fed705380';
+const _attempt = '4da14c91-1794-43c6-aecf-da9eecdd2c66';
+const _device = '56dc835a-6c77-484b-9169-efb22be9db91';
+const _prompt = 'a58d180e-8e50-4a8a-846d-f12dba47bd95';
+const _key = '965834cd-2af4-402b-950d-345355716b00';
+const _path = '/api/v1/video-proof/capture-attempts';
+const _now = '2026-12-13T16:04:00Z';
+const _deadline = '2026-12-13T16:05:00Z';
+const _opened = '2026-12-13T16:04:28Z';
+const _settings = {
+  'maxDurationSeconds': 600,
+  'finishGracePeriodSeconds': 30,
+  'fragmentDurationSeconds': 10,
+  'maxCommitmentAgeSeconds': 10,
+  'maxInitSizeBytes': 1000000,
+  'maxMediaPartSizeBytes': 10000000,
+  'cameraStartTimeoutSeconds': 30,
+  'initialPromptTimeoutSeconds': 10,
+  'countdownSeconds': 3,
+  'networkTimeoutSeconds': 30,
+  'warningBeforeEndSeconds': 60,
+  'videoWidth': 1280,
+  'videoHeight': 720,
+  'videoBitrate': 2000000,
+  'audioBitrate': 96000,
+  'frameRate': 30,
+};
+
+typedef _Response = ({int? status, Map<String, dynamic> body});
+const _initial = (
+  status: 200,
+  body: <String, dynamic>{
+    'attemptId': _attempt,
+    'state': 'CAPTURING',
+    'startedAt': _opened,
+    'serverTime': _opened,
+    'prompt': {
+      'promptId': _prompt,
+      'phase': 'INITIAL',
+      'action': 'BLINK_TWICE',
+      'issuedAt': _opened,
+    },
+  },
+);
+const _complete = (
+  status: 200,
+  body: <String, dynamic>{
+    'attemptId': _attempt,
+    'promptId': _prompt,
+    'phase': 'INITIAL',
+    'completedAt': _opened,
+    'serverTime': _opened,
+  },
+);
+
+class _Auth extends Fake implements AuthRepository {
+  @override
+  int sessionGeneration = 1;
+  @override
+  void checkSession(int generation) {
+    if (sessionGeneration != generation) throw const SessionChangedException();
+  }
+
+  @override
+  Future<String> profileAccountId() async => 'test-owner';
+  @override
+  Future<T> authenticatedRequest<T>(Future<T> Function(String) request) =>
+      request('fixture');
+}
+
+class _Api extends Fake implements IdentityApiClient {
+  final calls = <String>[];
+  final keys = <String>[];
+  final reasons = <String>[];
+  final settings = {..._settings};
+  Future<_Response> Function()? create;
+  Future<_Response> Function()? start;
+  Future<_Response> Function()? complete;
+  bool offline = false;
+  String? abortError;
+  String state = 'CAPTURING';
+
+  _Response created({
+    int status = 201,
+    String state = 'AUTHORIZED',
+    String now = _now,
+  }) => (
+    status: status,
+    body: <String, dynamic>{
+      'attemptId': _attempt,
+      'state': state,
+      'taskDeadlineAt': _deadline,
+      'serverTime': now,
+      'cameraStartDeadlineAt': '2026-12-13T16:04:30Z',
+      'captureSettings': settings,
+    },
+  );
+
+  @override
+  Future<_Response> postWithStatus(
+    String path, {
+    Object? data,
+    Map<String, String>? headers,
+  }) async {
+    expectSync(headers!['Authorization'], 'Bearer fixture');
+    if (path == _path) {
+      calls.add('create');
+      expectSync(data, {'taskId': _task, 'deviceId': _device});
+      keys.add(headers['Idempotency-Key']!);
+      return create == null ? created() : await create!();
+    }
+    expectSync(headers.containsKey('Idempotency-Key'), isFalse);
+    if (path == '$_path/$_attempt/start') {
+      calls.add('start');
+      expectSync(data, {'signature': 'signed-start'});
+      return start == null ? _initial : await start!();
+    }
+    if (path == '$_path/$_attempt/prompts/$_prompt/complete') {
+      calls.add('complete');
+      expectSync(data, {'signature': 'signed-complete'});
+      return complete == null ? _complete : await complete!();
+    }
+    expectSync(path, '$_path/$_attempt/abort');
+    calls.add('abort');
+    final reason = (data as Map)['reason'] as String;
+    reasons.add(reason);
+    expectSync(data, {'signature': 'signed-abort', 'reason': reason});
+    if (abortError case final code?) {
+      throw IdentityApiException(statusCode: 409, code: code, message: '');
+    }
+    return (
+      status: 200,
+      body: {
+        'attemptId': _attempt,
+        'state': 'FAILED',
+        'failureCode': reason,
+        'finishedAt': _opened,
+        'serverTime': _opened,
+        'sealedAt': null,
+      },
+    );
+  }
+
+  @override
+  Future<_Response> getWithStatus(
+    String path, {
+    required Map<String, String> headers,
+  }) async {
+    calls.add('get');
+    expectSync(path, '$_path/$_attempt');
+    expectSync(headers['X-Device-Id'], _device);
+    expectSync(headers['X-Device-Signature'], 'signed-get');
+    if (offline) throw const IdentityNetworkException();
+    return (
+      status: 200,
+      body: {
+        'taskId': _task,
+        'attemptId': _attempt,
+        'state': state,
+        'serverTime': _opened,
+        'taskDeadlineAt': _deadline,
+        'startedAt': _opened,
+        'finishedAt': null,
+        'sealedAt': null,
+        'lastAcceptedPartNumber': null,
+      },
+    );
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  const signatures = MethodChannel('fitness/capture_signature');
+  const camera = MethodChannel('fitness/task_preview/100');
+  late _Api api;
+  late _Auth auth;
+  late CaptureRecovery recovery;
+  late CaptureController controller;
+  late List<String> native;
+  Completer<void>? frames;
+  Completer<void>? signing;
+  String? preflightError;
+  late int expectedStartMs, expectedTaskMs;
+  late bool missingKey;
+  late int signedReads;
+  setUp(() {
+    auth = _Auth();
+    api = _Api();
+    recovery = CaptureRecovery();
+    native = [];
+    frames = null;
+    signing = null;
+    preflightError = null;
+    expectedStartMs = 30000;
+    expectedTaskMs = 60000;
+    missingKey = false;
+    signedReads = 0;
+    messenger.setMockMethodCallHandler(signatures, (call) async {
+      expectSync(call.arguments['accountId'], 'test-owner');
+      expectSync(call.arguments['registrationChallengeId'], _key);
+      expectSync(call.arguments['deviceId'], _device);
+      expectSync(call.arguments['attemptId'], _attempt);
+      if (call.method == 'complete') {
+        expectSync(call.arguments['promptId'], _prompt);
+      }
+      if (call.method == 'start') await signing?.future;
+      if (call.method == 'get') {
+        signedReads++;
+        if (missingKey) throw PlatformException(code: 'key_unavailable');
+      }
+      return 'signed-${call.method}';
+    });
+    messenger.setMockMethodCallHandler(camera, (call) async {
+      native.add(call.method);
+      if (call.method == 'beginCapture') {
+        expectSync(call.arguments['captureSettings'], api.settings);
+        expectSync(call.arguments['startBudgetMs'], expectedStartMs);
+        expectSync(call.arguments['taskBudgetMs'], expectedTaskMs);
+        if (preflightError != null) {
+          throw PlatformException(code: preflightError!);
+        }
+        await frames?.future;
+      }
+      return null;
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(signatures, null);
+      messenger.setMockMethodCallHandler(camera, null);
+    });
+  });
+
+  CaptureController build(WidgetTester tester, {int minutes = 1}) {
+    final origin = tester.binding.clock.now();
+    return CaptureController(
+      TaskPreview(
+        400,
+        Duration(minutes: minutes),
+        elapsed: () => tester.binding.clock.now().difference(origin),
+      ),
+      CaptureRequests(
+        auth,
+        api,
+        _task,
+        RegisteredDevice.fromResponse(_key, {
+          'deviceId': _device,
+          'registeredAt': _now,
+          'status': 'ACTIVE',
+        }),
+      ),
+      recovery,
+    );
+  }
+
+  Future<void> start(WidgetTester tester) async {
+    controller = build(tester)..ready(camera);
+    controller.start();
+    await tester.pump();
+  }
+
+  testWidgets(
+    'T010 exact minute, repeated create with the original key, no double start',
+    (tester) async {
+      api.create = () async {
+        if (api.keys.length == 1) throw const IdentityNetworkException();
+        return api.created(status: 200);
+      };
+      await start(tester);
+      await controller.start();
+      expect(api.keys, hasLength(2));
+      expect(api.keys.toSet(), hasLength(1));
+      expect(controller.stage, CaptureStage.initial);
+      expect(controller.remaining, 600);
+      expect(native, ['beginCapture', 'initialReceived']);
+      controller.dispose();
+      await tester.pump();
+    },
+  );
+
+  testWidgets('T010 below a minute, then deadline: no POST and no capture', (
+    tester,
+  ) async {
+    controller = build(tester)..ready(camera);
+    expect(controller.canStart, isTrue);
+    await tester.pump(const Duration(milliseconds: 1));
+    await controller.start();
+    expect(controller.previewWarning, contains('minute'));
+    await tester.pump(const Duration(minutes: 1));
+    expect(controller.previewWarning, contains('expired'));
+    expect(api.calls, isEmpty);
+    expect(native, isEmpty);
+    controller.dispose();
+  });
+
+  for (final failure in [
+    'insufficient_time_to_start',
+    'task_deadline_passed',
+    'device_revoked',
+    'capture_already_active',
+    'submission_already_exists',
+    'idempotency_conflict',
+  ]) {
+    testWidgets('T010 $failure prevents camera and timer', (tester) async {
+      api.create = () async => throw IdentityApiException(
+        statusCode: 409,
+        code: failure,
+        message: '',
+      );
+      await start(tester);
+      expect(controller.stopped, isTrue);
+      expect(controller.notice, isNotNull);
+      expect(controller.remaining, 0);
+      expect(native, isEmpty);
+      expect(api.calls, ['create']);
+      controller.dispose();
+    });
+  }
+
+  for (final state in ['CAPTURING', 'FAILED', 'ABORTED', 'COMPLETED']) {
+    testWidgets('T010 replay $state cannot resume camera', (tester) async {
+      api.create = () async => api.created(status: 200, state: state);
+      await start(tester);
+      expect(controller.stopped, isTrue);
+      expect(native, isEmpty);
+      controller.dispose();
+    });
+  }
+
+  testWidgets('T010 insufficient space with server profile aborts AUTHORIZED', (
+    tester,
+  ) async {
+    preflightError = 'INSUFFICIENT_STORAGE';
+    api.settings['videoBitrate'] = 3000000;
+    await start(tester);
+    expect(api.calls, ['create', 'abort']);
+    expect(api.reasons, ['INSUFFICIENT_STORAGE']);
+    expect(native, ['beginCapture', 'stopCapture']);
+    expect(controller.remaining, 0);
+    controller.dispose();
+  });
+
+  for (final originalWins in [true, false]) {
+    testWidgets(
+      'T010 overlapping start and complete accept first success, original wins=$originalWins',
+      (tester) async {
+        final start1 = Completer<_Response>();
+        final start2 = Completer<_Response>();
+        final complete1 = Completer<_Response>();
+        final complete2 = Completer<_Response>();
+        api.start = () => api.calls.where((name) => name == 'start').length == 1
+            ? start1.future
+            : start2.future;
+        api.complete = () =>
+            api.calls.where((name) => name == 'complete').length == 1
+            ? complete1.future
+            : complete2.future;
+        await start(tester);
+        await tester.pump(const Duration(seconds: 4));
+        expect(api.calls, ['create', 'start', 'start']);
+        (originalWins ? start1 : start2).complete(_initial);
+        await tester.pump();
+        expect(controller.stage, CaptureStage.initial);
+        controller.confirm();
+        await tester.pump();
+        (originalWins ? start2 : start1).complete(_initial);
+        await tester.pump(const Duration(seconds: 4));
+        expect(controller.stage, CaptureStage.confirming);
+        expect(api.calls, ['create', 'start', 'start', 'complete', 'complete']);
+        (originalWins ? complete1 : complete2).complete(_complete);
+        await tester.pump();
+        expect(controller.countdown, 3);
+        await tester.pump(const Duration(seconds: 1));
+        (originalWins ? complete2 : complete1).complete(_complete);
+        await tester.pump();
+        expect(controller.countdown, 2);
+        await tester.pump(const Duration(seconds: 2));
+        expect(controller.stage, CaptureStage.exercise);
+        expect(native, ['beginCapture', 'initialReceived']);
+        controller.dispose();
+        await tester.pump();
+      },
+    );
+  }
+
+  testWidgets('T010 delayed create consumes original deadline before opening', (
+    tester,
+  ) async {
+    final response = Completer<_Response>();
+    api.create = () => response.future;
+    await start(tester);
+    await tester.pump(const Duration(seconds: 31));
+    response.complete(api.created());
+    await tester.pump();
+    expect(api.calls, ['create', 'abort']);
+    expect(native, isNot(contains('beginCapture')));
+    expect(controller.stopped, isTrue);
+    controller.dispose();
+  });
+
+  testWidgets('T010 replay budgets use the send instant of that replay', (
+    tester,
+  ) async {
+    final first = Completer<_Response>();
+    final retry = Completer<_Response>();
+    api.create = () => api.keys.length == 1 ? first.future : retry.future;
+    await start(tester);
+    await tester.pump(const Duration(seconds: 9));
+    first.completeError(const IdentityNetworkException());
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 2500));
+    expectedStartMs = 18500;
+    expectedTaskMs = 48500;
+    retry.complete(api.created(status: 200, now: '2026-12-13T16:04:09Z'));
+    await tester.pump();
+    expect(api.keys.toSet(), hasLength(1));
+    expect(controller.stage, CaptureStage.initial);
+    controller.dispose();
+    await tester.pump();
+  });
+
+  for (final code in [
+    'device_revoked',
+    'device_registration_required',
+    'key_unavailable',
+  ]) {
+    testWidgets(
+      'T010 permanent $code cannot indefinitely block preparation after offline GET',
+      (tester) async {
+        controller = build(tester);
+        api.offline = true;
+        await recovery.interrupt(
+          controller.api,
+          _attempt,
+          'INITIAL_PROMPT_TIMEOUT',
+          verify: true,
+        );
+        expect(api.calls, ['get']);
+        api.offline = false;
+        missingKey = code == 'key_unavailable';
+        if (!missingKey) api.abortError = code;
+        await recovery.resume(_task);
+        await recovery.resume(_task);
+        expect(signedReads, 2);
+        expect(api.calls, missingKey ? ['get'] : ['get', 'get', 'abort']);
+        controller.dispose();
+      },
+    );
+  }
+
+  testWidgets('T010 replay at the original 30s boundary cannot reopen camera', (
+    tester,
+  ) async {
+    api.create = () async =>
+        api.created(status: 200, now: '2026-12-13T16:04:30Z');
+    await start(tester);
+    expect(api.calls, ['create', 'abort']);
+    expect(native, isNot(contains('beginCapture')));
+    expect(controller.stopped, isTrue);
+    controller.dispose();
+  });
+
+  testWidgets('T010 malformed capture profile never opens camera', (
+    tester,
+  ) async {
+    api.settings.remove('initialPromptTimeoutSeconds');
+    await start(tester);
+    expect(api.calls, ['create']);
+    expect(native, isEmpty);
+    expect(controller.stopped, isTrue);
+    controller.dispose();
+  });
+
+  testWidgets(
+    'T010 stale authorization arriving after Home aborts without capture',
+    (tester) async {
+      final delayed = Completer<_Response>();
+      api.create = () => delayed.future;
+      await start(tester);
+      controller.interrupt('APP_BACKGROUNDED');
+      controller.dispose();
+      delayed.complete(api.created());
+      await tester.pump();
+      expect(native, isEmpty);
+      expect(api.reasons, ['APP_BACKGROUNDED']);
+    },
+  );
+
+  testWidgets(
+    'T010 refusal of first start stops camera without displaying a prompt',
+    (tester) async {
+      api.start = () async => throw const IdentityApiException(
+        statusCode: 409,
+        code: 'capture_start_timeout',
+        message: '',
+      );
+      api.state = 'FAILED';
+      await start(tester);
+      expect(api.calls, ['create', 'start', 'get']);
+      expect(controller.prompt, isNull);
+      expect(native, ['beginCapture', 'stopCapture']);
+      controller.dispose();
+    },
+  );
+
+  testWidgets('T010 mismatched INITIAL cannot unlock exercise', (tester) async {
+    api.complete = () async =>
+        (status: 200, body: {..._complete.body, 'promptId': _key});
+    await start(tester);
+    controller.confirm();
+    await tester.pump();
+    expect(controller.countdown, 0);
+    expect(controller.stopped, isTrue);
+    expect(native.last, 'stopCapture');
+    controller.dispose();
+  });
+
+  testWidgets(
+    'T010 27s camera, 28s lost response, 31s same INITIAL without reopening',
+    (tester) async {
+      frames = Completer();
+      final lost = Completer<_Response>();
+      final retried = Completer<_Response>();
+      api.start = () => api.calls.length == 2 ? lost.future : retried.future;
+      await start(tester);
+      expect(api.calls, ['create']);
+      await tester.pump(const Duration(seconds: 27));
+      frames!.complete();
+      await tester.pump();
+      expect(api.calls, ['create', 'start']);
+      await tester.pump(const Duration(seconds: 1));
+      lost.completeError(const IdentityNetworkException());
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 3));
+      retried.complete(_initial);
+      await tester.pump();
+      expect(api.calls, ['create', 'start', 'start']);
+      expect(controller.prompt?.id, _prompt);
+      expect(controller.stage, CaptureStage.initial);
+      expect(controller.remaining, 596);
+      expect(native, ['beginCapture', 'initialReceived']);
+      controller.dispose();
+      await tester.pump();
+    },
+  );
+
+  testWidgets('T010 first start signature arrives at 31s, never send', (
+    tester,
+  ) async {
+    frames = Completer();
+    signing = Completer();
+    await start(tester);
+    await tester.pump(const Duration(seconds: 27));
+    frames!.complete();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 4));
+    signing!.complete();
+    await tester.pump();
+    expect(api.calls, ['create', 'abort']);
+    expect(native, ['beginCapture', 'stopCapture']);
+    controller.dispose();
+  });
+
+  for (final limit in [10, 4]) {
+    testWidgets(
+      'T010 wait $limit s: unknown start, signed GET, abort, ignore late success',
+      (tester) async {
+        frames = Completer();
+        api.settings['initialPromptTimeoutSeconds'] = limit;
+        final delayed = Completer<_Response>();
+        api.start = () => delayed.future;
+        await start(tester);
+        await tester.pump(const Duration(seconds: 27));
+        frames!.complete();
+        await tester.pump();
+        await tester.pump(Duration(milliseconds: limit * 1000 - 1));
+        expect(controller.recording, isTrue);
+        await tester.pump(const Duration(milliseconds: 1));
+        delayed.complete(_initial);
+        await tester.pump();
+        expect(controller.stopped, isTrue);
+        expect(controller.prompt, isNull);
+        expect(api.calls.sublist(api.calls.length - 2), ['get', 'abort']);
+        expect(api.reasons, ['INITIAL_PROMPT_TIMEOUT']);
+        expect(native, ['beginCapture', 'stopCapture']);
+        controller.dispose();
+        await tester.pump(const Duration(seconds: 4));
+      },
+    );
+  }
+
+  testWidgets(
+    'T010 offline GET after timeout resumes only reconciliation on reconnect',
+    (tester) async {
+      api.offline = true;
+      final delayed = Completer<_Response>();
+      api.start = () => delayed.future;
+      await start(tester);
+      await tester.pump(const Duration(seconds: 10));
+      expect(api.calls.last, 'get');
+      expect(api.reasons, isEmpty);
+      api.offline = false;
+      await recovery.resume(_task);
+      expect(api.calls.sublist(api.calls.length - 2), ['get', 'abort']);
+      expect(api.reasons, ['INITIAL_PROMPT_TIMEOUT']);
+      expect(native, ['beginCapture', 'stopCapture']);
+      delayed.complete(_initial);
+      await tester.pump(const Duration(seconds: 4));
+      controller.dispose();
+    },
+  );
+
+  for (final seconds in [3, 5]) {
+    testWidgets(
+      'T010 one countdown of $seconds s, metadata waits for start, not complete',
+      (tester) async {
+        api.settings['countdownSeconds'] = seconds;
+        final delayed = Completer<_Response>();
+        api.start = () => delayed.future;
+        final confirmed = Completer<_Response>();
+        api.complete = () async {
+          if (api.calls.where((name) => name == 'complete').length == 1) {
+            throw const IdentityNetworkException();
+          }
+          return confirmed.future;
+        };
+        await start(tester);
+        // Model only the consumer of the start signal. Real commitments belong to T011.
+        final sent = <int>[];
+        final parts = <int>[];
+        void drain() {
+          if (controller.recording && controller.prompt != null) {
+            sent.addAll(parts);
+            parts.clear();
+          }
+        }
+
+        controller.addListener(drain);
+        parts.add(-1);
+        drain();
+        expect(sent, isEmpty);
+        delayed.complete(_initial);
+        await tester.pump();
+        expect(sent, [-1]);
+        controller.confirm();
+        controller.confirm();
+        await tester.pump();
+        expect(api.calls, ['create', 'start', 'complete']);
+        expect(controller.countdown, 0);
+        parts.add(0);
+        drain();
+        expect(sent, [-1, 0]);
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(api.calls, ['create', 'start', 'complete', 'complete']);
+        confirmed.complete(_complete);
+        await tester.pump();
+        parts.add(1);
+        drain();
+        expect(sent, [-1, 0, 1]);
+        for (var i = seconds; i > 0; i--) {
+          await controller.confirm();
+          expect(controller.stage, CaptureStage.countdown);
+          expect(controller.countdown, i);
+          await tester.pump(const Duration(seconds: 1));
+        }
+        expect(controller.stage, CaptureStage.exercise);
+        expect(controller.recording, isTrue);
+        expect(native, ['beginCapture', 'initialReceived']);
+        controller.dispose();
+        await tester.pump();
+      },
+    );
+  }
+
+  testWidgets('T010 late complete after interruption never starts countdown', (
+    tester,
+  ) async {
+    final delayed = Completer<_Response>();
+    api.complete = () => delayed.future;
+    await start(tester);
+    controller.confirm();
+    await tester.pump();
+    controller.interrupt('MICROPHONE_INTERRUPTED');
+    delayed.complete(_complete);
+    await tester.pump();
+    expect(controller.stopped, isTrue);
+    expect(controller.countdown, 0);
+    expect(api.reasons, ['MICROPHONE_INTERRUPTED']);
+    expect(native.last, 'stopCapture');
+    controller.dispose();
+  });
+
+  testWidgets(
+    'T010 account changes during signing, no start or abort for new session',
+    (tester) async {
+      signing = Completer();
+      await start(tester);
+      auth.sessionGeneration++;
+      signing!.complete();
+      await tester.pump();
+      expect(controller.stopped, isTrue);
+      expect(native.last, 'stopCapture');
+      expect(api.calls, ['create']);
+      controller.dispose();
+    },
+  );
+
+  testWidgets(
+    'T010 enabled CTA, single manual confirmation and cancel on Back',
+    (tester) async {
+      messenger.setMockMethodCallHandler(SystemChannels.platform_views, (
+        call,
+      ) async {
+        final args = call.arguments;
+        if (call.method == 'resize') {
+          return {'width': args['width'], 'height': args['height']};
+        }
+        if (call.method != 'create') return null;
+        final channel = MethodChannel('fitness/task_preview/${args['id']}');
+        messenger.setMockMethodCallHandler(channel, (request) async {
+          native.add(request.method);
+          return null;
+        });
+        return args['id'];
+      });
+      controller = build(tester, minutes: 2);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => Navigator.push<TaskNotice>(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => TaskPreviewScreen(
+                    title: 'Duel',
+                    goal: '20 reps',
+                    capture: controller,
+                  ),
+                ),
+              ),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      final button = find.text('Start recording');
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(find.text('Blink twice'), findsOneWidget);
+      final done = find.text('Done');
+      await tester.ensureVisible(done);
+      await tester.tap(done);
+      await tester.pump();
+      expect(find.text('3'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+      expect(find.text('Exercise in progress'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      final cancel = find.text('Stop recording');
+      await tester.ensureVisible(cancel);
+      await tester.tap(cancel);
+      await tester.pumpAndSettle();
+      expect(api.reasons, ['USER_CANCELLED']);
+      expect(native, [
+        'start',
+        'beginCapture',
+        'initialReceived',
+        'stopCapture',
+      ]);
+      expect(find.text('Open'), findsOneWidget);
+    },
+  );
+
+  test('T010 all four localized actions', () {
+    expect(CaptureAction.values.map((a) => a.label('ru')), [
+      'Поверни голову влево',
+      'Поверни голову вправо',
+      'Моргни два раза',
+      'Подними открытую ладонь',
+    ]);
+  });
+}

@@ -74,6 +74,17 @@ class RegistrationPreparation {
   Future<RegisteredDevice> ensureRegistered() => _registration ??=
       _ensureRegistered().whenComplete(() => _registration = null);
 
+  Future<void> rejectDevice(
+    RegisteredDevice device, {
+    required bool revoked,
+  }) async {
+    _checkSession();
+    final owner = await _auth.profileAccountId();
+    _checkSession();
+    await _store.reject(owner, device, revoked: revoked);
+    _checkSession();
+  }
+
   Future<RegisteredDevice> _ensureRegistered() async {
     _checkSession();
     try {

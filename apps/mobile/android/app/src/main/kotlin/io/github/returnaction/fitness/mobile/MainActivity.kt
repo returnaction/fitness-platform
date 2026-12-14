@@ -23,6 +23,7 @@ class MainActivity : FlutterActivity() {
                 .also { it.setMethodCallHandler(handler) }
 
         channels += backgroundChannel("fitness/device_registration", DeviceRegistrationChannel)
+        channels += backgroundChannel("fitness/capture_signature", CaptureSignatureChannel)
         channels += backgroundChannel("fitness/profile_storage", SecureStorageChannel(applicationContext))
     }
 

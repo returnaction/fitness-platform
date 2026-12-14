@@ -144,6 +144,32 @@ class RegistrationStore {
 
   Future<void> discard(String owner) => _run(owner, _storage.delete);
 
+  // A delayed rejection of the LOCAL key must not discard a newer registration.
+  Future<void> reject(
+    String owner,
+    RegisteredDevice device, {
+    required bool revoked,
+  }) => _run(owner, (key) async {
+    final raw = await _storage.read(key);
+    if (raw == null) return;
+    final current = DeviceRegistration.decode(raw);
+    if (current is! RegisteredDevice ||
+        current.deviceId != device.deviceId ||
+        current.registrationChallengeId != device.registrationChallengeId) {
+      return;
+    }
+    if (revoked) {
+      await _storage.write(
+        key,
+        jsonEncode(
+          RevokedRegistration(device.registrationChallengeId).toJson(),
+        ),
+      );
+    } else {
+      await _storage.delete(key);
+    }
+  });
+
   Future<T> _run<T>(String owner, Future<T> Function(String) action) =>
       _queue.run(() async {
         // Android-плагин при сбое журналирует имя записи. Не передаём ему accountId.

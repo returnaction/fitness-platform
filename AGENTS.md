@@ -96,7 +96,9 @@ were accepted through c13d4b0, including the Challenge migration from T013.
 [T008.6](specs/029-task-camera/android-registration-e2e-verification.md) fixes were accepted through b8674d4. Samsung passed LOCAL and STRICT.
 It remains open for P11. No second phone was available and the emulator failed attestation.
 [T009](specs/029-task-camera/T009-verification.md) covers the Android preview only.
-T006, T008 and T013 remain open. Do not start T010 or other work without explicit user approval.
+[T010](specs/029-task-camera/T010-verification.md) covers capture start and INITIAL confirmation.
+Metadata delivery was simulated. Real fragments and commitments belong to T011.
+T006, T008 and T013 remain open. Do not start T011 or other work without explicit user approval.
 
 [Completed specification 028 and Android verification](specs/028-my-tasks/verification.md).
 

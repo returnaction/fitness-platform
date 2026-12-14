@@ -13,10 +13,13 @@ import 'package:fitness_app/features/challenges/my_task_screen.dart';
 import 'package:fitness_app/features/challenges/my_tasks.dart';
 import 'package:fitness_app/features/challenges/my_tasks_controller.dart';
 import 'package:fitness_app/core/security/durable_secure_storage.dart';
+import 'package:fitness_app/features/video_proof/capture_controller.dart';
+import 'package:fitness_app/features/video_proof/capture_recovery.dart';
+import 'package:fitness_app/features/video_proof/capture_requests.dart';
 import 'package:fitness_app/features/video_proof/registration_preparation.dart';
 import 'package:fitness_app/features/video_proof/registration_requests.dart';
 import 'package:fitness_app/features/video_proof/task_preparation.dart'
-    show TaskNotice;
+    show TaskNotice, TaskPreview;
 import 'package:fitness_app/features/video_proof/task_preview_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -64,6 +67,7 @@ class _Gateway implements HttpClientAdapter {
       response(201, active);
   DateTime? expiry;
   ResponseBody? firstIssuanceError;
+  ResponseBody? rejectedCapture;
   late FutureOr<ResponseBody> Function() preparation;
 
   @override
@@ -87,6 +91,8 @@ class _Gateway implements HttpClientAdapter {
         });
       case devices:
         return register(options);
+      case '/api/v1/video-proof/capture-attempts':
+        return rejectedCapture!;
       case '/api/v1/auth/logout':
         return response(200, {});
       case '/api/v1/auth/login':
@@ -691,6 +697,42 @@ void main() {
     expectPrivate(gateway.posts.single.data, nextCommand);
   });
 
+  for (final (status, code) in [
+    (409, 'device_registration_required'),
+    (404, 'device_not_found'),
+    (409, 'device_revoked'),
+  ]) {
+    test(
+      'T010 rejected device $code never reuses a stale registration',
+      () async {
+        final old = await current().ensureRegistered();
+        gateway.rejectedCapture = failure(status, code);
+        final capture = CaptureRequests(
+          auth,
+          api,
+          nextId,
+          old,
+          registration: current(),
+        );
+        await expectLater(
+          capture.create(nextId),
+          throwsA(isA<IdentityApiException>()),
+        );
+        if (code == 'device_revoked') {
+          await expectLater(ensure(), unavailable);
+          expect(generated, hasLength(1));
+          return;
+        }
+        gateway.register = (_) =>
+            response(201, {...active, 'deviceId': otherDevice});
+        expect(await ensure(), otherDevice);
+        await current().rejectDevice(old, revoked: false);
+        expect(await ensure(), otherDevice);
+        expect(generated, [('boris', id), ('boris', nextId)]);
+      },
+    );
+  }
+
   test('D04 known revocation survives restart, cleanup and key loss', () async {
     gateway.register = (_) => failure(409, 'device_revoked');
     await expectLater(
@@ -879,7 +921,7 @@ void main() {
                 find.widgetWithText(FilledButton, 'Start recording'),
               )
               .onPressed,
-          isNull,
+          isNotNull,
         );
         await tester.pageBack();
         await tester.pumpAndSettle();
@@ -985,10 +1027,19 @@ void main() {
       await open(tester);
       firstFrame = Completer<void>();
       final route = MaterialPageRoute<TaskNotice>(
-        builder: (_) => const TaskPreviewScreen(
+        builder: (_) => TaskPreviewScreen(
           title: 'Duel with Anna',
           goal: 'Push-ups · 20 reps',
-          maxDurationSeconds: 600,
+          capture: CaptureController(
+            TaskPreview(600, const Duration(minutes: 10)),
+            CaptureRequests(
+              auth,
+              api,
+              taskId,
+              RegisteredDevice.fromResponse(id, active),
+            ),
+            CaptureRecovery(),
+          ),
         ),
       );
       // Anchor the fake clock to the first build, independently of registration.

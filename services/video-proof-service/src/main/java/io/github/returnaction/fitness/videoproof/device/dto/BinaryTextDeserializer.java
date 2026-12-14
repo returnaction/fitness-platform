@@ -6,7 +6,7 @@ import tools.jackson.databind.DeserializationContext;
 import tools.jackson.databind.ValueDeserializer;
 
 /** Запрещает автоматическое преобразование чисел и логических значений JSON в строки Base64URL. */
-final class BinaryTextDeserializer extends ValueDeserializer<String> {
+public final class BinaryTextDeserializer extends ValueDeserializer<String> {
     /** Читает строку без преобразований типа или содержимого. */
     @Override
     public String deserialize(JsonParser parser, DeserializationContext context) {

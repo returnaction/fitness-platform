@@ -1,6 +1,7 @@
 package io.github.returnaction.fitness.mobile
 
 import android.annotation.SuppressLint
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -19,6 +20,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.StatFs
+import android.os.SystemClock
 import android.util.Size
 import android.view.Surface
 import android.view.TextureView
@@ -58,6 +60,8 @@ private class TaskPreview(
     private var surface: Surface? = null
     private var camera: CameraDevice? = null
     private var session: CameraCaptureSession? = null
+    private var capture: TaskCapture? = null
+    private var starting: MethodChannel.Result? = null
     private var closed = false
 
     init {
@@ -65,6 +69,20 @@ private class TaskPreview(
         activity.lifecycle.addObserver(this)
         channel.setMethodCallHandler { call, result ->
             when {
+                call.method == "beginCapture" -> beginCapture(call.arguments, result)
+                call.method == "initialReceived" -> {
+                    val recording = capture
+                    if (recording == null) {
+                        result.error("CAMERA_INTERRUPTED", null, null)
+                    } else {
+                        val failure = recording.initialReceived()
+                        if (failure == null) result.success(null) else result.error(failure, null, null)
+                    }
+                }
+                call.method == "stopCapture" -> {
+                    close(PREVIEW_PAUSED)
+                    result.success(null)
+                }
                 call.method != "start" -> result.notImplemented()
                 closed -> result.error(PREVIEW_PAUSED, null, null)
                 pending != null || surface != null ->
@@ -78,6 +96,61 @@ private class TaskPreview(
     }
 
     override fun getView() = texture
+
+    private fun beginCapture(arguments: Any?, result: MethodChannel.Result) {
+        val device = camera
+        val preview = surface
+        if (closed || capture != null || pending != null || session == null || device == null || preview == null) {
+            return result.error("CAMERA_START_FAILED", null, null)
+        }
+        starting = result
+        withCamera {
+            val args = arguments as Map<*, *>
+            val now = SystemClock.elapsedRealtime()
+            val budgetMs = (args["startBudgetMs"] as Number).toLong()
+            val taskBudgetMs = (args["taskBudgetMs"] as Number).toLong()
+            require(budgetMs > 0 && taskBudgetMs > 0)
+            val taskDeadlineMs = now + minOf(taskBudgetMs, Long.MAX_VALUE - now)
+            val deadlineMs = now + minOf(budgetMs, taskDeadlineMs - now)
+            val settings = args["captureSettings"] as Map<*, *>
+            val initialTimeout = settings["initialPromptTimeoutSeconds"] as Int
+            require(initialTimeout > 0)
+            require(settings["videoWidth"] == size.width && settings["videoHeight"] == size.height)
+            require(settings["frameRate"] == 30)
+            val profile = CaptureProfile(
+                settings["maxDurationSeconds"] as Int,
+                settings["videoBitrate"] as Int,
+                settings["audioBitrate"] as Int,
+            )
+            if (activity.lifecycle.currentState != Lifecycle.State.RESUMED) return interrupt(backgroundReason())
+            if (!permissions.granted()) return interrupt("PERMISSION_DENIED")
+            preflight(profile)?.let {
+                return interrupt(if (it == PreviewFailure.MICROPHONE_UNAVAILABLE) "MICROPHONE_INTERRUPTED" else it.name)
+            }
+            val audio = activity.getSystemService(AudioManager::class.java) ?: return interrupt("MICROPHONE_INTERRUPTED")
+            val recording = TaskCapture(
+                main, audio, deadlineMs, taskDeadlineMs, profile.maxDurationSeconds, initialTimeout,
+                onStarted = {
+                    starting?.success(null)
+                    starting = null
+                },
+                onFailure = ::interrupt,
+            )
+            capture = recording
+            recording.begin(device, preview, size)
+        }
+    }
+
+    private fun backgroundReason(): String =
+        if (activity.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true) "SCREEN_LOCKED"
+        else "APP_BACKGROUNDED"
+
+    private fun interrupt(reason: String) {
+        if (closed) return
+        val running = starting == null
+        close(reason)
+        if (running) channel.invokeMethod("interrupted", reason)
+    }
 
     private fun preflight(profile: CaptureProfile): PreviewFailure? {
         val audio = activity.getSystemService(AudioManager::class.java)
@@ -210,6 +283,13 @@ private class TaskPreview(
 
     private fun finishPreview(failure: PreviewFailure? = null) {
         if (closed) return
+        if (starting != null || capture != null) {
+            return interrupt(when {
+                failure == null -> backgroundReason()
+                starting != null -> "CAMERA_START_FAILED"
+                else -> "CAMERA_INTERRUPTED"
+            })
+        }
         // Before the first frame, reply to start. Afterwards notify the active view.
         val ready = pending == null && session != null
         close(failure?.name ?: PREVIEW_PAUSED)
@@ -221,6 +301,10 @@ private class TaskPreview(
     private fun close(reason: String) {
         if (closed) return
         closed = true
+        capture?.close()
+        capture = null
+        starting?.error(reason, null, null)
+        starting = null
         session?.close()
         session = null
         camera?.close()

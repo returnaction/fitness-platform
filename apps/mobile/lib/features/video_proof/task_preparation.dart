@@ -17,9 +17,20 @@ enum TaskAction implements TaskPreparation {
 }
 
 class TaskPreview implements TaskPreparation {
-  const TaskPreview(this.maxDurationSeconds);
+  TaskPreview(
+    this.maxDurationSeconds,
+    this.timeLeft, {
+    Duration Function()? elapsed,
+  }) : elapsed = elapsed ?? _monotonicClock();
 
   final int maxDurationSeconds;
+  final Duration timeLeft;
+  final Duration Function() elapsed;
+
+  static Duration Function() _monotonicClock() {
+    final clock = Stopwatch()..start();
+    return () => clock.elapsed;
+  }
 }
 
 sealed class TaskPreparation {
@@ -29,13 +40,13 @@ sealed class TaskPreparation {
         body['deadlineAt'] is! String) {
       throw const FormatException('Invalid task preparation.');
     }
-    parseVideoProofInstant(body['serverTime']);
-    parseVideoProofInstant(body['deadlineAt']);
+    final now = parseVideoProofInstant(body['serverTime']);
+    final deadline = parseVideoProofInstant(body['deadlineAt']);
 
     switch (body) {
       case {'nextAction': 'PREVIEW', 'maxDurationSeconds': int duration}
           when body.length == 5 && duration > 0 && duration <= 0x7fffffff:
-        return TaskPreview(duration);
+        return TaskPreview(duration, deadline.difference(now));
       case {'nextAction': 'WAIT_FOR_AUTHORIZATION', 'attemptId': String id}
           when body.length == 5 && Uuid.isValidUUID(fromString: id):
         return TaskAction.waiting;
