@@ -37,12 +37,14 @@ public class DeviceRegistrationChallengeEntity {
     private Instant createdAt;
 
     @Column(name = "expires_at", nullable = false, updatable = false)
+    @Getter
     private Instant expiresAt;
 
     @Column(name = "consumed_at")
     private Instant consumedAt;
 
     @Column(name = "device_id")
+    @Getter
     private UUID deviceId;
 
     /** Создаёт непогашенное значение для одной команды игрока. */
@@ -53,5 +55,11 @@ public class DeviceRegistrationChallengeEntity {
         this.challenge = challenge.clone();
         this.createdAt = createdAt;
         this.expiresAt = expiresAt;
+    }
+
+    /** Связывает проверенное устройство и момент погашения одной записью. */
+    public void consume(UUID deviceId, Instant consumedAt) {
+        this.deviceId = deviceId;
+        this.consumedAt = consumedAt;
     }
 }

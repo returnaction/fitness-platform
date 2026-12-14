@@ -6,49 +6,42 @@ import static io.github.returnaction.fitness.videoproof.device.security.DeviceVe
 import static io.github.returnaction.fitness.videoproof.device.security.DeviceVerificationException.Reason.DEVICE_ATTESTATION_FAILED;
 import static io.github.returnaction.fitness.videoproof.device.security.DeviceVerificationException.Reason.INVALID_DEVICE_SIGNATURE;
 import static io.github.returnaction.fitness.videoproof.device.security.DeviceVerificationException.Reason.INVALID_REQUEST;
+import static io.github.returnaction.fitness.videoproof.device.security.SyntheticAndroidKeys.CLOCK;
+import static io.github.returnaction.fitness.videoproof.device.security.SyntheticAndroidKeys.DESCRIPTION;
+import static io.github.returnaction.fitness.videoproof.device.security.SyntheticAndroidKeys.PACKAGE;
+import static io.github.returnaction.fitness.videoproof.device.security.SyntheticAndroidKeys.SIGNER;
+import static io.github.returnaction.fitness.videoproof.device.security.SyntheticAndroidKeys.certificate;
+import static io.github.returnaction.fitness.videoproof.device.security.SyntheticAndroidKeys.description;
+import static io.github.returnaction.fitness.videoproof.device.security.SyntheticAndroidKeys.issue;
+import static io.github.returnaction.fitness.videoproof.device.security.SyntheticAndroidKeys.key;
+import static io.github.returnaction.fitness.videoproof.device.security.SyntheticAndroidKeys.sha256;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.sun.net.httpserver.HttpServer;
+import io.github.returnaction.fitness.videoproof.device.exception.RegistrationChallengeConsumedException;
 import io.github.returnaction.fitness.videoproof.device.security.DeviceVerificationException.Reason;
-import java.math.BigInteger;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
-import java.security.MessageDigest;
-import java.security.Signature;
 import java.security.cert.X509Certificate;
 import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.Base64;
-import java.util.Date;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import org.bouncycastle.asn1.ASN1Encodable;
-import org.bouncycastle.asn1.ASN1Enumerated;
 import org.bouncycastle.asn1.ASN1Exception;
 import org.bouncycastle.asn1.ASN1Integer;
 import org.bouncycastle.asn1.ASN1ObjectIdentifier;
 import org.bouncycastle.asn1.ASN1Primitive;
-import org.bouncycastle.asn1.DEROctetString;
 import org.bouncycastle.asn1.DERSequence;
-import org.bouncycastle.asn1.DERSet;
-import org.bouncycastle.asn1.DERTaggedObject;
-import org.bouncycastle.asn1.x500.X500Name;
-import org.bouncycastle.asn1.x509.BasicConstraints;
-import org.bouncycastle.asn1.x509.Extension;
-import org.bouncycastle.cert.X509v3CertificateBuilder;
-import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter;
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder;
-import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -62,12 +55,8 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 
 /** Синтетическая PKI с настоящими подписями и локальным источником статусов. */
 class AndroidKeyAttestationVerifierTest {
-    private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-04-10T12:00:00Z"), ZoneOffset.UTC);
     private static final UUID ID = UUID.fromString("913b13b8-3f53-4912-9fb5-cb976137c8b3");
-    private static final String PACKAGE = "io.github.returnaction.fitness.mobile";
-    private static final String SIGNER = "ab".repeat(32);
     private static final byte[] CHALLENGE = "0123456789abcdef0123456789abcdef".getBytes(StandardCharsets.US_ASCII);
-    private static final ASN1ObjectIdentifier DESCRIPTION = new ASN1ObjectIdentifier("1.3.6.1.4.1.11129.2.1.17");
     private static final ASN1ObjectIdentifier PROVISIONING = new ASN1ObjectIdentifier("1.3.6.1.4.1.11129.2.1.30");
 
     private KeyPair ca;
@@ -121,6 +110,36 @@ class AndroidKeyAttestationVerifierTest {
         assertThat(verified.spki()).isEqualTo(device.getPublic().getEncoded());
         assertThat(verified.fingerprint()).isEqualTo(sha256(device));
         assertThat(verified.mode()).isEqualTo(mode);
+    }
+
+    @Test
+    void replayNeedsProofOfPossessionButNotFreshAttestationOrRevocation() throws Exception {
+        status = "unavailable";
+        Clock shifted = Clock.offset(CLOCK, Duration.ofMinutes(2));
+        AndroidKeyAttestationVerifier verifier = new AndroidKeyAttestationVerifier(
+            trust(STRICT), new DeviceSignatureVerifier(), revocations, shifted);
+        byte[] registered = device.getPublic().getEncoded();
+        List<byte[]> chain = chain();
+
+        assertThat(verifier.verifyReplay(ID, CHALLENGE, chain, signature, registered)).isEqualTo(sha256(device));
+        byte[] wrongSignature = sign(key(), sha256(device));
+        DeviceVerificationException failure = assertThrows(DeviceVerificationException.class,
+            () -> verifier.verifyReplay(ID, CHALLENGE, chain, wrongSignature, registered));
+        assertThat(failure.reason()).isEqualTo(INVALID_DEVICE_SIGNATURE);
+    }
+
+    @Test
+    void replayRejectsAnotherValidKeyAndMalformedNonLeafCertificate() throws Exception {
+        AndroidKeyAttestationVerifier verifier = verifier(STRICT);
+        List<byte[]> chain = chain();
+        byte[] otherKey = key().getPublic().getEncoded();
+        assertThrows(RegistrationChallengeConsumedException.class,
+            () -> verifier.verifyReplay(ID, CHALLENGE, chain, signature, otherKey));
+
+        List<byte[]> malformed = List.of(chain.getFirst(), new byte[]{1});
+        DeviceVerificationException failure = assertThrows(DeviceVerificationException.class,
+            () -> verifier.verifyReplay(ID, CHALLENGE, malformed, signature, device.getPublic().getEncoded()));
+        assertThat(failure.reason()).isEqualTo(INVALID_REQUEST);
     }
 
     @Test
@@ -323,53 +342,7 @@ class AndroidKeyAttestationVerifierTest {
         return List.of(issue(leaf, ca).getEncoded(), root.getEncoded());
     }
 
-    private static KeyPair key() throws Exception {
-        KeyPairGenerator generator = KeyPairGenerator.getInstance("EC");
-        generator.initialize(256);
-        return generator.generateKeyPair();
-    }
-
-    private static byte[] sha256(KeyPair key) throws Exception {
-        return MessageDigest.getInstance("SHA-256").digest(key.getPublic().getEncoded());
-    }
-
     private static byte[] sign(KeyPair key, byte[] fingerprint) throws Exception {
-        Signature signer = Signature.getInstance("SHA256withECDSA");
-        signer.initSign(key.getPrivate());
-        signer.update(DeviceSignatureVerifier.registrationBytes(ID, CHALLENGE, fingerprint));
-        return signer.sign();
-    }
-
-    private static JcaX509v3CertificateBuilder certificate(String issuer, String name, KeyPair subject, int serial)
-        throws Exception {
-        Instant now = CLOCK.instant();
-        int validity = name.equals("device") ? 60 : 3600;
-        JcaX509v3CertificateBuilder builder = new JcaX509v3CertificateBuilder(
-            new X500Name("CN=" + issuer), BigInteger.valueOf(serial),
-            Date.from(now.minusSeconds(validity)), Date.from(now.plusSeconds(validity)),
-            new X500Name("CN=" + name), subject.getPublic());
-        builder.addExtension(Extension.basicConstraints, true, new BasicConstraints(!name.equals("device")));
-        return builder;
-    }
-
-    private static X509Certificate issue(X509v3CertificateBuilder builder, KeyPair issuer) throws Exception {
-        return new JcaX509CertificateConverter().getCertificate(
-            builder.build(new JcaContentSignerBuilder("SHA256withECDSA").build(issuer.getPrivate())));
-    }
-
-    private static byte[] description(int attestation, int keymaster, byte[] challenge, String name, String signer)
-        throws Exception {
-        DERSequence info = new DERSequence(new ASN1Encodable[] {
-            new DEROctetString(name.getBytes(StandardCharsets.UTF_8)), new ASN1Integer(1)
-        });
-        DERSequence app = new DERSequence(new ASN1Encodable[] {
-            new DERSet(info), new DERSet(new DEROctetString(HexFormat.of().parseHex(signer)))
-        });
-        DERTaggedObject appId = new DERTaggedObject(true, 709, new DEROctetString(app));
-        return new DERSequence(new ASN1Encodable[] {
-            new ASN1Integer(100), new ASN1Enumerated(attestation), new ASN1Integer(100),
-            new ASN1Enumerated(keymaster), new DEROctetString(challenge), new DEROctetString(new byte[0]),
-            new DERSequence(appId), new DERSequence()
-        }).getEncoded();
+        return SyntheticAndroidKeys.sign(key, ID, CHALLENGE, fingerprint);
     }
 }

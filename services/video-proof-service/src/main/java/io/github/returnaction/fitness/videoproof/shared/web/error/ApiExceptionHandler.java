@@ -1,8 +1,11 @@
 package io.github.returnaction.fitness.videoproof.shared.web.error;
 
+import io.github.returnaction.fitness.videoproof.device.exception.DeviceRegistrationConflictException;
 import io.github.returnaction.fitness.videoproof.device.exception.RegistrationChallengeConsumedException;
 import io.github.returnaction.fitness.videoproof.device.exception.RegistrationChallengeExpiredException;
+import io.github.returnaction.fitness.videoproof.device.exception.RegistrationChallengeNotFoundException;
 import io.github.returnaction.fitness.videoproof.device.exception.RegistrationRateLimitExceededException;
+import io.github.returnaction.fitness.videoproof.device.security.DeviceVerificationException;
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeUnavailableException;
 import io.github.returnaction.fitness.videoproof.preparation.exception.TaskNotFoundException;
 import io.github.returnaction.fitness.videoproof.preparation.exception.TaskPreparationConflictException;
@@ -13,9 +16,12 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.transaction.TransactionException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.ServletRequestBindingException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -40,6 +46,37 @@ public class ApiExceptionHandler {
         return response(HttpStatus.CONFLICT, failure.getCode(), failure.getMessage(), List.of(), request);
     }
 
+    /** Не раскрывает наличие регистрационного значения у другого игрока. */
+    @ExceptionHandler(RegistrationChallengeNotFoundException.class)
+    ResponseEntity<ApiErrorResponse> handleChallengeNotFound(HttpServletRequest request) {
+        return response(HttpStatus.NOT_FOUND, "registration_challenge_not_found",
+            "Регистрационное значение не найдено.", List.of(), request);
+    }
+
+    /** Возвращает код конфликта без данных прежней регистрации. */
+    @ExceptionHandler(DeviceRegistrationConflictException.class)
+    ResponseEntity<ApiErrorResponse> handleDeviceConflict(DeviceRegistrationConflictException failure,
+                                                         HttpServletRequest request) {
+        return response(HttpStatus.CONFLICT, failure.getCode(),
+            "Не удалось подтвердить регистрацию устройства.", List.of(), request);
+    }
+
+    /** Отличает ошибку формата от недействительного доказательства и временного сбоя проверки. */
+    @ExceptionHandler(DeviceVerificationException.class)
+    ResponseEntity<ApiErrorResponse> handleDeviceVerification(DeviceVerificationException failure,
+                                                             HttpServletRequest request) {
+        return switch (failure.reason()) {
+            case INVALID_REQUEST -> handleInvalidRequest(request);
+            case INVALID_DEVICE_SIGNATURE -> response(HttpStatus.UNPROCESSABLE_CONTENT, "invalid_device_signature",
+                "Подпись устройства недействительна.", List.of(), request);
+            case DEVICE_ATTESTATION_FAILED -> response(HttpStatus.UNPROCESSABLE_CONTENT, "device_attestation_failed",
+                "Ключ устройства не прошёл аттестацию.", List.of(), request);
+            case ATTESTATION_UNAVAILABLE -> response(HttpStatus.SERVICE_UNAVAILABLE, "attestation_unavailable",
+                "Проверка аттестации временно недоступна.", List.of(), request);
+            case SERVICE_UNAVAILABLE -> handleUnavailable(request);
+        };
+    }
+
     /** Сообщает о погашении значения при регистрации устройства. */
     @ExceptionHandler(RegistrationChallengeConsumedException.class)
     ResponseEntity<ApiErrorResponse> handleRegistrationChallengeConsumed(HttpServletRequest request) {
@@ -54,7 +91,7 @@ public class ApiExceptionHandler {
             "Срок действия запроса регистрации истёк.", List.of(), request);
     }
 
-    /** Передаёт клиенту срок ожидания до следующей выдачи. */
+    /** Передаёт клиенту срок ожидания до освобождения квоты выдачи или проверки. */
     @ExceptionHandler(RegistrationRateLimitExceededException.class)
     ResponseEntity<ApiErrorResponse> handleRegistrationRateLimit(RegistrationRateLimitExceededException failure,
                                                                  HttpServletRequest request) {
@@ -62,7 +99,7 @@ public class ApiExceptionHandler {
             .header(HttpHeaders.RETRY_AFTER, Long.toString(failure.getRetryAfterSeconds()))
             .header(HttpHeaders.CACHE_CONTROL, NO_STORE)
             .body(errorBody("registration_rate_limit_exceeded",
-                "Превышен лимит выдачи регистрационных значений.", List.of(), request));
+                "Превышен лимит запросов регистрации устройства.", List.of(), request));
     }
 
     /** При сбое доступа к данным или проверки допуска скрывает детали БД и gRPC. */
@@ -92,7 +129,8 @@ public class ApiExceptionHandler {
     /**
      * Возвращает HTTP 400 при неверном формате запроса.
      */
-    @ExceptionHandler({MethodArgumentTypeMismatchException.class, ServletRequestBindingException.class})
+    @ExceptionHandler({MethodArgumentTypeMismatchException.class, ServletRequestBindingException.class,
+        HttpMessageNotReadableException.class, MethodArgumentNotValidException.class, HttpMediaTypeNotSupportedException.class})
     ResponseEntity<ApiErrorResponse> handleInvalidRequest(HttpServletRequest request) {
         return response(HttpStatus.BAD_REQUEST, "invalid_request", "Check the request format.", List.of(), request);
     }

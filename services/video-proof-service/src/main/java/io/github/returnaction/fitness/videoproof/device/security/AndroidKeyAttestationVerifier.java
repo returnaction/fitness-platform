@@ -4,6 +4,7 @@ import static io.github.returnaction.fitness.videoproof.device.security.DeviceVe
 import static io.github.returnaction.fitness.videoproof.device.security.DeviceVerificationException.Reason.INVALID_REQUEST;
 import static io.github.returnaction.fitness.videoproof.device.security.DeviceVerificationException.Reason.SERVICE_UNAVAILABLE;
 
+import io.github.returnaction.fitness.videoproof.device.exception.RegistrationChallengeConsumedException;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.security.GeneralSecurityException;
@@ -55,14 +56,25 @@ public class AndroidKeyAttestationVerifier {
         return new VerifiedDeviceKey(key.getEncoded(), fingerprint, trust.mode());
     }
 
+    /** При повторе подтверждает владение сохранённым ключом без повторной аттестации и запроса отзыва. */
+    public byte[] verifyReplay(UUID id, byte[] challenge, List<byte[]> chain, byte[] signature, byte[] registeredSpki) {
+        try {
+            CertificateFactory factory = CertificateFactory.getInstance("X.509");
+            PublicKey key = decodeChain(factory, chain).getFirst().getPublicKey();
+            if (!Arrays.equals(registeredSpki, key.getEncoded())) {
+                throw new RegistrationChallengeConsumedException();
+            }
+            return signatures.verifyRegistration(id, challenge, key, signature);
+        } catch (CertificateException failure) {
+            throw new DeviceVerificationException(SERVICE_UNAVAILABLE);
+        }
+    }
+
     /** Проверяет путь в присланном порядке. PKIX не проверяет срок самого якоря доверия. */
     private List<X509Certificate> validateChain(List<byte[]> chain) {
         try {
             CertificateFactory factory = CertificateFactory.getInstance("X.509");
-            List<X509Certificate> certificates = new ArrayList<>(chain.size());
-            for (byte[] encoded : chain) {
-                certificates.add(decode(factory, encoded));
-            }
+            List<X509Certificate> certificates = decodeChain(factory, chain);
             X509Certificate root = certificates.getLast();
             if (!trust.roots().contains(root) || new HashSet<>(certificates).size() != certificates.size()) {
                 throw new DeviceVerificationException(DEVICE_ATTESTATION_FAILED);
@@ -81,6 +93,15 @@ public class AndroidKeyAttestationVerifier {
         } catch (GeneralSecurityException failure) {
             throw new DeviceVerificationException(DEVICE_ATTESTATION_FAILED);
         }
+    }
+
+    /** Разбирает каждый сертификат, в том числе при повторе с уже известным ключом. */
+    private static List<X509Certificate> decodeChain(CertificateFactory factory, List<byte[]> chain) {
+        List<X509Certificate> certificates = new ArrayList<>(chain.size());
+        for (byte[] encoded : chain) {
+            certificates.add(decode(factory, encoded));
+        }
+        return certificates;
     }
 
     /** CertificateFactory также принимает PEM и поток из нескольких сертификатов. Здесь нужен ровно один DER. */

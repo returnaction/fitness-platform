@@ -16,11 +16,14 @@ import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.CheckTaskAccessResponse;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.TaskAccessDecision;
+import io.github.returnaction.fitness.videoproof.device.dto.RegisterDeviceRequest;
 import io.github.returnaction.fitness.videoproof.device.dto.RegistrationChallengeResponse;
 import io.github.returnaction.fitness.videoproof.device.exception.RegistrationChallengeConsumedException;
 import io.github.returnaction.fitness.videoproof.device.exception.RegistrationChallengeExpiredException;
+import io.github.returnaction.fitness.videoproof.device.exception.RegistrationChallengeNotFoundException;
 import io.github.returnaction.fitness.videoproof.device.exception.RegistrationRateLimitExceededException;
 import io.github.returnaction.fitness.videoproof.device.repository.DeviceRegistrationChallengeRepository;
+import io.github.returnaction.fitness.videoproof.device.repository.TrustedCaptureDeviceRepository;
 import io.github.returnaction.fitness.videoproof.device.service.DeviceRegistrationService;
 import io.github.returnaction.fitness.videoproof.device.service.RegistrationChallengeResult;
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeAccessClient;
@@ -35,6 +38,7 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 import org.apache.coyote.AbstractProtocol;
@@ -68,6 +72,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /** Проверяет локальную HTTP-границу на настоящем Tomcat без подключения к БД. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
@@ -81,6 +86,7 @@ import tools.jackson.databind.ObjectMapper;
 class VideoProofSecurityIntegrationTest {
 
     private static final String API = "/api/v1/video-proof";
+    private static final String DEVICES = API + "/devices";
     private static final String REGISTRATION_CHALLENGES = API + "/devices/registration-challenges";
     private static final String PLAYER = UUID.randomUUID().toString();
     private static final String REQUEST_ID = UUID.randomUUID().toString();
@@ -94,6 +100,8 @@ class VideoProofSecurityIntegrationTest {
     private DeviceRegistrationService deviceRegistrationService;
     @MockitoBean
     private DeviceRegistrationChallengeRepository deviceRegistrationChallengeRepo;
+    @MockitoBean
+    private TrustedCaptureDeviceRepository trustedCaptureDeviceRepo;
 
     @LocalServerPort
     private int port;
@@ -131,7 +139,6 @@ class VideoProofSecurityIntegrationTest {
 
     @ParameterizedTest
     @CsvSource({
-            "POST, /devices",
             "POST, /capture-attempts",
             "POST, /capture-attempts/{id}/start",
             "POST, /capture-attempts/{id}/prompts/{id}/complete",
@@ -161,6 +168,78 @@ class VideoProofSecurityIntegrationTest {
         assertError(send("POST", REGISTRATION_CHALLENGES, EMPTY, false, bearer), 400, "invalid_request");
         assertError(issue("invalid-uuid"), 400, "invalid_request");
         verifyNoInteractions(deviceRegistrationService, challengeAccessClient);
+    }
+
+    /** Проверяет настоящий маршрут вместо Probe и подставленный X-User-Id из request(). */
+    @Test
+    void onlyBearerSubjectAuthenticatesRegisterDevice() throws Exception {
+        ObjectNode body = registrationBody();
+        byte[] json = objectMapper.writeValueAsBytes(body);
+        assertError(send("POST", DEVICES, json, false), 401, "invalid_access_token");
+        assertError(send("POST", DEVICES, json, false, "Bearer invalid"), 401, "invalid_access_token");
+        assertError(send("GET", DEVICES, EMPTY, false, bearer), 403, "forbidden");
+        assertError(send(request(DEVICES).header("Authorization", bearer).setHeader("Content-Type", "text/plain")
+                .POST(HttpRequest.BodyPublishers.ofByteArray(json))), 400, "invalid_request");
+        verifyNoInteractions(deviceRegistrationService);
+
+        UUID challengeId = UUID.fromString(body.get("registrationChallengeId").asString());
+        RegisterDeviceRequest request = new RegisterDeviceRequest(challengeId,
+                List.of(body.get("certificateChain").get(0).asString()), body.get("signature").asString());
+        when(deviceRegistrationService.registerDevice(UUID.fromString(PLAYER), request))
+                .thenThrow(new RegistrationChallengeNotFoundException());
+        assertError(send("POST", DEVICES, json, false, bearer), 404, "registration_challenge_not_found");
+        verify(deviceRegistrationService).registerDevice(UUID.fromString(PLAYER), request);
+    }
+
+    /** Меняет одно поле операции 3. До сервиса и проверки сертификатов запрос дойти не должен. */
+    @ParameterizedTest
+    @ValueSource(strings = {"userId", "unknown", "missingId", "shortId", "invalidId", "base64Id", "paddedId",
+            "missingChain", "emptyChain", "longChain", "nullItem", "emptyItem", "numericItem",
+            "missingSignature", "emptySignature", "booleanSignature"})
+    @ExtendWith(OutputCaptureExtension.class)
+    void rejectsMalformedRegistrationBeforeService(String change, CapturedOutput output) throws Exception {
+        ObjectNode body = registrationBody();
+        String certificate = body.get("certificateChain").get(0).asString();
+        String signature = body.get("signature").asString();
+        String id = "registrationChallengeId";
+        String chain = "certificateChain";
+        switch (change) {
+            case "userId", "unknown" -> body.put(change, UUID.randomUUID().toString());
+            case "missingId" -> body.remove(id);
+            case "shortId" -> body.put(id, "1-2-3-4-5");
+            case "invalidId" -> body.put(id, "00000001-0002-0003-0004-00000000000z");
+            case "base64Id" -> body.put(id, "AAAAAAAAAAAAAAAAAAAAAA");
+            case "paddedId" -> body.put(id, " " + body.get(id).asString());
+            case "missingChain" -> body.remove(chain);
+            case "emptyChain" -> body.putArray(chain);
+            case "longChain" -> body.putPOJO(chain, Collections.nCopies(11, certificate));
+            case "nullItem" -> body.putArray(chain).addNull();
+            case "emptyItem" -> body.putArray(chain).add("");
+            case "numericItem" -> body.putArray(chain).add(1234);
+            case "missingSignature" -> body.remove("signature");
+            case "emptySignature" -> body.put("signature", "");
+            case "booleanSignature" -> body.put("signature", true);
+            default -> throw new AssertionError(change);
+        }
+        HttpResponse<byte[]> response = send("POST", DEVICES, objectMapper.writeValueAsBytes(body), false, bearer);
+        assertError(response, 400, "invalid_request");
+        verifyNoInteractions(deviceRegistrationService, challengeAccessClient);
+        assertThat(new String(response.body(), UTF_8)).doesNotContain(certificate, signature);
+        assertThat(output.getAll()).doesNotContain(certificate, signature, bearer.substring("Bearer ".length()));
+    }
+
+    @Test
+    void rejectsTruncatedDeviceJson() throws Exception {
+        String json = objectMapper.writeValueAsString(registrationBody());
+        byte[] truncated = json.substring(0, json.length() - 1).getBytes(UTF_8);
+        assertError(send("POST", DEVICES, truncated, false, bearer), 400, "invalid_request");
+        verifyNoInteractions(deviceRegistrationService);
+    }
+
+    /** Синтетический вектор подходит для проверки формата HTTP до криптографии. */
+    private ObjectNode registrationBody() {
+        Path vectors = Path.of("../../contracts/examples/video-proof-v1/vectors.json");
+        return (ObjectNode) objectMapper.readTree(vectors.toFile()).get("vectors").get(0).get("body");
     }
 
     /** Проверяет прежний ключ после 503, подставленный X-User-Id и безопасный вывод. */
@@ -365,8 +444,7 @@ class VideoProofSecurityIntegrationTest {
     static class Probe {
 
         /** Возвращает результаты наблюдения в MVC без данных авторизации и исходного JSON. */
-        @RequestMapping({"/devices",
-                "/capture-attempts", "/capture-attempts/{id}/start", "/capture-attempts/{id}/prompts/{prompt}/complete",
+        @RequestMapping({"/capture-attempts", "/capture-attempts/{id}/start", "/capture-attempts/{id}/prompts/{prompt}/complete",
                 "/capture-attempts/{id}/commitments", "/capture-attempts/{id}/final-prompt",
                 "/capture-attempts/{id}/finish", "/capture-attempts/{id}/abort", "/capture-attempts/{id}",
                 "/submissions/{id}/upload-urls", "/submissions/{id}/confirm-parts", "/submissions/{id}", "/unknown"})

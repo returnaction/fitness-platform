@@ -58,7 +58,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @ActiveProfiles("test")
 @MockitoBean(types = TaskScheduler.class)
 @Import(DeviceRegistrationIntegrationTest.ConcurrentRequests.class)
-class DeviceRegistrationIntegrationTest {
+public class DeviceRegistrationIntegrationTest {
 
     private static final Instant NOW = Instant.parse("2026-12-14T12:00:00.123456Z");
 
@@ -78,7 +78,7 @@ class DeviceRegistrationIntegrationTest {
 
     /** Сохраняет только SQL Hibernate без параметров. Данные фикстур создаются через JDBC. */
     public static class SqlTrace implements StatementInspector {
-        static final List<String> statements = new CopyOnWriteArrayList<>();
+        public static final List<String> statements = new CopyOnWriteArrayList<>();
 
         @Override
         public String inspect(String sql) {

@@ -1,8 +1,10 @@
 package io.github.returnaction.fitness.videoproof.device.repository;
 
 import io.github.returnaction.fitness.videoproof.device.entity.DeviceRegistrationChallengeEntity;
+import io.github.returnaction.fitness.videoproof.device.repository.projection.RegistrationAttempt;
 import io.github.returnaction.fitness.videoproof.device.repository.projection.RegistrationChallengeRow;
 import java.time.Instant;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -47,6 +49,24 @@ public interface DeviceRegistrationChallengeRepository extends Repository<Device
                                                     @Param("maxRequests") int maxRequests);
 
     DeviceRegistrationChallengeEntity save(DeviceRegistrationChallengeEntity challenge);
+
+    /** Чтение до проверки сертификатов не удерживает блокировку строки. */
+    @Query("""
+        select c.challenge as challenge, c.expiresAt as expiresAt, c.deviceId as deviceId
+          from DeviceRegistrationChallengeEntity c
+         where c.id = :id and c.userId = :userId
+        """)
+    Optional<RegistrationAttempt> findForRegistration(@Param("id") UUID id, @Param("userId") UUID userId);
+
+    /** Блокирует только ту выдачу игрока, для которой проверена подпись. */
+    @Query(value = """
+        select * from device_registration_challenges
+         where id = :id and user_id = :userId and challenge = :challenge
+         for update
+        """, nativeQuery = true)
+    Optional<DeviceRegistrationChallengeEntity> lockForRegistration(@Param("id") UUID id,
+                                                                   @Param("userId") UUID userId,
+                                                                   @Param("challenge") byte[] challenge);
 
     /** Удаляет одну партию, пропуская строки, занятые другим экземпляром. */
     @Transactional

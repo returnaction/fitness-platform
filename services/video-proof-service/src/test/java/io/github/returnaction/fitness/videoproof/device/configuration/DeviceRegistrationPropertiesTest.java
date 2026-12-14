@@ -18,6 +18,7 @@ class DeviceRegistrationPropertiesTest {
         "challenge-ttl,0s,challengeTtl",
         "challenge-ttl,1500ns,challengeTtlMicrosecondAligned",
         "max-requests-per-hour,0,maxRequestsPerHour",
+        "max-registrations-per-minute,0,maxRegistrationsPerMinute",
         "retention,59m,retention",
         "cleanup-interval,-1s,cleanupInterval",
         "cleanup-interval,0s,cleanupInterval",
@@ -27,6 +28,7 @@ class DeviceRegistrationPropertiesTest {
         new ApplicationContextRunner().withUserConfiguration(RegistrationConfiguration.class)
             .withPropertyValues("video-proof.device-registration.challenge-ttl=5m",
                 "video-proof.device-registration.max-requests-per-hour=10",
+                "video-proof.device-registration.max-registrations-per-minute=10",
                 "video-proof.device-registration.retention=24h",
                 "video-proof.device-registration.cleanup-interval=1h",
                 "video-proof.device-registration.cleanup-batch-size=100")

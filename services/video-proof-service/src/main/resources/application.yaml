@@ -6,6 +6,10 @@ spring:
   autoconfigure:
     exclude: org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
 
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+
   datasource:
     url: ${DATABASE_URL}
     username: ${DATABASE_USERNAME}
@@ -51,6 +55,7 @@ video-proof:
   device-registration:
     challenge-ttl: ${VIDEO_PROOF_DEVICE_REGISTRATION_CHALLENGE_TTL}
     max-requests-per-hour: ${VIDEO_PROOF_DEVICE_REGISTRATION_MAX_REQUESTS_PER_HOUR}
+    max-registrations-per-minute: ${VIDEO_PROOF_DEVICE_REGISTRATION_MAX_REGISTRATIONS_PER_MINUTE}
     retention: ${VIDEO_PROOF_DEVICE_REGISTRATION_RETENTION}
     cleanup-interval: ${VIDEO_PROOF_DEVICE_REGISTRATION_CLEANUP_INTERVAL}
     cleanup-batch-size: ${VIDEO_PROOF_DEVICE_REGISTRATION_CLEANUP_BATCH_SIZE}

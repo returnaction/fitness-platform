@@ -9,6 +9,7 @@ import static org.mockito.Mockito.when;
 
 import io.github.returnaction.fitness.videoproof.device.configuration.DeviceRegistrationProperties;
 import io.github.returnaction.fitness.videoproof.device.repository.DeviceRegistrationChallengeRepository;
+import io.github.returnaction.fitness.videoproof.device.service.DeviceRegistrationRateLimiter;
 import io.github.returnaction.fitness.videoproof.device.service.DeviceRegistrationService;
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeAccessClient;
 import java.time.Clock;
@@ -84,7 +85,7 @@ class RegistrationChallengeCleanupIntegrationTest {
     void passesConfiguredRetentionAndBatchSizeToRepository() {
         DeviceRegistrationChallengeRepository batchRepo = mock(DeviceRegistrationChallengeRepository.class);
         DeviceRegistrationProperties settings = new DeviceRegistrationProperties(
-            Duration.ofMinutes(5), 10, Duration.ofHours(3), Duration.ofMinutes(17), 2);
+            Duration.ofMinutes(5), 10, 10, Duration.ofHours(3), Duration.ofMinutes(17), 2);
         when(clock.instant()).thenReturn(NOW);
         new RegistrationChallengeCleanupJob(batchRepo, settings, clock).deleteExpiredChallenges();
         verify(batchRepo).deleteExpiredBatch(NOW.minus(Duration.ofHours(3)), 2);
@@ -93,12 +94,17 @@ class RegistrationChallengeCleanupIntegrationTest {
     @Test
     void schedulesCleanupWithConfiguredDelay(@Autowired ScheduledTaskHolder tasks) {
         String cleanupMethod = RegistrationChallengeCleanupJob.class.getName() + ".deleteExpiredChallenges";
+        assertDelay(tasks, cleanupMethod, Duration.ofMinutes(17));
+        assertDelay(tasks, DeviceRegistrationRateLimiter.class.getName() + ".removeExpiredWindows", Duration.ofMinutes(1));
+    }
+
+    private void assertDelay(ScheduledTaskHolder tasks, String cleanupMethod, Duration interval) {
         assertThat(tasks.getScheduledTasks())
             .filteredOn(scheduled -> cleanupMethod.equals(scheduled.toString()))
             .singleElement().satisfies(scheduled -> {
                 FixedDelayTask task = (FixedDelayTask) scheduled.getTask();
                 assertThat(task.getInitialDelayDuration()).isEqualTo(Duration.ZERO);
-                assertThat(task.getIntervalDuration()).isEqualTo(Duration.ofMinutes(17));
+                assertThat(task.getIntervalDuration()).isEqualTo(interval);
             });
     }
 

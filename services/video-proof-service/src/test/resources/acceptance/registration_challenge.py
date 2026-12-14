@@ -1,8 +1,11 @@
-"""T008.1. Запуск из корня после сборки JAR. Стенд создаёт одноразовую PostgreSQL и сертификаты."""
+"""T008.1 и T008.3 (Python cryptography). Запуск из корня после сборки JAR. Стенд создаёт одноразовую PostgreSQL и сертификаты."""
 
 import os
 import runpy
 import uuid
+from zipfile import ZipFile
+
+import device_registration
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from types import SimpleNamespace
@@ -15,7 +18,14 @@ PATH = "/api/v1/video-proof/devices/registration-challenges"
 def start_services(container, directory, ports, environment, gateway_env):
     fixture["run"]("docker", "exec", container, "createdb", "-U", "postgres", DATABASE)
     env = environment(DATABASE)
+    authority = device_registration.authority(directory)
+    # Не загружаем application-local.yaml с импортом пользовательских .env.
+    settings = directory / "stand.yaml"
+    with ZipFile(fixture["service_jar"]("video-proof-service")) as jar:
+        settings.write_bytes(jar.read("BOOT-INF/classes/application.yaml"))
     env.update(
+        SPRING_CONFIG_LOCATION=settings.as_uri(),
+        SPRING_PROFILES_ACTIVE="local",
         SERVER_ADDRESS="127.0.0.1",
         SPRING_JPA_SHOW_SQL="true",
         VIDEO_PROOF_MAX_DURATION_SECONDS="600",
@@ -27,16 +37,17 @@ def start_services(container, directory, ports, environment, gateway_env):
         VIDEO_PROOF_CHALLENGE_GRPC_DEADLINE_SECONDS="3",
         VIDEO_PROOF_DEVICE_REGISTRATION_CHALLENGE_TTL="5m",
         VIDEO_PROOF_DEVICE_REGISTRATION_MAX_REQUESTS_PER_HOUR="10",
+        VIDEO_PROOF_DEVICE_REGISTRATION_MAX_REGISTRATIONS_PER_MINUTE="5",
         VIDEO_PROOF_DEVICE_REGISTRATION_RETENTION="24h",
         VIDEO_PROOF_DEVICE_REGISTRATION_CLEANUP_INTERVAL="1h",
         VIDEO_PROOF_DEVICE_REGISTRATION_CLEANUP_BATCH_SIZE="100",
-        VIDEO_PROOF_ATTESTATION_MODE="STRICT",
-        VIDEO_PROOF_ATTESTATION_ISOLATED="false",
+        VIDEO_PROOF_ATTESTATION_MODE="LOCAL",
+        VIDEO_PROOF_ATTESTATION_ISOLATED="true",
         VIDEO_PROOF_ATTESTATION_PACKAGE_NAME="io.github.returnaction.fitness.mobile",
         VIDEO_PROOF_ATTESTATION_RELEASE_SIGNERS="ab" * 32,
         VIDEO_PROOF_ATTESTATION_DEBUG_SIGNERS="",
-        VIDEO_PROOF_ATTESTATION_LOCAL_ROOT="",
-        VIDEO_PROOF_ATTESTATION_REVOCATION_ENABLED="true",
+        VIDEO_PROOF_ATTESTATION_LOCAL_ROOT=str(directory / "android.pem"),
+        VIDEO_PROOF_ATTESTATION_REVOCATION_ENABLED="false",
         VIDEO_PROOF_ATTESTATION_TIMEOUT="3s",
     )
     urls = []
@@ -50,11 +61,11 @@ def start_services(container, directory, ports, environment, gateway_env):
         fixture["await_health"](port, process, instance / "video-proof-service.log")
         urls.append(f"http://127.0.0.1:{port}")
     gateway_env["VIDEO_PROOF_HTTP_BASE_URL"] = urls[0]
-    return urls, directory
+    return urls, directory, authority
 
 
 def verify(gateway, container, stack):
-    urls, directory = stack
+    urls, directory, authority = stack
     log = directory / "video-0/video-proof-service.log"
     player = fixture["register"](gateway, f"registration-{uuid.uuid4()}@example.com")
     token = player["session"]["accessToken"]
@@ -124,6 +135,7 @@ def verify(gateway, container, stack):
         f"update device_registration_challenges set consumed_at=now()-interval '5 min', "
         f"device_id='{device}' where idempotency_key='{key}'")
     assert measured(key, 409, 2)[1]["error"]["code"] == "registration_challenge_consumed"
+    device_registration.verify(fixture, gateway, urls, sql, authority, directory)
     for path in directory.rglob("*.log"):
         content = path.read_text(encoding="utf-8", errors="replace")
         for secret in (token, str(key), first["challenge"], first["registrationChallengeId"]):
