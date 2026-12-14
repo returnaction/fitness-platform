@@ -32,6 +32,5 @@ public interface TaskPreparationRepository extends Repository<VideoCaptureAttemp
          order by (s.id is not null) desc, (a.sealed_at is not null) desc, a.created_at desc, a.id desc
          limit 1
         """, nativeQuery = true)
-    Optional<TaskPreparationRow> findBlockingAttempt(@Param("userId") UUID userId,
-                                                     @Param("taskId") UUID taskId);
+    Optional<TaskPreparationRow> findBlockingAttempt(@Param("userId") UUID userId, @Param("taskId") UUID taskId);
 }
