@@ -7,7 +7,7 @@
 
 ## Краткое решение
 
-Сценарий 029 согласован. T004, T005 и T006.1 приняты по `e91c6e1` включительно. [T006.2](gateway-verification.md) и [T006.3](preparation-verification.md) приняты. [T007.1](task-access-verification.md) принята по `c9b7928`. [T007.2](proof-authorization-verification.md) проверена локально и ожидает ревью. T006 и T013 открыты. При переносе Kotlin учитывать [выводы T001–T003](camera-analysis.md). Сохранить привязку к устройству, два действия и защиту TVP1 без AI/ML. После записи Android отправляет фрагменты напрямую в закрытое S3. Останавливаемся на доставке всех частей.
+Сценарий 029 согласован. T004, T005 и T006.1 приняты по `e91c6e1` включительно. [T006.2](gateway-verification.md) и [T006.3](preparation-verification.md) приняты. [T007.1](task-access-verification.md) принята по `c9b7928`. [T007.2](proof-authorization-verification.md) и серверная часть T007 приняты по `c13d4b0` включительно. T006 и T013 открыты. При переносе Kotlin учитывать [выводы T001–T003](camera-analysis.md). Сохранить привязку к устройству, два действия и защиту TVP1 без AI/ML. После записи Android отправляет фрагменты напрямую в закрытое S3. Останавливаемся на доставке всех частей.
 
 В [028](../028-my-tasks/plan.md) точкой входа служит Start task в подробностях упражнения. Передавать выбранный `taskId`, при возврате обновлять состояние этого задания. Если задача исчезла, не искать замену по названию. После смены дня не добавлять в My Tasks строку прошлого дня или отдельный блок загрузок. Android продолжает уже разрешённую передачу по локальной очереди.
 
@@ -218,7 +218,7 @@ WHERE t.id = :taskId
 - **T007.** Для подготовки Video Proof проверяет состояние передачи игрока. Существующую разрешённую загрузку проверять по её сроку отдельно от допуска к новой записи. Если загрузки нет, Challenge проверяет участие, день и срок. Отказ сети не означает окончание дня.
 - **T008.** [Регистрация устройства](spec.md#регистрация-устройства-android) выполняется отдельно от GET и создания попытки. Переиспользовать ключ текущего аккаунта между запусками. При старте связать попытку с проверенной регистрацией, при восстановлении сверить исходную привязку. Проверить конкурентное подтверждение одной регистрации на разных экземплярах Video Proof.
 
-**Выдача регистрационного значения (T008).** Следовать [HTTP-контракту](spec.md#выдача-регистрационного-значения). В пакете `device` разместить `controller/CaptureDeviceController`, `dto/RegistrationChallengeResponse`, `service/DeviceRegistrationService`, `repository/DeviceRegistrationChallengeRepository`, `entity/DeviceRegistrationChallenge`, `security/RegistrationChallengeGenerator` и `configuration/DeviceRegistrationProperties`. DTO тела запроса не нужен. Ответ — Java record с полями `UUID registrationChallengeId`, `String challenge`, `Instant expiresAt`. Переопределить toString без данных ответа. Генератор переиспользует SecureRandom.
+**Выдача регистрационного значения (T008.1).** Следовать [HTTP-контракту](spec.md#выдача-регистрационного-значения). В пакете `device` разместить `controller/CaptureDeviceController`, `dto/RegistrationChallengeResponse`, `service/DeviceRegistrationService`, `repository/DeviceRegistrationChallengeRepository`, `entity/DeviceRegistrationChallengeEntity`, `security/RegistrationChallengeGenerator` и `configuration/DeviceRegistrationProperties`. DTO тела запроса не нужен. Ответ — Java record с полями `UUID registrationChallengeId`, `String challenge`, `Instant expiresAt`. Переопределить toString без данных ответа. Генератор переиспользует SecureRandom.
 
 Одна транзакция READ COMMITTED. Сначала отдельная команда `pg_advisory_xact_lock` по стабильному для всех подов ключу игрока, затем один SELECT для повтора и скользящего лимита, включая время освобождения квоты. Только для новой выдачи — INSERT. Итого три SQL-команды на создание, две на повтор. Проверка сессии Gateway учитывается отдельно. При конкуренции с погашением брать найденную строку по ключу FOR SHARE до проверки consumed_at, квоту читать отдельной подвыборкой того же запроса без блокировки агрегата. Не вызывать Challenge, S3, Redis или Kafka. Хранение должно покрывать окно лимита.
 
@@ -229,6 +229,7 @@ video-proof:
     max-requests-per-hour: 10
     retention: 24h
     cleanup-interval: 1h
+    cleanup-batch-size: 100
 ```
 
 **POST devices (T008).** [Контракт и повторы](spec.md#сохранение-регистрации-устройства). В пакете device разделить CaptureDeviceController, DeviceRegistrationService, DeviceRegistrationTransactions, AndroidKeyAttestationVerifier и DeviceSignatureVerifier. Доступ к данным через DeviceRegistrationChallengeRepository и TrustedCaptureDeviceRepository. DTO — Java record RegisterDeviceRequest(UUID registrationChallengeId, List<String> certificateChain, String signature) с валидацией и скрытым содержимым toString, RegisterDeviceResponse(UUID deviceId, CaptureDeviceStatus status, Instant registeredAt).

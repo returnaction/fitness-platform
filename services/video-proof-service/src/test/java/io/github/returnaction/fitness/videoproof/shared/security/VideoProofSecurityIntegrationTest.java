@@ -16,6 +16,13 @@ import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.CheckTaskAccessResponse;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.TaskAccessDecision;
+import io.github.returnaction.fitness.videoproof.device.dto.RegistrationChallengeResponse;
+import io.github.returnaction.fitness.videoproof.device.exception.RegistrationChallengeConsumedException;
+import io.github.returnaction.fitness.videoproof.device.exception.RegistrationChallengeExpiredException;
+import io.github.returnaction.fitness.videoproof.device.exception.RegistrationRateLimitExceededException;
+import io.github.returnaction.fitness.videoproof.device.repository.DeviceRegistrationChallengeRepository;
+import io.github.returnaction.fitness.videoproof.device.service.DeviceRegistrationService;
+import io.github.returnaction.fitness.videoproof.device.service.RegistrationChallengeResult;
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeAccessClient;
 import io.github.returnaction.fitness.videoproof.preparation.repository.TaskPreparationRepository;
 import jakarta.servlet.http.HttpServletRequest;
@@ -27,6 +34,7 @@ import java.net.http.HttpResponse;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.apache.coyote.AbstractProtocol;
@@ -34,12 +42,15 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestComponent;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.boot.tomcat.TomcatWebServer;
 import org.springframework.boot.web.server.context.WebServerApplicationContext;
@@ -50,6 +61,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -69,6 +81,7 @@ import tools.jackson.databind.ObjectMapper;
 class VideoProofSecurityIntegrationTest {
 
     private static final String API = "/api/v1/video-proof";
+    private static final String REGISTRATION_CHALLENGES = API + "/devices/registration-challenges";
     private static final String PLAYER = UUID.randomUUID().toString();
     private static final String REQUEST_ID = UUID.randomUUID().toString();
     private static final byte[] EMPTY = new byte[0];
@@ -77,6 +90,10 @@ class VideoProofSecurityIntegrationTest {
     private TaskPreparationRepository taskPreparationRepo;
     @MockitoBean
     private ChallengeAccessClient challengeAccessClient;
+    @MockitoBean
+    private DeviceRegistrationService deviceRegistrationService;
+    @MockitoBean
+    private DeviceRegistrationChallengeRepository deviceRegistrationChallengeRepo;
 
     @LocalServerPort
     private int port;
@@ -114,7 +131,6 @@ class VideoProofSecurityIntegrationTest {
 
     @ParameterizedTest
     @CsvSource({
-            "POST, /devices/registration-challenges",
             "POST, /devices",
             "POST, /capture-attempts",
             "POST, /capture-attempts/{id}/start",
@@ -135,6 +151,68 @@ class VideoProofSecurityIntegrationTest {
         assertError(send(method, path, EMPTY, false, "Bearer invalid"), 401, "invalid_access_token");
         String wrongMethod = method.equals("GET") ? "POST" : "GET";
         assertError(send(wrongMethod, path, EMPTY, false, bearer), 403, "forbidden");
+    }
+
+    @Test
+    void registrationRequiresAuthenticationAndValidKey() throws Exception {
+        assertError(send("POST", REGISTRATION_CHALLENGES, EMPTY, false), 401, "invalid_access_token");
+        assertError(send("POST", REGISTRATION_CHALLENGES, EMPTY, false, "Bearer invalid"), 401, "invalid_access_token");
+        assertError(send("GET", REGISTRATION_CHALLENGES, EMPTY, false, bearer), 403, "forbidden");
+        assertError(send("POST", REGISTRATION_CHALLENGES, EMPTY, false, bearer), 400, "invalid_request");
+        assertError(issue("invalid-uuid"), 400, "invalid_request");
+        verifyNoInteractions(deviceRegistrationService, challengeAccessClient);
+    }
+
+    /** Проверяет прежний ключ после 503, подставленный X-User-Id и безопасный вывод. */
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void registrationUsesBearerSubjectAndReturnsOnlyTheChallengeFields(CapturedOutput output) throws Exception {
+        UUID key = UUID.randomUUID();
+        RegistrationChallengeResponse challenge = new RegistrationChallengeResponse(UUID.randomUUID(),
+                "u8T3kL9mR2wQ7xN4pZ6vH1sD5aF0jB8cE3gY7nK2qWs", Instant.parse("2026-12-14T19:05:00Z"));
+        when(deviceRegistrationService.issueRegistrationChallenge(UUID.fromString(PLAYER), key))
+                .thenThrow(new CannotCreateTransactionException("test-database-unavailable"))
+                .thenReturn(new RegistrationChallengeResult(challenge, true))
+                .thenReturn(new RegistrationChallengeResult(challenge, false));
+
+        assertError(issue(key.toString()), 503, "service_unavailable");
+        HttpResponse<byte[]> created = issue(key.toString());
+        assertThat(created.statusCode()).isEqualTo(201);
+        assertThat(created.headers().firstValue("Cache-Control")).contains("no-store");
+        JsonNode body = objectMapper.readTree(created.body());
+        assertThat(body.size()).isEqualTo(3);
+        assertThat(body.get("registrationChallengeId").asString()).isEqualTo(challenge.registrationChallengeId().toString());
+        assertThat(body.get("challenge").asString()).isEqualTo(challenge.challenge());
+        assertThat(body.get("expiresAt").asString()).isEqualTo(challenge.expiresAt().toString());
+
+        HttpResponse<byte[]> replay = issue(key.toString());
+        assertThat(replay.statusCode()).isEqualTo(200);
+        assertThat(replay.headers().firstValue("Cache-Control")).contains("no-store");
+        assertThat(replay.body()).isEqualTo(created.body());
+        verifyNoInteractions(challengeAccessClient);
+        assertThat(challenge.toString()).doesNotContain(challenge.registrationChallengeId().toString(),
+                challenge.challenge(), challenge.expiresAt().toString());
+        assertThat(output.getAll()).doesNotContain(bearer.substring("Bearer ".length()), key.toString(),
+                challenge.registrationChallengeId().toString(), challenge.challenge(), "test-database-unavailable");
+    }
+
+    @Test
+    void registrationReportsConsumedExpiredAndThrottledRequests() throws Exception {
+        UUID playerId = UUID.fromString(PLAYER);
+        UUID consumed = UUID.randomUUID();
+        UUID expired = UUID.randomUUID();
+        UUID limited = UUID.randomUUID();
+        when(deviceRegistrationService.issueRegistrationChallenge(playerId, consumed))
+                .thenThrow(new RegistrationChallengeConsumedException());
+        when(deviceRegistrationService.issueRegistrationChallenge(playerId, expired))
+                .thenThrow(new RegistrationChallengeExpiredException());
+        when(deviceRegistrationService.issueRegistrationChallenge(playerId, limited))
+                .thenThrow(new RegistrationRateLimitExceededException(57));
+        assertError(issue(consumed.toString()), 409, "registration_challenge_consumed");
+        assertError(issue(expired.toString()), 410, "registration_challenge_expired");
+        HttpResponse<byte[]> response = issue(limited.toString());
+        assertError(response, 429, "registration_rate_limit_exceeded");
+        assertThat(response.headers().allValues("Retry-After")).containsExactly("57");
     }
 
     /** Проверяет настоящий контроллер с подставленным X-User-Id и лимитом тестового окружения. */
@@ -212,23 +290,37 @@ class VideoProofSecurityIntegrationTest {
         assertThat(checked).isEqualTo(4);
     }
 
-    /** Запрос с подставленными пользовательскими и служебными заголовками. */
+    private HttpResponse<byte[]> issue(String key) throws Exception {
+        return send(request(REGISTRATION_CHALLENGES)
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .header("Authorization", bearer)
+                .header("Idempotency-Key", key));
+    }
+
     private HttpResponse<byte[]> send(String method, String path, byte[] body, boolean chunked,
                                       String... credentials) throws Exception {
         HttpRequest.BodyPublisher publisher = chunked
                 ? HttpRequest.BodyPublishers.ofInputStream(() -> new ByteArrayInputStream(body))
                 : HttpRequest.BodyPublishers.ofByteArray(body);
-        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+        HttpRequest.Builder request = request(path).method(method, publisher);
+        for (String credential : credentials) {
+            request.header("Authorization", credential);
+        }
+        return send(request);
+    }
+
+    /** Запрос с подставленными пользовательскими и служебными заголовками. */
+    private HttpRequest.Builder request(String path) {
+        return HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
                 .timeout(Duration.ofSeconds(5))
-                .method(method, publisher)
                 .header("Content-Type", "application/json")
                 .header("X-Request-Id", REQUEST_ID)
                 .header("X-User-Id", UUID.randomUUID().toString())
                 .header("X-Roles", "ADMIN")
                 .header("X-Forwarded-For", "192.0.2.1");
-        for (String credential : credentials) {
-            request.header("Authorization", credential);
-        }
+    }
+
+    private HttpResponse<byte[]> send(HttpRequest.Builder request) throws Exception {
         HttpResponse<byte[]> response = client.send(request.build(), HttpResponse.BodyHandlers.ofByteArray());
         assertThat(response.headers().firstValue("X-Request-Id")).contains(REQUEST_ID);
         assertThat(response.headers().firstValue("Set-Cookie")).isEmpty();
@@ -273,7 +365,7 @@ class VideoProofSecurityIntegrationTest {
     static class Probe {
 
         /** Возвращает результаты наблюдения в MVC без данных авторизации и исходного JSON. */
-        @RequestMapping({"/devices/registration-challenges", "/devices",
+        @RequestMapping({"/devices",
                 "/capture-attempts", "/capture-attempts/{id}/start", "/capture-attempts/{id}/prompts/{prompt}/complete",
                 "/capture-attempts/{id}/commitments", "/capture-attempts/{id}/final-prompt",
                 "/capture-attempts/{id}/finish", "/capture-attempts/{id}/abort", "/capture-attempts/{id}",

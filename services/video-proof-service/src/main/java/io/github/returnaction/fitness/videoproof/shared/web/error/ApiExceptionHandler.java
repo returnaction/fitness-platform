@@ -1,5 +1,8 @@
 package io.github.returnaction.fitness.videoproof.shared.web.error;
 
+import io.github.returnaction.fitness.videoproof.device.exception.RegistrationChallengeConsumedException;
+import io.github.returnaction.fitness.videoproof.device.exception.RegistrationChallengeExpiredException;
+import io.github.returnaction.fitness.videoproof.device.exception.RegistrationRateLimitExceededException;
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeUnavailableException;
 import io.github.returnaction.fitness.videoproof.preparation.exception.TaskNotFoundException;
 import io.github.returnaction.fitness.videoproof.preparation.exception.TaskPreparationConflictException;
@@ -37,7 +40,32 @@ public class ApiExceptionHandler {
         return response(HttpStatus.CONFLICT, failure.getCode(), failure.getMessage(), List.of(), request);
     }
 
-    /** При сбое чтения или проверки допуска скрывает детали БД и gRPC. */
+    /** Сообщает о погашении значения при регистрации устройства. */
+    @ExceptionHandler(RegistrationChallengeConsumedException.class)
+    ResponseEntity<ApiErrorResponse> handleRegistrationChallengeConsumed(HttpServletRequest request) {
+        return response(HttpStatus.CONFLICT, "registration_challenge_consumed",
+            "Регистрационное значение уже использовано.", List.of(), request);
+    }
+
+    /** По прежнему ключу повтора нельзя получить новое значение. */
+    @ExceptionHandler(RegistrationChallengeExpiredException.class)
+    ResponseEntity<ApiErrorResponse> handleRegistrationChallengeExpired(HttpServletRequest request) {
+        return response(HttpStatus.GONE, "registration_challenge_expired",
+            "Срок действия запроса регистрации истёк.", List.of(), request);
+    }
+
+    /** Передаёт клиенту срок ожидания до следующей выдачи. */
+    @ExceptionHandler(RegistrationRateLimitExceededException.class)
+    ResponseEntity<ApiErrorResponse> handleRegistrationRateLimit(RegistrationRateLimitExceededException failure,
+                                                                 HttpServletRequest request) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+            .header(HttpHeaders.RETRY_AFTER, Long.toString(failure.getRetryAfterSeconds()))
+            .header(HttpHeaders.CACHE_CONTROL, NO_STORE)
+            .body(errorBody("registration_rate_limit_exceeded",
+                "Превышен лимит выдачи регистрационных значений.", List.of(), request));
+    }
+
+    /** При сбое доступа к данным или проверки допуска скрывает детали БД и gRPC. */
     @ExceptionHandler({DataAccessException.class, TransactionException.class, ChallengeUnavailableException.class})
     ResponseEntity<ApiErrorResponse> handleUnavailable(HttpServletRequest request) {
         return response(HttpStatus.SERVICE_UNAVAILABLE, "service_unavailable", "Service unavailable.", List.of(), request);

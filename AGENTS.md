@@ -80,10 +80,10 @@ T004 and T005 were accepted through 426783d and T006.1 through e91c6e1.
 [T006.2](specs/029-task-camera/gateway-verification.md) was accepted through 6e0ef38.
 [T006.3](specs/029-task-camera/preparation-verification.md) was accepted through 245d1be.
 [T007.1](specs/029-task-camera/task-access-verification.md) was accepted through c9b7928.
-[T007.2](specs/029-task-camera/proof-authorization-verification.md) implements BeginProofUpload
-in Challenge, including challenge_proof_authorizations and its checks from T013.
-T007 is verified locally and awaits user review of T007.2. T006 and T013 remain open.
-Do not start T008 or other work without explicit user approval.
+[T007.2](specs/029-task-camera/proof-authorization-verification.md) and server-side T007
+were accepted through c13d4b0, including the Challenge migration from T013.
+[T008.1](specs/029-task-camera/registration-challenge-verification.md) is verified locally and awaits user review.
+T006, T008 and T013 remain open. Do not start T008.2 or other work without explicit user approval.
 
 [Completed specification 028 and Android verification](specs/028-my-tasks/verification.md).
 
