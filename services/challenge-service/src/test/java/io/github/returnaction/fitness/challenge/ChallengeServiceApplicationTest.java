@@ -35,6 +35,7 @@ import java.net.http.HttpResponse;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -183,6 +184,22 @@ class ChallengeServiceApplicationTest extends ChallengeHttpTestSupport {
             assertThat(saved.getRequestFingerprint()).containsExactly(fingerprints.calculate(winner.program()));
             assertThat(mapper.readValue(saved.getPublicationPayload(), PublicationPayload.class)).isEqualTo(winner);
         }
+    }
+
+    @Test
+    void publicationPayloadKeepsImmutableSnapshotsForEveryDay() {
+        var payload = samplePayload(Instant.now().plusSeconds(120));
+        var day = new ArrayList<>(payload.snapshots().getFirst());
+        List<List<TaskSnapshot>> days = new ArrayList<>(List.of(day));
+        var copy = new PublicationPayload(1, payload.program(), days);
+
+        day.clear();
+        days.clear();
+
+        assertThat(copy).isEqualTo(payload);
+        Assertions.assertThatThrownBy(() -> copy.snapshots().clear()).isInstanceOf(UnsupportedOperationException.class);
+        Assertions.assertThatThrownBy(() -> copy.snapshots().getFirst().clear())
+            .isInstanceOf(UnsupportedOperationException.class);
     }
 
     private static PublicationPayload samplePayload(Instant start) {

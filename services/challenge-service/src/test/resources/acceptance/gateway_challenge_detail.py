@@ -227,7 +227,7 @@ def verify_detail(gateway, container, directory, *, catalog):
         previous = count
 
     read(201, body={"ignored": True})
-    for fault in ("unavailable", "deadline", "missing-row", "extra-row", "wrong-id",
+    for fault in ("unavailable", "deadline", "missing-row", "extra-row", "swapped-rows", "wrong-id",
                   "unknown-status", "contradictory-fields"):
         read(201, fault=fault, error="profile_unavailable")
 

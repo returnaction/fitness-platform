@@ -70,14 +70,15 @@ public final class AccountsProfileClient {
                                                              String requestId,
                                                              Deadline deadline) {
 
-        ResolvePublicProfileIdsRequest request = ResolvePublicProfileIdsRequest.newBuilder()
-            .setRequestId(requestId)
-            .addAllUserIds(memberIds.stream().map(UUID::toString).toList())
-            .build();
+        var builder = ResolvePublicProfileIdsRequest.newBuilder().setRequestId(requestId);
+        for (UUID memberId : memberIds) {
+            builder.addUserIds(memberId.toString());
+        }
+        ResolvePublicProfileIdsRequest request = builder.build();
 
         try {
             ResolvePublicProfileIdsResponse response = stub.withDeadline(deadline).resolvePublicProfileIds(request);
-            return toProfiles(memberIds, response.getItemsList());
+            return toProfiles(memberIds, request, response.getItemsList());
         } catch (StatusRuntimeException | IllegalArgumentException failure) {
             throw new DetailUnavailableException("profile_unavailable");
         }
@@ -86,7 +87,9 @@ public final class AccountsProfileClient {
     /**
      * Сверяет порядок, статус и публичные поля каждой строки.
      */
-    private static List<ParticipantProfile> toProfiles(List<UUID> memberIds, List<PublicProfileResult> items) {
+    private static List<ParticipantProfile> toProfiles(List<UUID> memberIds,
+                                                       ResolvePublicProfileIdsRequest request,
+                                                       List<PublicProfileResult> items) {
 
         if (items.size() != memberIds.size()) throw new DetailUnavailableException("profile_unavailable");
 
@@ -96,7 +99,7 @@ public final class AccountsProfileClient {
             UUID userId = memberIds.get(index);
             PublicProfileResult item = items.get(index);
 
-            if (!userId.toString().equals(item.getUserId()) ||
+            if (!request.getUserIds(index).equals(item.getUserId()) ||
                 item.getStatus() != PublicProfileResult.Status.FOUND ||
                 item.getNickname().isBlank() ||
                 !item.hasPublicProfileId()) {

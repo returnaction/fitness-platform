@@ -94,19 +94,20 @@ public class CoinReservationClient {
 
         ReserveCoinsForParticipationResponse result =
             stub.withDeadlineAfter(deadlineSeconds, TimeUnit.SECONDS).reserveCoinsForParticipation(request);
-        return validateReserve(joinOperationId, result);
+        return validateReserve(request.getJoinOperationId(), result);
     }
 
     /**
      * Сверяет ID команды. Coins передаёт поле holdId только при успешном резервировании.
      */
-    static ReserveCoinsForParticipationResponse validateReserve(UUID joinOperationId, ReserveCoinsForParticipationResponse result) {
+    static ReserveCoinsForParticipationResponse validateReserve(String joinOperationId,
+                                                               ReserveCoinsForParticipationResponse result) {
         boolean validOutcome = switch (result.getOutcome()) {
             case RESERVED -> result.hasHoldId();
             case INSUFFICIENT_FUNDS, ACTIVE_HOLD_EXISTS -> !result.hasHoldId();
             default -> false;
         };
-        if (!validOutcome || !joinOperationId.toString().equalsIgnoreCase(result.getJoinOperationId())) {
+        if (!validOutcome || !joinOperationId.equalsIgnoreCase(result.getJoinOperationId())) {
             throw new InvalidCoinsResponseException();
         }
         return result;
@@ -134,16 +135,16 @@ public class CoinReservationClient {
 
         ReleaseReservedCoinsResponse result =
             stub.withDeadlineAfter(deadlineSeconds, TimeUnit.SECONDS).releaseReservedCoins(request);
-        return validateRelease(releaseOperationId, holdId, result);
+        return validateRelease(request.getReleaseOperationId(), request.getHoldId(), result);
     }
 
     /**
      * Принимает подтверждение возврата только при совпадении обоих ID и результате {@code RELEASED}.
      */
-    static ReleaseReservedCoinsResponse validateRelease(UUID releaseOperationId, UUID holdId,
+    static ReleaseReservedCoinsResponse validateRelease(String releaseOperationId, String holdId,
                                                         ReleaseReservedCoinsResponse result) {
-        if (!releaseOperationId.toString().equalsIgnoreCase(result.getReleaseOperationId())
-            || !holdId.toString().equalsIgnoreCase(result.getHoldId())
+        if (!releaseOperationId.equalsIgnoreCase(result.getReleaseOperationId())
+            || !holdId.equalsIgnoreCase(result.getHoldId())
             || result.getOutcome() != io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseOutcome.RELEASED) {
             throw new InvalidCoinsResponseException();
         }

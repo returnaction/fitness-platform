@@ -195,6 +195,9 @@ class ChallengeAccessClientIntegrationTest {
         long beforeMin = Timestamps.MIN_VALUE.getSeconds() - 1;
         long afterMax = Timestamps.MAX_VALUE.getSeconds() + 1;
         return List.of(
+            ALLOWED.toBuilder().setDecision(TaskAccessDecision.UNAVAILABLE)
+                .clearChallengeId().clearDeadlineAt().setServerTime(Timestamp.newBuilder().setNanos(-1)).build(),
+            ALLOWED.toBuilder().setDeadlineAt(Timestamps.MIN_VALUE).build(),
             ALLOWED.toBuilder().clearDecision().build(),
             ALLOWED.toBuilder().setDecisionValue(99).build(),
             ALLOWED.toBuilder().clearServerTime().build(),
