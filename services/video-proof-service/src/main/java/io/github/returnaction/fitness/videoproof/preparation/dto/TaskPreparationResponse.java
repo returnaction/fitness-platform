@@ -1,6 +1,7 @@
 package io.github.returnaction.fitness.videoproof.preparation.dto;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+
 import java.time.Instant;
 import java.util.UUID;
 
@@ -9,12 +10,11 @@ import java.util.UUID;
  * разрешённой передачи uploadDeadlineAt относятся к разным действиям.
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
-public record TaskPreparationResponse(
-        UUID taskId,
-        NextAction nextAction,
-        Instant serverTime,
-        Instant deadlineAt,
-        Integer maxDurationSeconds,
-        UUID attemptId,
-        Instant uploadDeadlineAt) {
+public record TaskPreparationResponse(UUID taskId,
+                                      NextAction nextAction,
+                                      Instant serverTime,
+                                      Instant deadlineAt,
+                                      Integer maxDurationSeconds,
+                                      UUID attemptId,
+                                      Instant uploadDeadlineAt) {
 }

@@ -9,15 +9,18 @@ import io.github.returnaction.fitness.videoproof.preparation.dto.TaskPreparation
 import io.github.returnaction.fitness.videoproof.preparation.exception.TaskPreparationConflictException;
 import io.github.returnaction.fitness.videoproof.preparation.repository.TaskPreparationRepository;
 import io.github.returnaction.fitness.videoproof.preparation.repository.projection.TaskPreparationRow;
-import java.time.Clock;
-import java.time.Instant;
-import java.util.Optional;
-import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataRetrievalFailureException;
 import org.springframework.stereotype.Service;
 
-/** Выбирает продолжение начатой попытки или запрашивает допуск к предпросмотру. */
+import java.time.Clock;
+import java.time.Instant;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * Выбирает продолжение начатой попытки или запрашивает допуск к предпросмотру.
+ */
 @Service
 public final class TaskPreparationService {
 
@@ -26,12 +29,13 @@ public final class TaskPreparationService {
     private final Clock clock;
     private final int maxDurationSeconds;
 
-    /** Проверяет лимит при запуске, чтобы не выдать недопустимую длительность. */
-    public TaskPreparationService(
-            TaskPreparationRepository taskPreparationRepo,
-            ChallengeAccessClient challengeAccessClient,
-            Clock clock,
-            @Value("${video-proof.max-duration-seconds}") int maxDurationSeconds) {
+    /**
+     * Проверяет лимит при запуске, чтобы не выдать недопустимую длительность.
+     */
+    public TaskPreparationService(TaskPreparationRepository taskPreparationRepo,
+                                  ChallengeAccessClient challengeAccessClient,
+                                  Clock clock,
+                                  @Value("${video-proof.max-duration-seconds}") int maxDurationSeconds) {
         if (maxDurationSeconds <= 0) {
             throw new IllegalArgumentException("Длительность записи должна быть положительной");
         }
@@ -41,7 +45,9 @@ public final class TaskPreparationService {
         this.maxDurationSeconds = maxDurationSeconds;
     }
 
-    /** Транзакция чтения заканчивается при возврате из репозитория, до вызова Challenge. */
+    /**
+     * Транзакция чтения заканчивается при возврате из репозитория, до вызова Challenge.
+     */
     public TaskPreparationResponse getTaskPreparation(UUID userId, UUID taskId, Long deadlineMillis) {
         Optional<TaskPreparationRow> attempt = taskPreparationRepo.findBlockingAttempt(userId, taskId);
         if (attempt.isPresent()) {
@@ -67,7 +73,9 @@ public final class TaskPreparationService {
         };
     }
 
-    /** Истечение срока передачи само по себе не доказывает, что части не доставлены вовремя. */
+    /**
+     * Истечение срока передачи само по себе не доказывает, что части не доставлены вовремя.
+     */
     private TaskPreparationResponse localResult(UUID taskId, TaskPreparationRow attempt) {
         Instant now = clock.instant();
         NextAction action = switch (attempt.getState()) {
@@ -94,7 +102,9 @@ public final class TaskPreparationService {
         );
     }
 
-    /** После фиксации отказ Challenge окончателен даже при истечении срока задания. */
+    /**
+     * После фиксации отказ Challenge окончателен даже при истечении срока задания.
+     */
     private TaskPreparationConflictException finalFailure(String code) {
         return switch (code) {
             case "UPLOAD_DEADLINE_PASSED" -> new TaskPreparationConflictException(
@@ -107,7 +117,9 @@ public final class TaskPreparationService {
         };
     }
 
-    /** Сохраняет точность времени, полученного от Challenge. */
+    /**
+     * Сохраняет точность времени, полученного от Challenge.
+     */
     private Instant instant(Timestamp timestamp) {
         return Instant.ofEpochSecond(timestamp.getSeconds(), timestamp.getNanos());
     }

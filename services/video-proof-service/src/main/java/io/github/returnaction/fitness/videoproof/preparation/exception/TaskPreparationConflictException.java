@@ -1,6 +1,9 @@
 package io.github.returnaction.fitness.videoproof.preparation.exception;
 
+import lombok.Getter;
+
 /** Различает причины, по которым игрок не может перейти к выполнению задания. */
+@Getter
 public class TaskPreparationConflictException extends RuntimeException {
 
     private final String code;
@@ -11,7 +14,4 @@ public class TaskPreparationConflictException extends RuntimeException {
         this.code = code;
     }
 
-    public String getCode() {
-        return code;
-    }
 }

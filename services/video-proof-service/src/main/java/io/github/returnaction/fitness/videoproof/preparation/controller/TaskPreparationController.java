@@ -12,7 +12,9 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.UUID;
 
-/** Возвращает текущее состояние выполнения задания авторизованным игроком. */
+/**
+ * Возвращает текущее состояние выполнения задания авторизованным игроком.
+ */
 @RestController
 @RequestMapping("/api/v1/video-proof/tasks")
 @RequiredArgsConstructor
@@ -20,12 +22,15 @@ public class TaskPreparationController {
 
     private final TaskPreparationService taskPreparationService;
 
-    /** Определяет следующий экран без создания попытки и выдачи ссылок. */
+    /**
+     * Определяет следующий экран без создания попытки и выдачи ссылок.
+     */
     @GetMapping("/{taskId}/preparation")
     public TaskPreparationResponse getTaskPreparation(
-            @AuthenticationPrincipal UUID userId,
-            @PathVariable UUID taskId,
-            @RequestHeader(value = "X-Request-Deadline-Millis", required = false) Long deadlineMillis) {
+        @AuthenticationPrincipal UUID userId,
+        @PathVariable UUID taskId,
+        @RequestHeader(value = "X-Request-Deadline-Millis", required = false) Long deadlineMillis) {
+
         return taskPreparationService.getTaskPreparation(userId, taskId, deadlineMillis);
     }
 }
