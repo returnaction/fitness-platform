@@ -1,5 +1,44 @@
 # 029 · T009 · Предпросмотр задания на Android
 
+## Возврат после Home · 14 декабря 2026
+
+**Задача.** 029 / [T009](tasks.md), ветка `53-challenge-drafts-spec`, исходный SHA
+`9c8518058965b5933ce9d632e664fdbc0be9757a`, дерево перед правкой чистое.
+Исправление, тесты и отчёт входят в один коммит T009. В ходе работы HEAD перешёл на
+`7c114fd`, изменения не затронули apps/mobile и 029. T010 не начинали.
+
+**Изменения.** После [5fe6bed](https://github.com/returnaction/fitness-platform/commit/5fe6bed)
+и [9c85180](https://github.com/returnaction/fitness-platform/commit/9c85180) на Samsung дважды
+воспроизводилось ложное сообщение о недоступности камеры. Android успевал сообщить
+об ошибке раньше события hidden во Flutter. Теперь [TaskPreview.kt](../../apps/mobile/android/app/src/main/kotlin/io/github/returnaction/fitness/mobile/TaskPreview.kt)
+при ON_PAUSE освобождает камеру и завершает ожидающий start кодом PREVIEW_PAUSED
+либо отправляет paused после первого кадра. [Flutter](../../apps/mobile/lib/features/video_proof/task_preview_screen.dart)
+закрывает экран без сообщения. Ошибки камеры по-прежнему видны.
+
+**Проверки.** Windows, Flutter 3.47.2, Gradle 9.3.1, отдельная копия.
+Два новых [теста](../../apps/mobile/test/device_registration_test.dart) до исправления упали
+при `flutter test --no-pub test/device_registration_test.dart --plain-name "T009 Android pauses" -r expanded`.
+После исправления PASS для `flutter test --no-pub --reporter expanded` (304/304),
+`flutter analyze --no-pub` (без замечаний) и `gradlew.bat --offline :app:testDebugUnitTest` (13/13).
+
+**Samsung S25 Ultra, Android 16, 100% — PASS.** [Сборка и ADB](#samsung) с отдельным
+пакетом .t009, тестовой подготовкой и регистрацией. Масштаб 1.0 до и после, настройки
+не менялись. После `adb shell input keyevent HOME` возвращались через
+`am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10200000`
+с компонентом тестового пакета. Проверены дерево UI и события dumpsys media.camera.
+
+| Действие | CONNECT → DISCONNECT | Результат |
+|---|---|---|
+| Home и возврат | 21:33:13 → 21:33:18 | Задание с целью 20, Start task, без ошибки и автозапуска |
+| Повторный запуск, Home и возврат | 21:33:39 → 21:33:44 | Тот же результат |
+| Ручной запуск и Back | 21:33:53 → 21:33:58 | 1280 × 720, 131 кадр на момент замера, возврат без ошибки |
+
+Удалён только созданный пакет .t009. Основное приложение, данные и ключи не трогали.
+
+**Ревью.** Fast, самопроверка. На устройстве проверена пауза после первого кадра.
+Пауза до первого кадра и настоящий отказ камеры проверены в тестах с подменой канала.
+Серверы и запись не запускались.
+
 ## Исправления по независимому ревью
 
 **Задача.** 029-task-camera / [T009](tasks.md), ветка `53-challenge-drafts-spec`.

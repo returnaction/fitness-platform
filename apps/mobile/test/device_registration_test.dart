@@ -1056,6 +1056,37 @@ void main() {
       expect(gateway.requests, hasLength(4));
     });
 
+    for (final ready in [false, true]) {
+      testWidgets('T009 Android pauses before Flutter hides, ready=$ready', (
+        tester,
+      ) async {
+        await open(tester);
+        if (!ready) cameraError = 'PREVIEW_PAUSED';
+        await tester.tap(start);
+        await tester.pumpAndSettle();
+        if (ready) {
+          expect(preview, findsOneWidget);
+          await messenger.handlePlatformMessage(
+            camera.name,
+            camera.codec.encodeMethodCall(const MethodCall('paused')),
+            null,
+          );
+          await tester.pumpAndSettle();
+        }
+        expect(disposed, hasLength(1));
+        expect(find.textContaining('720p front camera'), findsNothing);
+        expect(start, findsOneWidget);
+        expect(gateway.requests, hasLength(3));
+        cameraError = null;
+        await tester.ensureVisible(start);
+        await tester.tap(start);
+        await tester.pumpAndSettle();
+        expect(preview, findsOneWidget);
+        expect(durations, [600, 600]);
+        expect(gateway.posts, hasLength(1));
+      });
+    }
+
     testWidgets('T009 background closes preview without automatic reopening', (
       tester,
     ) async {

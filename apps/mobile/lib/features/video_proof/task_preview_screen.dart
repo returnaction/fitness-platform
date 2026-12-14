@@ -67,6 +67,7 @@ class _TaskPreviewScreenState extends State<TaskPreviewScreen>
     final channel = MethodChannel('$_viewType/$id');
     _channel = channel;
     channel.setMethodCallHandler((call) async {
+      if (call.method == 'paused') _close();
       if (call.method == 'failed') _close(_failure(call.arguments));
     });
     try {
@@ -74,7 +75,7 @@ class _TaskPreviewScreenState extends State<TaskPreviewScreen>
       _firstFrameTimeout.cancel();
       if (mounted) setState(() => _ready = true);
     } on PlatformException catch (error) {
-      _close(_failure(error.code));
+      _close(error.code == 'PREVIEW_PAUSED' ? null : _failure(error.code));
     } on MissingPluginException {
       _close(_failure('CAMERA_UNAVAILABLE'));
     }

@@ -66,7 +66,8 @@ private class TaskPreview(
         channel.setMethodCallHandler { call, result ->
             when {
                 call.method != "start" -> result.notImplemented()
-                closed || pending != null || surface != null ->
+                closed -> result.error(PREVIEW_PAUSED, null, null)
+                pending != null || surface != null ->
                     result.error(PreviewFailure.CAMERA_UNAVAILABLE.name, null, null)
                 else -> {
                     pending = result
@@ -102,9 +103,8 @@ private class TaskPreview(
     @SuppressLint("MissingPermission")
     private fun openWhenReady() {
         if (closed || pending == null || surface != null || !texture.isAvailable) return
-        if (activity.lifecycle.currentState != Lifecycle.State.RESUMED || duration == null || duration < 1) {
-            return fail()
-        }
+        if (activity.lifecycle.currentState != Lifecycle.State.RESUMED) return finishPreview()
+        if (duration == null || duration < 1) return fail()
         if (!permissions.granted()) return fail(PreviewFailure.PERMISSION_DENIED)
         withCamera {
             preflight(CaptureProfile(duration))?.let { return fail(it) }
@@ -202,18 +202,23 @@ private class TaskPreview(
     }
 
     override fun onStateChanged(source: LifecycleOwner, event: Lifecycle.Event) {
-        if (event == Lifecycle.Event.ON_PAUSE) fail()
+        if (event == Lifecycle.Event.ON_PAUSE) finishPreview()
         if (event == Lifecycle.Event.ON_DESTROY) dispose()
     }
 
-    private fun fail(reason: PreviewFailure = PreviewFailure.CAMERA_UNAVAILABLE) {
+    private fun fail(reason: PreviewFailure = PreviewFailure.CAMERA_UNAVAILABLE) = finishPreview(reason)
+
+    private fun finishPreview(failure: PreviewFailure? = null) {
         if (closed) return
-        val notify = pending == null && session != null
-        close(reason)
-        if (notify) channel.invokeMethod("failed", reason.name)
+        // Before the first frame, reply to start. Afterwards notify the active view.
+        val ready = pending == null && session != null
+        close(failure?.name ?: PREVIEW_PAUSED)
+        if (!ready) return
+        if (failure == null) channel.invokeMethod("paused", null)
+        else channel.invokeMethod("failed", failure.name)
     }
 
-    private fun close(reason: PreviewFailure) {
+    private fun close(reason: String) {
         if (closed) return
         closed = true
         session?.close()
@@ -222,7 +227,7 @@ private class TaskPreview(
         camera = null
         surface?.release()
         surface = null
-        pending?.error(reason.name, null, null)
+        pending?.error(reason, null, null)
         pending = null
     }
 
@@ -230,9 +235,11 @@ private class TaskPreview(
         activity.lifecycle.removeObserver(this)
         channel.setMethodCallHandler(null)
         texture.surfaceTextureListener = null
-        close(PreviewFailure.CAMERA_UNAVAILABLE)
+        close(PREVIEW_PAUSED)
     }
 }
+
+private const val PREVIEW_PAUSED = "PREVIEW_PAUSED"
 
 // A quarter turn swaps the axes available to the sensor-oriented buffer.
 internal fun previewScale(
