@@ -1,12 +1,13 @@
 package io.github.returnaction.fitness.videoproof.device.service;
 
+import io.github.returnaction.fitness.videoproof.device.dto.RegisterDeviceResponse;
+import io.github.returnaction.fitness.videoproof.device.entity.CaptureDeviceStatus;
 import io.github.returnaction.fitness.videoproof.device.entity.DeviceRegistrationChallengeEntity;
 import io.github.returnaction.fitness.videoproof.device.exception.DeviceRegistrationConflictException;
 import io.github.returnaction.fitness.videoproof.device.exception.RegistrationChallengeExpiredException;
 import io.github.returnaction.fitness.videoproof.device.exception.RegistrationChallengeNotFoundException;
 import io.github.returnaction.fitness.videoproof.device.repository.DeviceRegistrationChallengeRepository;
 import io.github.returnaction.fitness.videoproof.device.repository.TrustedCaptureDeviceRepository;
-import io.github.returnaction.fitness.videoproof.device.repository.projection.RegisteredDevice;
 import io.github.returnaction.fitness.videoproof.device.security.VerifiedDeviceKey;
 import java.time.Clock;
 import java.time.Instant;
@@ -23,6 +24,7 @@ public class DeviceRegistrationTransactions {
 
     private final DeviceRegistrationChallengeRepository deviceRegistrationChallengeRepo;
     private final TrustedCaptureDeviceRepository trustedCaptureDeviceRepo;
+    private final DeviceRegistrationReplay replay;
     private final Clock clock;
 
     /** После ожидания блокировки учитывает погашение другим запросом и актуальный срок. */
@@ -31,9 +33,7 @@ public class DeviceRegistrationTransactions {
         DeviceRegistrationChallengeEntity issued = deviceRegistrationChallengeRepo.lockForRegistration(
             id, userId, challenge).orElseThrow(RegistrationChallengeNotFoundException::new);
         if (issued.getDeviceId() != null) {
-            RegisteredDevice device = trustedCaptureDeviceRepo.findByIdAndUserId(issued.getDeviceId(), userId)
-                .orElseThrow(RegistrationChallengeNotFoundException::new);
-            return DeviceRegistrationResult.replay(device, key.fingerprint(), key.mode());
+            return replay.confirmVerified(userId, issued.getDeviceId(), key);
         }
 
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
@@ -45,6 +45,7 @@ public class DeviceRegistrationTransactions {
             throw new DeviceRegistrationConflictException("device_key_already_registered");
         }
         issued.consume(deviceId, now);
-        return DeviceRegistrationResult.created(deviceId, now);
+        RegisterDeviceResponse response = new RegisterDeviceResponse(deviceId, CaptureDeviceStatus.ACTIVE, now);
+        return new DeviceRegistrationResult(response, true);
     }
 }

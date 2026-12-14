@@ -10,7 +10,7 @@ import static org.mockito.Mockito.when;
 import io.github.returnaction.fitness.videoproof.device.configuration.DeviceRegistrationProperties;
 import io.github.returnaction.fitness.videoproof.device.repository.DeviceRegistrationChallengeRepository;
 import io.github.returnaction.fitness.videoproof.device.service.DeviceRegistrationRateLimiter;
-import io.github.returnaction.fitness.videoproof.device.service.DeviceRegistrationService;
+import io.github.returnaction.fitness.videoproof.device.service.RegistrationChallengeService;
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeAccessClient;
 import java.time.Clock;
 import java.time.Duration;
@@ -74,7 +74,7 @@ class RegistrationChallengeCleanupIntegrationTest {
     @Autowired
     private DeviceRegistrationProperties deviceRegistrationProperties;
     @Autowired
-    private DeviceRegistrationService deviceRegistrationService;
+    private RegistrationChallengeService registrationChallengeService;
     @Autowired
     private RegistrationChallengeCleanupJob registrationChallengeCleanupJob;
 
@@ -136,7 +136,7 @@ class RegistrationChallengeCleanupIntegrationTest {
             UUID.class, userId)).containsExactlyInAnyOrder(recent, active);
         assertThat(jdbcTemplate.queryForObject("select status from trusted_capture_devices where id = ?", String.class, device))
             .isEqualTo("ACTIVE");
-        assertThat(deviceRegistrationService.issueRegistrationChallenge(userId, reusable).created()).isTrue();
+        assertThat(registrationChallengeService.issue(userId, reusable).created()).isTrue();
     }
 
     /** До блокировки готовим строки, видимые обоим планировщикам. */

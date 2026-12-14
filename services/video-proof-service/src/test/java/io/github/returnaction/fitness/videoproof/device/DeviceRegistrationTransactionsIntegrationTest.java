@@ -18,7 +18,7 @@ import io.github.returnaction.fitness.videoproof.device.scheduler.RegistrationCh
 import io.github.returnaction.fitness.videoproof.device.security.AttestationMode;
 import io.github.returnaction.fitness.videoproof.device.security.VerifiedDeviceKey;
 import io.github.returnaction.fitness.videoproof.device.service.DeviceRegistrationResult;
-import io.github.returnaction.fitness.videoproof.device.service.DeviceRegistrationService;
+import io.github.returnaction.fitness.videoproof.device.service.RegistrationChallengeService;
 import io.github.returnaction.fitness.videoproof.device.service.DeviceRegistrationTransactions;
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeAccessClient;
 import java.security.GeneralSecurityException;
@@ -79,7 +79,7 @@ class DeviceRegistrationTransactionsIntegrationTest {
     @Autowired
     private DeviceRegistrationTransactions deviceRegistrationTransactions;
     @Autowired
-    private DeviceRegistrationService deviceRegistrationService;
+    private RegistrationChallengeService registrationChallengeService;
     @Autowired
     private DeviceRegistrationChallengeRepository deviceRegistrationChallengeRepo;
     @Autowired
@@ -101,7 +101,7 @@ class DeviceRegistrationTransactionsIntegrationTest {
     @BeforeEach
     void issueAndRead() throws GeneralSecurityException {
         when(clock.instant()).thenReturn(NOW);
-        RegistrationChallengeResponse issued = deviceRegistrationService.issueRegistrationChallenge(user, issuanceKey)
+        RegistrationChallengeResponse issued = registrationChallengeService.issue(user, issuanceKey)
             .response();
         id = issued.registrationChallengeId();
         expiresAt = issued.expiresAt();
@@ -158,7 +158,7 @@ class DeviceRegistrationTransactionsIntegrationTest {
 
     @Test
     void sameFingerprintOnOtherChallengeWaitsForUniqueIndexAndLeavesSecondIssueUnused() throws Exception {
-        UUID other = deviceRegistrationService.issueRegistrationChallenge(user, randomUUID()).response()
+        UUID other = registrationChallengeService.issue(user, randomUUID()).response()
             .registrationChallengeId();
         byte[] second = read(other, user);
         SqlTrace.statements.clear();
@@ -183,7 +183,7 @@ class DeviceRegistrationTransactionsIntegrationTest {
     void concurrentIssuanceObservesActualRegistrationCommit() throws Exception {
         try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
             Future<?> pending = concurrentRegistration.registerAndQueue(this::register,
-                () -> deviceRegistrationService.issueRegistrationChallenge(user, issuanceKey), executor);
+                () -> registrationChallengeService.issue(user, issuanceKey), executor);
             assertThatThrownBy(() -> pending.get(5, SECONDS)).hasCauseInstanceOf(RegistrationChallengeConsumedException.class);
             assertThat(deviceId(id)).isNotNull();
         }
@@ -192,7 +192,7 @@ class DeviceRegistrationTransactionsIntegrationTest {
     @Test
     void anotherPlayerCompletesBeforeFirstTransactionCommits() throws Exception {
         UUID player = randomUUID();
-        UUID other = deviceRegistrationService.issueRegistrationChallenge(player, randomUUID()).response()
+        UUID other = registrationChallengeService.issue(player, randomUUID()).response()
             .registrationChallengeId();
         byte[] second = read(other, player);
         VerifiedDeviceKey phone = newKey();

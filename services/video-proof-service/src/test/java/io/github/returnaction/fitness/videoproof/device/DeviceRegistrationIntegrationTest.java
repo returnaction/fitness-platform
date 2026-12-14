@@ -15,7 +15,7 @@ import io.github.returnaction.fitness.videoproof.device.exception.RegistrationCh
 import io.github.returnaction.fitness.videoproof.device.exception.RegistrationChallengeExpiredException;
 import io.github.returnaction.fitness.videoproof.device.exception.RegistrationRateLimitExceededException;
 import io.github.returnaction.fitness.videoproof.device.security.RegistrationChallengeGenerator;
-import io.github.returnaction.fitness.videoproof.device.service.DeviceRegistrationService;
+import io.github.returnaction.fitness.videoproof.device.service.RegistrationChallengeService;
 import io.github.returnaction.fitness.videoproof.device.service.RegistrationChallengeResult;
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeAccessClient;
 import jakarta.persistence.EntityManager;
@@ -88,7 +88,7 @@ public class DeviceRegistrationIntegrationTest {
     }
 
     @Autowired
-    private DeviceRegistrationService deviceRegistrationService;
+    private RegistrationChallengeService registrationChallengeService;
     @Autowired
     private JdbcTemplate jdbcTemplate;
     @Autowired
@@ -119,7 +119,7 @@ public class DeviceRegistrationIntegrationTest {
     @Test
     void sameBytesAndMicrosecondDeadlineAfterCommitWithoutAnotherGenerationOrWrite() {
         when(clock.instant()).thenReturn(NOW.plusNanos(999));
-        RegistrationChallengeResult first = deviceRegistrationService.issueRegistrationChallenge(user, key);
+        RegistrationChallengeResult first = registrationChallengeService.issue(user, key);
         assertThat(first.created()).isTrue();
         assertThat(SqlTrace.statements).satisfiesExactly(
             sql -> assertThat(sql).contains("pg_advisory_xact_lock"),
@@ -133,7 +133,7 @@ public class DeviceRegistrationIntegrationTest {
 
         when(clock.instant()).thenReturn(response.expiresAt().minusNanos(1_000));
         SqlTrace.statements.clear();
-        RegistrationChallengeResult replay = deviceRegistrationService.issueRegistrationChallenge(user, key);
+        RegistrationChallengeResult replay = registrationChallengeService.issue(user, key);
         assertThat(replay.created()).isFalse();
         assertThat(replay.response()).isEqualTo(response);
         assertReadOnlyReplay();
@@ -150,7 +150,7 @@ public class DeviceRegistrationIntegrationTest {
 
         when(clock.instant()).thenReturn(response.expiresAt());
         SqlTrace.statements.clear();
-        assertThatThrownBy(() -> deviceRegistrationService.issueRegistrationChallenge(user, key))
+        assertThatThrownBy(() -> registrationChallengeService.issue(user, key))
             .isInstanceOf(RegistrationChallengeExpiredException.class);
         assertReadOnlyReplay();
     }
@@ -158,7 +158,7 @@ public class DeviceRegistrationIntegrationTest {
     /** Ответ первой команды потерян после возврата из транзакционного прокси. */
     @Test
     void lostResponseIsRecoveredFromCommittedRow() {
-        deviceRegistrationService.issueRegistrationChallenge(user, key);
+        registrationChallengeService.issue(user, key);
         RegistrationChallengeResponse committed = jdbcTemplate.queryForObject("""
             select id, challenge, expires_at from device_registration_challenges
              where user_id = ? and idempotency_key = ?
@@ -166,7 +166,7 @@ public class DeviceRegistrationIntegrationTest {
                 Base64.getUrlEncoder().withoutPadding().encodeToString(rs.getBytes(2)),
                 rs.getTimestamp(3).toInstant()), user, key);
 
-        RegistrationChallengeResult replay = deviceRegistrationService.issueRegistrationChallenge(user, key);
+        RegistrationChallengeResult replay = registrationChallengeService.issue(user, key);
         assertThat(replay.created()).isFalse();
         assertThat(replay.response()).isEqualTo(committed);
         assertThat(issueCount()).isOne();
@@ -175,12 +175,12 @@ public class DeviceRegistrationIntegrationTest {
 
     @Test
     void consumedWinsEvenAfterExpiration() {
-        deviceRegistrationService.issueRegistrationChallenge(user, key);
+        registrationChallengeService.issue(user, key);
         concurrentRequests.consume(user, key);
         for (Instant instant : List.of(NOW, NOW.plusSeconds(301))) {
             when(clock.instant()).thenReturn(instant);
             SqlTrace.statements.clear();
-            assertThatThrownBy(() -> deviceRegistrationService.issueRegistrationChallenge(user, key))
+            assertThatThrownBy(() -> registrationChallengeService.issue(user, key))
                 .isInstanceOf(RegistrationChallengeConsumedException.class);
             assertReadOnlyReplay();
         }
@@ -188,18 +188,18 @@ public class DeviceRegistrationIntegrationTest {
 
     @Test
     void slidingWindowIncludesExpiredAndConsumedButNotReplaysAcrossPhones() {
-        deviceRegistrationService.issueRegistrationChallenge(user, key);
+        registrationChallengeService.issue(user, key);
         concurrentRequests.consume(user, key);
         when(clock.instant()).thenReturn(NOW.plusSeconds(1));
         for (int i = 0; i < 8; i++) {
-            assertThat(deviceRegistrationService.issueRegistrationChallenge(user, UUID.randomUUID()).created()).isTrue();
+            assertThat(registrationChallengeService.issue(user, UUID.randomUUID()).created()).isTrue();
         }
         when(clock.instant()).thenReturn(NOW.plusSeconds(3500));
         UUID anotherPhoneKey = UUID.randomUUID();
-        RegistrationChallengeResponse tenth = deviceRegistrationService.issueRegistrationChallenge(user, anotherPhoneKey).response();
+        RegistrationChallengeResponse tenth = registrationChallengeService.issue(user, anotherPhoneKey).response();
         assertWait(100);
-        assertThat(deviceRegistrationService.issueRegistrationChallenge(user, anotherPhoneKey).response()).isEqualTo(tenth);
-        RegistrationChallengeResponse another = deviceRegistrationService.issueRegistrationChallenge(UUID.randomUUID(), anotherPhoneKey)
+        assertThat(registrationChallengeService.issue(user, anotherPhoneKey).response()).isEqualTo(tenth);
+        RegistrationChallengeResponse another = registrationChallengeService.issue(UUID.randomUUID(), anotherPhoneKey)
             .response();
         assertThat(another.registrationChallengeId()).isNotEqualTo(tenth.registrationChallengeId());
         assertThat(another.challenge()).isNotEqualTo(tenth.challenge());
@@ -208,28 +208,28 @@ public class DeviceRegistrationIntegrationTest {
         when(clock.instant()).thenReturn(NOW.plusSeconds(3600).minusNanos(1_000));
         assertWait(1);
         when(clock.instant()).thenReturn(NOW.plusSeconds(3600));
-        assertThat(deviceRegistrationService.issueRegistrationChallenge(user, UUID.randomUUID()).created()).isTrue();
+        assertThat(registrationChallengeService.issue(user, UUID.randomUUID()).created()).isTrue();
         assertWait(1);
         when(clock.instant()).thenReturn(NOW.plusSeconds(3602));
-        assertThat(deviceRegistrationService.issueRegistrationChallenge(user, UUID.randomUUID()).created()).isTrue();
+        assertThat(registrationChallengeService.issue(user, UUID.randomUUID()).created()).isTrue();
     }
 
     @Test
     void customLifetimeAndReducedLimitUseTheLatestIssues() {
         when(deviceRegistrationProperties.challengeTtl()).thenReturn(Duration.ofSeconds(41));
-        RegistrationChallengeResponse first = deviceRegistrationService.issueRegistrationChallenge(user, key).response();
+        RegistrationChallengeResponse first = registrationChallengeService.issue(user, key).response();
         assertThat(first.expiresAt()).isEqualTo(NOW.plusSeconds(41));
         when(clock.instant()).thenReturn(NOW.plusSeconds(10));
-        RegistrationChallengeResponse second = deviceRegistrationService.issueRegistrationChallenge(user, UUID.randomUUID()).response();
+        RegistrationChallengeResponse second = registrationChallengeService.issue(user, UUID.randomUUID()).response();
         assertThat(second.challenge()).isNotEqualTo(first.challenge());
         when(deviceRegistrationProperties.maxRequestsPerHour()).thenReturn(1);
         assertWait(3600);
-        assertThat(deviceRegistrationService.issueRegistrationChallenge(user, key).response()).isEqualTo(first);
+        assertThat(registrationChallengeService.issue(user, key).response()).isEqualTo(first);
     }
 
     private void assertWait(long seconds) {
         SqlTrace.statements.clear();
-        assertThatThrownBy(() -> deviceRegistrationService.issueRegistrationChallenge(user, UUID.randomUUID()))
+        assertThatThrownBy(() -> registrationChallengeService.issue(user, UUID.randomUUID()))
             .isInstanceOfSatisfying(RegistrationRateLimitExceededException.class,
                 failure -> assertThat(failure.getRetryAfterSeconds()).isEqualTo(seconds));
         assertReadOnlyReplay();
@@ -248,7 +248,7 @@ public class DeviceRegistrationIntegrationTest {
                 user, key, key, executor);
             RegistrationChallengeResult replay = pending.get(5, SECONDS);
             assertThat(replay.created()).isFalse();
-            assertThat(replay.response()).isEqualTo(deviceRegistrationService.issueRegistrationChallenge(user, key).response());
+            assertThat(replay.response()).isEqualTo(registrationChallengeService.issue(user, key).response());
             assertThat(issueCount()).isOne();
             verify(registrationChallengeGenerator, times(2)).generate();
         }
@@ -257,7 +257,7 @@ public class DeviceRegistrationIntegrationTest {
     @Test
     void lastSlotSharedAcrossKeysAndClockReadAfterLock() throws Exception {
         for (int i = 0; i < 9; i++) {
-            deviceRegistrationService.issueRegistrationChallenge(user, UUID.randomUUID());
+            registrationChallengeService.issue(user, UUID.randomUUID());
         }
         try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
             Future<RegistrationChallengeResult> pending = concurrentRequests.issueAndQueue(
@@ -274,13 +274,13 @@ public class DeviceRegistrationIntegrationTest {
         assertThatThrownBy(() -> concurrentRequests.issueAndFail(user, key))
             .isInstanceOf(IllegalStateException.class).hasMessage("rollback");
         assertThat(issueCount()).isZero();
-        assertThat(deviceRegistrationService.issueRegistrationChallenge(user, key).created()).isTrue();
+        assertThat(registrationChallengeService.issue(user, key).created()).isTrue();
         assertThat(issueCount()).isOne();
     }
 
     @Test
     void concurrentReplayWaitsForConsumptionAndObservesIt() throws Exception {
-        deviceRegistrationService.issueRegistrationChallenge(user, key);
+        registrationChallengeService.issue(user, key);
         try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
             Future<RegistrationChallengeResult> pending = concurrentRequests.consumeAndQueue(user, key, executor);
             assertThatThrownBy(() -> pending.get(5, SECONDS))
@@ -290,10 +290,10 @@ public class DeviceRegistrationIntegrationTest {
 
     @Test
     void replayExpiresWhileWaitingForRowLock() throws Exception {
-        Instant expiresAt = deviceRegistrationService.issueRegistrationChallenge(user, key).response().expiresAt();
+        Instant expiresAt = registrationChallengeService.issue(user, key).response().expiresAt();
         when(clock.instant()).thenReturn(expiresAt.minusMillis(50));
         try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
-            var pending = concurrentRequests.lockUntilExpiry(user, key, executor, expiresAt);
+            Future<RegistrationChallengeResult> pending = concurrentRequests.lockUntilExpiry(user, key, executor, expiresAt);
             assertThatThrownBy(() -> pending.get(5, SECONDS))
                 .hasCauseInstanceOf(RegistrationChallengeExpiredException.class);
             assertThat(issueCount()).isOne();
@@ -310,7 +310,7 @@ public class DeviceRegistrationIntegrationTest {
     @TestComponent
     @RequiredArgsConstructor
     static class ConcurrentRequests {
-        private final DeviceRegistrationService deviceRegistrationService;
+        private final RegistrationChallengeService registrationChallengeService;
         private final JdbcTemplate jdbcTemplate;
         private final EntityManager entityManager;
         private final Clock clock;
@@ -318,20 +318,20 @@ public class DeviceRegistrationIntegrationTest {
         @Transactional
         public Future<RegistrationChallengeResult> issueAndQueue(UUID user, UUID key, UUID otherKey,
                                                                  ExecutorService executor) throws Exception {
-            assertThat(deviceRegistrationService.issueRegistrationChallenge(user, key).created()).isTrue();
+            assertThat(registrationChallengeService.issue(user, key).created()).isTrue();
             Future<RegistrationChallengeResult> pending = executor.submit(
-                () -> deviceRegistrationService.issueRegistrationChallenge(user, otherKey));
+                () -> registrationChallengeService.issue(user, otherKey));
             awaitLock("advisory");
             when(clock.instant()).thenReturn(NOW.plusSeconds(1));
             Future<RegistrationChallengeResult> independent = executor.submit(
-                () -> deviceRegistrationService.issueRegistrationChallenge(UUID.randomUUID(), key));
+                () -> registrationChallengeService.issue(UUID.randomUUID(), key));
             assertThat(independent.get(5, SECONDS).created()).isTrue();
             return pending;
         }
 
         @Transactional
         public void issueAndFail(UUID user, UUID key) {
-            deviceRegistrationService.issueRegistrationChallenge(user, key);
+            registrationChallengeService.issue(user, key);
             entityManager.flush();
             throw new IllegalStateException("rollback");
         }
@@ -340,7 +340,7 @@ public class DeviceRegistrationIntegrationTest {
         public Future<RegistrationChallengeResult> consumeAndQueue(UUID user, UUID key, ExecutorService executor) {
             consume(user, key);
             Future<RegistrationChallengeResult> pending = executor.submit(
-                () -> deviceRegistrationService.issueRegistrationChallenge(user, key));
+                () -> registrationChallengeService.issue(user, key));
             awaitLock("transactionid");
             return pending;
         }
@@ -368,7 +368,8 @@ public class DeviceRegistrationIntegrationTest {
                 select id from device_registration_challenges
                  where user_id = ? and idempotency_key = ? for update
                 """, UUID.class, user, key);
-            var pending = executor.submit(() -> deviceRegistrationService.issueRegistrationChallenge(user, key));
+            Future<RegistrationChallengeResult> pending = executor.submit(
+                () -> registrationChallengeService.issue(user, key));
             awaitLock("transactionid");
             when(clock.instant()).thenReturn(expiresAt);
             return pending;

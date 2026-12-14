@@ -13,7 +13,7 @@
 
 В [device](../../services/video-proof-service/src/main/java/io/github/returnaction/fitness/videoproof/device)
 контракт реализуют CaptureDeviceController и RegistrationChallengeResponse.
-DeviceRegistrationService возвращает RegistrationChallengeResult, ошибки
+RegistrationChallengeService возвращает RegistrationChallengeResult, ошибки
 RegistrationChallengeConsumedException, RegistrationChallengeExpiredException и
 RegistrationRateLimitExceededException обрабатывает общий ApiExceptionHandler.
 RegistrationChallengeGenerator переиспользует SecureRandom.

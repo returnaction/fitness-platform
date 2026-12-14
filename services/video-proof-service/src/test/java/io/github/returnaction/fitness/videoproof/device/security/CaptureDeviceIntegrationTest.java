@@ -30,7 +30,7 @@ import com.sun.net.httpserver.HttpServer;
 import io.github.returnaction.fitness.videoproof.device.DeviceRegistrationIntegrationTest.SqlTrace;
 import io.github.returnaction.fitness.videoproof.device.dto.RegisterDeviceRequest;
 import io.github.returnaction.fitness.videoproof.device.dto.RegistrationChallengeResponse;
-import io.github.returnaction.fitness.videoproof.device.service.DeviceRegistrationService;
+import io.github.returnaction.fitness.videoproof.device.service.RegistrationChallengeService;
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeAccessClient;
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -103,7 +103,7 @@ class CaptureDeviceIntegrationTest {
     @LocalServerPort
     private int port;
     @Autowired
-    private DeviceRegistrationService deviceRegistrationService;
+    private RegistrationChallengeService registrationChallengeService;
     @Autowired
     private JdbcTemplate jdbcTemplate;
     @Autowired
@@ -294,7 +294,7 @@ class CaptureDeviceIntegrationTest {
     }
 
     private RegistrationChallengeResponse challenge() {
-        return deviceRegistrationService.issueRegistrationChallenge(user, UUID.randomUUID()).response();
+        return registrationChallengeService.issue(user, UUID.randomUUID()).response();
     }
 
     private RegisterDeviceRequest signed(RegistrationChallengeResponse source, KeyPair device) throws Exception {

@@ -26,6 +26,7 @@ import io.github.returnaction.fitness.videoproof.device.repository.DeviceRegistr
 import io.github.returnaction.fitness.videoproof.device.repository.TrustedCaptureDeviceRepository;
 import io.github.returnaction.fitness.videoproof.device.service.DeviceRegistrationService;
 import io.github.returnaction.fitness.videoproof.device.service.RegistrationChallengeResult;
+import io.github.returnaction.fitness.videoproof.device.service.RegistrationChallengeService;
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeAccessClient;
 import io.github.returnaction.fitness.videoproof.preparation.repository.TaskPreparationRepository;
 import jakarta.servlet.http.HttpServletRequest;
@@ -99,6 +100,8 @@ class VideoProofSecurityIntegrationTest {
     @MockitoBean
     private DeviceRegistrationService deviceRegistrationService;
     @MockitoBean
+    private RegistrationChallengeService registrationChallengeService;
+    @MockitoBean
     private DeviceRegistrationChallengeRepository deviceRegistrationChallengeRepo;
     @MockitoBean
     private TrustedCaptureDeviceRepository trustedCaptureDeviceRepo;
@@ -167,7 +170,7 @@ class VideoProofSecurityIntegrationTest {
         assertError(send("GET", REGISTRATION_CHALLENGES, EMPTY, false, bearer), 403, "forbidden");
         assertError(send("POST", REGISTRATION_CHALLENGES, EMPTY, false, bearer), 400, "invalid_request");
         assertError(issue("invalid-uuid"), 400, "invalid_request");
-        verifyNoInteractions(deviceRegistrationService, challengeAccessClient);
+        verifyNoInteractions(registrationChallengeService, deviceRegistrationService, challengeAccessClient);
     }
 
     /** Проверяет настоящий маршрут вместо Probe и подставленный X-User-Id из request(). */
@@ -223,7 +226,7 @@ class VideoProofSecurityIntegrationTest {
         }
         HttpResponse<byte[]> response = send("POST", DEVICES, objectMapper.writeValueAsBytes(body), false, bearer);
         assertError(response, 400, "invalid_request");
-        verifyNoInteractions(deviceRegistrationService, challengeAccessClient);
+        verifyNoInteractions(registrationChallengeService, deviceRegistrationService, challengeAccessClient);
         assertThat(new String(response.body(), UTF_8)).doesNotContain(certificate, signature);
         assertThat(output.getAll()).doesNotContain(certificate, signature, bearer.substring("Bearer ".length()));
     }
@@ -249,7 +252,7 @@ class VideoProofSecurityIntegrationTest {
         UUID key = UUID.randomUUID();
         RegistrationChallengeResponse challenge = new RegistrationChallengeResponse(UUID.randomUUID(),
                 "u8T3kL9mR2wQ7xN4pZ6vH1sD5aF0jB8cE3gY7nK2qWs", Instant.parse("2026-12-14T19:05:00Z"));
-        when(deviceRegistrationService.issueRegistrationChallenge(UUID.fromString(PLAYER), key))
+        when(registrationChallengeService.issue(UUID.fromString(PLAYER), key))
                 .thenThrow(new CannotCreateTransactionException("test-database-unavailable"))
                 .thenReturn(new RegistrationChallengeResult(challenge, true))
                 .thenReturn(new RegistrationChallengeResult(challenge, false));
@@ -281,12 +284,12 @@ class VideoProofSecurityIntegrationTest {
         UUID consumed = UUID.randomUUID();
         UUID expired = UUID.randomUUID();
         UUID limited = UUID.randomUUID();
-        when(deviceRegistrationService.issueRegistrationChallenge(playerId, consumed))
+        when(registrationChallengeService.issue(playerId, consumed))
                 .thenThrow(new RegistrationChallengeConsumedException());
-        when(deviceRegistrationService.issueRegistrationChallenge(playerId, expired))
+        when(registrationChallengeService.issue(playerId, expired))
                 .thenThrow(new RegistrationChallengeExpiredException());
-        when(deviceRegistrationService.issueRegistrationChallenge(playerId, limited))
-                .thenThrow(new RegistrationRateLimitExceededException(57));
+        when(registrationChallengeService.issue(playerId, limited))
+                .thenThrow(new RegistrationRateLimitExceededException(Duration.ofSeconds(57)));
         assertError(issue(consumed.toString()), 409, "registration_challenge_consumed");
         assertError(issue(expired.toString()), 410, "registration_challenge_expired");
         HttpResponse<byte[]> response = issue(limited.toString());

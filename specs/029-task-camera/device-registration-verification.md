@@ -22,55 +22,16 @@
 
 Исключены повторный разбор типизированного UUID, повторная Bean Validation в сервисе, проверка длины собственного SHA-256, повторное вычисление отпечатка после verifier, отдельный запрос уникальности, повторная загрузка после INSERT и принудительный flush. FK гарантирует ссылку на устройство, но не гарантирует владельца, поэтому он входит в оба предиката чтения.
 
-## Основные методы
+## Разделение ответственности после ревью d301647
 
-[DeviceRegistrationService](../../services/video-proof-service/src/main/java/io/github/returnaction/fitness/videoproof/device/service/DeviceRegistrationService.java)
+[RegistrationChallengeService](../../services/video-proof-service/src/main/java/io/github/returnaction/fitness/videoproof/device/service/RegistrationChallengeService.java) выдаёт одноразовое значение и проверяет часовую квоту игрока. [DeviceRegistrationService](../../services/video-proof-service/src/main/java/io/github/returnaction/fitness/videoproof/device/service/DeviceRegistrationService.java) принимает ответ Android и проверяет ключ до открытия транзакции. [DeviceRegistrationTransactions](../../services/video-proof-service/src/main/java/io/github/returnaction/fitness/videoproof/device/service/DeviceRegistrationTransactions.java) сохраняет устройство и погашает значение в одной транзакции.
 
-```java
-    public DeviceRegistrationResult registerDevice(UUID userId, RegisterDeviceRequest request) {
-        deviceRegistrationRateLimiter.acquire(userId);
-        UUID id = request.registrationChallengeId();
-        RegistrationAttempt attempt = deviceRegistrationChallengeRepo.findForRegistration(id, userId)
-            .orElseThrow(RegistrationChallengeNotFoundException::new);
-        if (attempt.getDeviceId() != null) {
-            return replayRegistration(userId, request, attempt);
-        }
-        if (!clock.instant().isBefore(attempt.getExpiresAt())) {
-            throw new RegistrationChallengeExpiredException();
-        }
+[DeviceRegistrationReplay](../../services/video-proof-service/src/main/java/io/github/returnaction/fitness/videoproof/device/service/DeviceRegistrationReplay.java) обрабатывает два случая.
 
-        byte[] challenge = attempt.getChallenge();
-        VerifiedDeviceKey key = androidKeyAttestationVerifier.verifyRegistration(
-            id, challenge, request.decodedChain(), request.decodedSignature());
-        return deviceRegistrationTransactions.register(userId, id, challenge, key);
-    }
-```
+- Если клиент потерял ответ, сервер проверяет подпись по ключу сохранённого устройства.
+- Если другой запрос успел завершить регистрацию до получения блокировки, сервер использует уже проверенный ключ. Внутри транзакции повторной проверки сертификатов нет.
 
-[DeviceRegistrationTransactions](../../services/video-proof-service/src/main/java/io/github/returnaction/fitness/videoproof/device/service/DeviceRegistrationTransactions.java)
-
-```java
-    @Transactional
-    public DeviceRegistrationResult register(UUID userId, UUID id, byte[] challenge, VerifiedDeviceKey key) {
-        DeviceRegistrationChallengeEntity issued = deviceRegistrationChallengeRepo.lockForRegistration(
-            id, userId, challenge).orElseThrow(RegistrationChallengeNotFoundException::new);
-        if (issued.getDeviceId() != null) {
-            RegisteredDevice device = trustedCaptureDeviceRepo.findByIdAndUserId(issued.getDeviceId(), userId)
-                .orElseThrow(RegistrationChallengeNotFoundException::new);
-            return DeviceRegistrationResult.replay(device, key.fingerprint(), key.mode());
-        }
-
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        if (!now.isBefore(issued.getExpiresAt())) {
-            throw new RegistrationChallengeExpiredException();
-        }
-        UUID deviceId = UUID.randomUUID();
-        if (trustedCaptureDeviceRepo.insert(deviceId, userId, key.spki(), key.fingerprint(), key.mode().name(), now) == 0) {
-            throw new DeviceRegistrationConflictException("device_key_already_registered");
-        }
-        issued.consume(deviceId, now);
-        return DeviceRegistrationResult.created(deviceId, now);
-    }
-```
+В обоих случаях сервер сверяет владельца, отпечаток ключа, статус устройства и режим аттестации. Успешный повтор возвращает исходные deviceId и registeredAt.
 
 ## SQL и измерения
 
@@ -123,11 +84,15 @@ where id = :deviceId and user_id = :userId;
 | Файл или тип | Изменение и назначение |
 |---|---|
 | device/controller/CaptureDeviceController | Добавлен обработчик к существующему маршруту. |
-| device/dto/RegisterDeviceRequest | Новый record для JSON и декодирования. Вложенные ChallengeId и BinaryText ограничивают дополнительные формы UUID и приведение чисел или boolean к строке Jackson. |
+| device/dto/RegisterDeviceRequest | Поля запроса и декодирование Base64URL. |
+| device/dto/ChallengeIdDeserializer, BinaryTextDeserializer | Принимают полную строковую запись UUID и строки без автоматического приведения чисел или boolean. |
 | device/dto/RegisterDeviceResponse | Новый record ограничивает успешный ответ тремя полями. |
-| device/service/DeviceRegistrationService | Новый сценарий без внешней транзакции. Метод выдачи T008.1 сохранён. |
+| device/service/DeviceRegistrationService | Регистрация без внешней транзакции. |
+| device/service/RegistrationChallengeService | Выдача и повторное получение challenge по T008.1. |
 | device/service/DeviceRegistrationTransactions | Новый Spring bean задаёт границу commit после криптографии. |
-| device/service/DeviceRegistrationResult | Новый результат различает создание и повтор, объединяет правила подтверждения для двух путей. |
+| device/service/DeviceRegistrationResult | Данные ответа и признак создания. |
+| device/service/DeviceRegistrationReplay | Общие правила подтверждения повтора. |
+| device/exception/RegistrationRateLimitExceededException | Округление Retry-After вверх для обеих квот. |
 | device/service/DeviceRegistrationRateLimiter | Новый компонент хранит независимые окна JVM, вложенный Window содержит срок и число попыток. |
 | device/configuration/DeviceRegistrationProperties | Положительный лимит проверок в минуту. |
 | device/security/AndroidKeyAttestationVerifier | Общий разбор DER, подтверждение уже зарегистрированного ключа. |
@@ -195,9 +160,15 @@ Critical. Архитектор проверил границы до реализ
 
 Синтетический корень стенда использован только с изолированным local, LOCAL и отключённым отзывом. Для Java-теста строгой проверки использованы тестовое доверие, реальные алгоритмы и отдельный HTTP-сервер статусов. Google, физический Android, аппаратная защита ключа, серверная сетевая изоляция и развёртывание не проверялись. Обрыв имитировался отбрасыванием ответа после commit. Для dev и production проверены настройки доверия, полный запуск инфраструктуры этих окружений не проводился. Версия выпуска, Dockerfile, Compose и схема БД не менялись.
 
-## Сборка и объём
+## Сборка и объём исходного коммита d301647
 
 - `.\mvnw.cmd -pl services/gateway-service,services/video-proof-service -am verify` — BUILD SUCCESS за 2 мин 19 с. Temurin 25.0.5, Spring Boot 4.1.2. gRPC Contracts 5, Gateway 87, Video Proof 243, всего 335 без ошибок и пропусков. SpotBugs 4.10.5.0 во всех трёх модулях показал 0 дефектов и 0 ошибок.
 - `python -X utf8 contracts/openapi/verify_video_proof.py` — 14 операций. `python -X utf8 contracts/examples/video-proof-v1/verify.py` — 13 векторов Kotlin и Java.
 - Добавлено 12 основных и 5 тестовых Java-файлов, изменено 7 основных и 5 тестовых. В четырёх новых классах тестов и двух существующих добавлено 26 тестовых методов. В подсчёт файлов входят record, enum и интерфейсы. Вложенные типы отдельно не считаются.
 - T008.3 передана владельцу на ревью. T006, T008, T013 и 029 открыты. T008.4 не начиналась.
+
+## Повторная проверка после разделения сервисов
+
+14 декабря 2026 года. В отдельной рабочей копии прошли 335 тестов. Из них 243 проверяют Video Proof, 87 проверяют Gateway и 5 проверяют gRPC Contracts. SpotBugs не сообщил об ошибках. Проверка OpenAPI подтвердила 14 операций. Все 13 примеров подписей Kotlin и Java совпали. Новая регистрация по-прежнему выполняет четыре SQL-команды, повтор после потери ответа выполняет две. Проверены конфликт ключей, ожидание блокировки, истечение срока, откат и повтор с тем же результатом.
+
+Для этой проверки использовали локальную PostgreSQL 17.5 на отдельном порту с отдельной базой на каждый класс интеграционных тестов. Docker был недоступен. Временная копия тестов получала параметры подключения вместо запуска Testcontainers. В репозитории сохранён запуск через Testcontainers. При сборке использовались ранее сгенерированные исходники gRPC, так как в окружении не запускался protoc. Проверка двух отдельных JVM с Gateway и физического Android в этот прогон не входила.

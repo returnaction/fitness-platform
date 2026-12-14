@@ -31,8 +31,7 @@ public class DeviceRegistrationRateLimiter {
             }
             if (window.requests() >= deviceRegistrationProperties.maxRegistrationsPerMinute()) {
                 Duration wait = Duration.between(now, window.expiresAt());
-                long retryAfterSeconds = Math.ceilDiv(wait.toNanos(), TimeUnit.SECONDS.toNanos(1));
-                throw new RegistrationRateLimitExceededException(retryAfterSeconds);
+                throw new RegistrationRateLimitExceededException(wait);
             }
             return new Window(window.expiresAt(), window.requests() + 1);
         });

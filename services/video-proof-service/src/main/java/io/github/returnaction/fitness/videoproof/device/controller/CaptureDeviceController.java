@@ -6,6 +6,7 @@ import io.github.returnaction.fitness.videoproof.device.dto.RegistrationChalleng
 import io.github.returnaction.fitness.videoproof.device.service.DeviceRegistrationResult;
 import io.github.returnaction.fitness.videoproof.device.service.DeviceRegistrationService;
 import io.github.returnaction.fitness.videoproof.device.service.RegistrationChallengeResult;
+import io.github.returnaction.fitness.videoproof.device.service.RegistrationChallengeService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.CacheControl;
@@ -30,6 +31,7 @@ import java.util.UUID;
 public class CaptureDeviceController {
 
     private final DeviceRegistrationService deviceRegistrationService;
+    private final RegistrationChallengeService registrationChallengeService;
 
     /**
      * Возвращает 201 при новой выдаче и 200 при повторе с тем же ключом.
@@ -39,7 +41,7 @@ public class CaptureDeviceController {
         @AuthenticationPrincipal UUID userId,
         @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
 
-        RegistrationChallengeResult result = deviceRegistrationService.issueRegistrationChallenge(userId, idempotencyKey);
+        RegistrationChallengeResult result = registrationChallengeService.issue(userId, idempotencyKey);
         return ResponseEntity.status(result.created() ? HttpStatus.CREATED : HttpStatus.OK)
             .cacheControl(CacheControl.noStore())
             .body(result.response());
