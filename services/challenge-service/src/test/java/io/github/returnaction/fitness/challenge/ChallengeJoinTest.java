@@ -13,6 +13,7 @@ import io.github.returnaction.fitness.challenge.join.service.JoinTransactions;
 import io.github.returnaction.fitness.challenge.program.repository.ChallengeRepository;
 import io.github.returnaction.fitness.challenge.start.service.ChallengeStartService;
 import io.github.returnaction.fitness.challenge.publication.client.coins.CoinReservationClient;
+import io.github.returnaction.fitness.challenge.shared.grpc.SecureGrpcServer;
 import io.github.returnaction.fitness.challenge.shared.web.RequestIdFilter;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.*;
 import io.grpc.Status;
@@ -85,6 +86,7 @@ class ChallengeJoinTest {
     @Autowired JoinTransactions transactions;
     @Autowired ChallengeStartService startService;
     @Autowired ObjectMapper mapper;
+    @MockitoBean SecureGrpcServer secureGrpcServer;
     @MockitoBean CoinReservationClient coins;
     @MockitoBean AccountsProfileClient profiles;
     @MockitoBean ExerciseCatalogClient catalog;

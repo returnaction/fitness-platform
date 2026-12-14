@@ -16,7 +16,8 @@ start_services = partial(publication["start_services"], resume_cron="-", refund_
 def start_refund_worker(stack, coins_port=None):
     _, primary_env, directory = stack["challenge"]
     port = fixture["free_port"]()
-    env = dict(primary_env, SERVER_PORT=str(port), CHALLENGE_REFUND_CRON="*/2 * * * * *")
+    env = dict(primary_env, SERVER_PORT=str(port), CHALLENGE_GRPC_PORT=str(fixture["free_port"]()),
+               CHALLENGE_REFUND_CRON="*/2 * * * * *")
     if coins_port is not None:
         env["CHALLENGE_COINS_GRPC_PORT"] = str(coins_port)
     worker_logs = directory / "refund-worker"

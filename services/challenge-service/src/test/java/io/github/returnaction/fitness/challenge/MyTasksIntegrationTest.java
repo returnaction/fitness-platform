@@ -1,11 +1,15 @@
 package io.github.returnaction.fitness.challenge;
 
+import io.github.returnaction.fitness.challenge.access.dto.TaskAccessDecision;
+import io.github.returnaction.fitness.challenge.access.dto.TaskAccessDecision.Outcome;
+import io.github.returnaction.fitness.challenge.access.service.ChallengeTaskAccessService;
 import io.github.returnaction.fitness.challenge.discovery.client.AccountsProfileClient;
 import io.github.returnaction.fitness.challenge.discovery.dto.ParticipantProfile;
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeParticipantStatus;
 import io.github.returnaction.fitness.challenge.publication.client.catalog.ExerciseCatalogClient;
 import io.github.returnaction.fitness.challenge.publication.client.coins.CoinReservationClient;
 import io.github.returnaction.fitness.challenge.publication.dto.CreateChallengeRequest;
+import io.github.returnaction.fitness.challenge.shared.grpc.SecureGrpcServer;
 import io.github.returnaction.fitness.challenge.start.service.ChallengeStartService;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReserveCoinsForParticipationResponse;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReserveOutcome;
@@ -15,6 +19,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -61,12 +66,14 @@ class MyTasksIntegrationTest extends ChallengeHttpTestSupport {
         configureDatabase(registry, POSTGRES);
     }
 
+    @MockitoBean SecureGrpcServer secureGrpcServer;
     @MockitoBean Clock clock;
     @MockitoBean ExerciseCatalogClient catalog;
     @MockitoBean CoinReservationClient coins;
     @MockitoBean AccountsProfileClient profiles;
     @Autowired JdbcClient jdbc;
     @Autowired ChallengeStartService starts;
+    @Autowired ChallengeTaskAccessService challengeTaskAccessService;
 
     final UUID anya = UUID.randomUUID();
     final UUID borya = UUID.randomUUID();
@@ -138,6 +145,65 @@ class MyTasksIntegrationTest extends ChallengeHttpTestSupport {
 
     private JsonNode myTasks(UUID player) throws Exception {
         return discoveryPage(player, "/me/tasks");
+    }
+
+    @Test
+    void checksPublishedTaskForItsParticipantAcrossDayBoundary() throws Exception {
+        Programs programs = startBoth(DUEL_START);
+        JsonNode day = card(borya, programs.group()).at("/days/1");
+        UUID taskId = UUID.fromString(day.at("/tasks/0/taskId").asString());
+        Instant opensAt = SHARED_DEADLINE;
+        Instant deadlineAt = GROUP_DEADLINE;
+
+        assertThat(checkAccess(borya, taskId, opensAt.minusNanos(1)))
+            .contains(new TaskAccessDecision(Outcome.UNAVAILABLE, opensAt.minusNanos(1), null, null));
+        assertThat(checkAccess(anya, taskId, opensAt)).isEmpty();
+        assertThat(checkAccess(vera, taskId, opensAt))
+            .contains(new TaskAccessDecision(Outcome.ALLOWED, opensAt, deadlineAt, programs.group()));
+        assertThat(checkAccess(borya, UUID.randomUUID(), opensAt)).isEmpty();
+        assertThat(currentDay(myTasks(borya), programs.group()).at("/tasks/0/taskId").asString())
+            .isEqualTo(taskId.toString());
+        for (Instant now : List.of(opensAt, deadlineAt.minusNanos(1))) {
+            assertThat(checkAccess(borya, taskId, now))
+                .contains(new TaskAccessDecision(Outcome.ALLOWED, now, deadlineAt, programs.group()));
+        }
+        for (Instant now : List.of(deadlineAt, deadlineAt.plusNanos(1))) {
+            assertThat(checkAccess(borya, taskId, now))
+                .contains(new TaskAccessDecision(Outcome.DEADLINE_PASSED, now, null, null));
+        }
+    }
+
+    @Test
+    void refusesUnscheduledTaskBeforeAndAfterGroupCancellation() throws Exception {
+        UUID challengeId = publish(borya, MyTasksProgramFixture.group(GROUP_START.minusSeconds(300)));
+        UUID taskId = UUID.fromString(card(borya, challengeId).at("/days/0/tasks/0/taskId").asString());
+        Instant beforeStart = GROUP_START.minusSeconds(600);
+        assertThat(checkAccess(borya, taskId, beforeStart))
+            .contains(new TaskAccessDecision(Outcome.UNAVAILABLE, beforeStart, null, null));
+
+        setProgramTime(GROUP_START);
+        starts.startOrCancelChallenge(challengeId);
+        assertThat(group(discoveryPage(borya, "/me"), challengeId).get("status").asString()).isEqualTo("CANCELLED");
+        assertThat(checkAccess(borya, taskId, GROUP_START))
+            .contains(new TaskAccessDecision(Outcome.UNAVAILABLE, GROUP_START, null, null));
+    }
+
+    /** Измеряет только проверку допуска, после завершения подготовки данных. */
+    private Optional<TaskAccessDecision> checkAccess(UUID userId, UUID taskId, Instant now) {
+        setTime(now);
+        List<String> sql = new ArrayList<>();
+        Optional<TaskAccessDecision> decision;
+        CommitFaultDriver.preparedStatements.set(sql);
+        try {
+            decision = challengeTaskAccessService.checkTaskAccess(userId, taskId);
+        } finally {
+            CommitFaultDriver.preparedStatements.remove();
+        }
+        assertThat(sql).hasSize(1);
+        assertThat(sql.getFirst()).startsWithIgnoringCase("select ")
+            .contains("challenge_tasks", "challenge_days", "challenges", "challenge_participants")
+            .doesNotContain("exercise_snapshot", "target_snapshot", "for update");
+        return decision;
     }
 
     private JsonNode card(UUID player, UUID challenge) throws Exception {
@@ -325,6 +391,7 @@ class MyTasksIntegrationTest extends ChallengeHttpTestSupport {
     @EnumSource(ChallengeParticipantStatus.class)
     void filtersEachMembershipIndependently(ChallengeParticipantStatus participation) throws Exception {
         Programs programs = startBoth(DUEL_START);
+        UUID duelTask = UUID.fromString(card(borya, programs.duel()).at("/days/1/tasks/0/taskId").asString());
         // Меняем только участие Бори в дуэли. Задания группы остаются доступны.
         int updated = jdbc.sql("""
             update challenge_participants set status = ?
@@ -343,6 +410,11 @@ class MyTasksIntegrationTest extends ChallengeHttpTestSupport {
             .map(item -> UUID.fromString(item.get("challengeId").asString()))
             .toList();
         assertThat(actual).containsExactlyInAnyOrderElementsOf(expected);
+        Instant now = GROUP_START.plusSeconds(55 * 60);
+        TaskAccessDecision decision = duelVisible
+            ? new TaskAccessDecision(Outcome.ALLOWED, now, SHARED_DEADLINE, programs.duel())
+            : new TaskAccessDecision(Outcome.UNAVAILABLE, now, null, null);
+        assertThat(checkAccess(borya, duelTask, now)).contains(decision);
     }
 
     @Test

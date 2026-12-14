@@ -91,6 +91,10 @@ def start_services(container, directory, ports, environment, gateway_env, *, cat
     port = fixture["free_port"]()
     env = environment("test_challenge")
     env.update(SERVER_PORT=str(port),
+               CHALLENGE_GRPC_ADDRESS="127.0.0.1", CHALLENGE_GRPC_PORT=str(fixture["free_port"]()),
+               CHALLENGE_GRPC_CERTIFICATE=str(directory / "server.crt"),
+               CHALLENGE_GRPC_PRIVATE_KEY=str(directory / "server.key"),
+               CHALLENGE_GRPC_TRUST_CERTIFICATE=str(directory / "ca.crt"),
                CHALLENGE_CATALOG_BASE_URL=f"http://127.0.0.1:{catalog.server_port}",
                CHALLENGE_COINS_GRPC_HOST="localhost", CHALLENGE_COINS_GRPC_PORT=str(ports["coins_grpc"]),
                CHALLENGE_COINS_GRPC_CERTIFICATE=str(directory / "challenge.crt"),

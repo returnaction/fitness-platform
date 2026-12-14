@@ -7,6 +7,8 @@ from pathlib import Path
 
 
 def main():
+    if not __debug__:
+        raise RuntimeError("Run without -O so configuration checks are enabled.")
     repository = Path(__file__).resolve().parent.parent
     shell = shutil.which("pwsh") or shutil.which("powershell")
     openssl = shutil.which("openssl")
@@ -42,11 +44,35 @@ def main():
 
         initialize()
         assert env.read_bytes() == template.read_bytes()
+        challenge = service / ".env"
+        defaults = (service / ".env.example").read_bytes()
+        assert challenge.read_bytes() == defaults
+        server = ["challenge-server.crt", "challenge-server-pkcs8.key"]
+        installed = hashes()
+        for name in server:
+            (secrets / name).unlink()
+        previous = b"# existing\r\nDATABASE_PASSWORD=local=only\r\nCHALLENGE_GRPC_PORT=10093\r\n"
+        challenge.write_bytes(previous)
+        initialize()
+        upgraded = challenge.read_bytes()
+        assert upgraded.startswith(previous)
+        for line in defaults.splitlines():
+            if line.startswith(b"CHALLENGE_GRPC_") and not line.startswith(b"CHALLENGE_GRPC_PORT="):
+                assert upgraded.splitlines().count(line) == 1
+        assert upgraded.count(b"CHALLENGE_GRPC_PORT=") == 1
+        assert upgraded.count(b"DATABASE_PASSWORD=") == 1
+        issued = hashes()
+        assert all(issued[name] == value for name, value in installed.items() if name not in server)
+        assert all(name in issued for name in server)
+        for option, host in (("-verify_hostname", "localhost"), ("-verify_ip", "127.0.0.1")):
+            subprocess.run([openssl, "verify", "-CAfile", str(secrets / "ca.crt"), "-purpose", "sslserver",
+                            option, host, str(secrets / server[0])], check=True, capture_output=True)
         local = "# Тестовое окружение\r\nDATABASE_PASSWORD=local=only\r\nVIDEO_PROOF_CHALLENGE_GRPC_PORT = 10101"
         env.write_bytes(local.encode())
         initial = hashes()
         initialize()
         assert hashes() == initial
+        assert challenge.read_bytes() == upgraded
         updated = env.read_bytes()
         assert updated.startswith(local.encode() + b"\r\n")
         assert b"DATABASE_PASSWORD=replace_with_local_password" not in updated

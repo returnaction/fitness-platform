@@ -17,6 +17,22 @@ java -jar services/challenge-service/target/challenge-service-0.1.2.jar --spring
 
 Проверьте состояние процесса командой `Invoke-RestMethod http://127.0.0.1:8083/actuator/health`. Для публикации запустите также Accounts, Coins, Identity, Exercise Catalog и Gateway. Каталог должен содержать выбранные варианты, а в кошельке автора должно хватать доступных монет. [Порядок запуска сервисов](../../LOCAL-SETUP.md)
 
+## Проверка доступа к заданию
+
+При обновлении окружения запустите `.\scripts\initialize-local-env.ps1` из корня проекта.
+Для входящего gRPC [настройки CHALLENGE_GRPC_*](.env.example) задают адрес `127.0.0.1`,
+порт `9093`, серверный сертификат `secrets/challenge-server.crt`, ключ
+`secrets/challenge-server-pkcs8.key` и доверенный CA `secrets/ca.crt`.
+Эти файлы нужны при старте. Исходящие клиенты продолжают использовать `challenge-client`.
+
+[CheckTaskAccess](../../contracts/proto/challenge-task-access-v1.proto) доступен по mTLS
+только Video Proof с URI SAN `spiffe://fitness.local/video-proof-service`.
+По UUID игрока и задания Challenge одним запросом читает участие и расписание.
+Отсутствующее и чужое задание дают одинаковый `NOT_FOUND`. Успешный ответ содержит
+время решения и один из трёх [исходов](../../specs/029-task-camera/plan.md#чтение-для-подготовки).
+Только при `ALLOWED` возвращаются турнир и срок. Допуск не резервируется.
+Вызов `BeginProofUpload` запрещён.
+
 ## API для приложения
 
 Все запросы отправляются через локальный Gateway на `http://127.0.0.1:8088` с Bearer-токеном действующей сессии. [Gateway OpenAPI](../../contracts/openapi/gateway-v1.yaml) · [Схемы и примеры Challenge](../../contracts/openapi/challenge-v1.yaml)

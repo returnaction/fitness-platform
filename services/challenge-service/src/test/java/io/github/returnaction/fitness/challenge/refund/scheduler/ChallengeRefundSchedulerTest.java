@@ -13,6 +13,7 @@ import io.github.returnaction.fitness.challenge.publication.dto.CreateChallengeR
 import io.github.returnaction.fitness.challenge.publication.exception.InvalidCoinsResponseException;
 import io.github.returnaction.fitness.challenge.publication.service.ChallengePublicationService;
 import io.github.returnaction.fitness.challenge.publication.service.PublicationRequestFingerprint;
+import io.github.returnaction.fitness.challenge.shared.grpc.SecureGrpcServer;
 import io.github.returnaction.fitness.challenge.start.service.ChallengeStartService;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseOutcome;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseReservedCoinsResponse;
@@ -63,6 +64,7 @@ class ChallengeRefundSchedulerTest {
     @Autowired PublicationRequestFingerprint fingerprint;
     @Autowired ChallengeJoinService joins;
     @Autowired JdbcClient jdbc;
+    @MockitoBean SecureGrpcServer secureGrpcServer;
     @MockitoBean Clock clock;
     @MockitoBean CoinReservationClient coins;
     @MockitoBean AccountsProfileClient accounts;

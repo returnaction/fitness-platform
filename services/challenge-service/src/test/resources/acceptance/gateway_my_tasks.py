@@ -157,7 +157,8 @@ def verify(gateway, container, stack):
         worker = directory / "second"
         worker.mkdir()
         port = fixture["free_port"]()
-        env2 = dict(env, SERVER_PORT=str(port), CHALLENGE_START_CRON="*/2 * * * * *")
+        env2 = dict(env, SERVER_PORT=str(port), CHALLENGE_GRPC_PORT=str(fixture["free_port"]()),
+                    CHALLENGE_START_CRON="*/2 * * * * *")
         process = fixture["start"]("challenge-service", env2, worker, directory / "test-driver")
         fixture["await_health"](port, process, worker / "challenge-service.log")
         for _ in range(60):

@@ -78,9 +78,10 @@ Specification 029 — Task Camera remains in progress. No further development st
 
 T004 and T005 were accepted through 426783d and T006.1 through e91c6e1.
 [T006.2](specs/029-task-camera/gateway-verification.md) was accepted through 6e0ef38.
-[T006.3](specs/029-task-camera/preparation-verification.md) is verified locally
-and awaiting user review. T006 remains open.
-Do not start T007 or any other work without explicit user approval.
+[T006.3](specs/029-task-camera/preparation-verification.md) was accepted through 245d1be.
+[T007.1](specs/029-task-camera/task-access-verification.md) covers CheckTaskAccess only.
+It is verified locally and awaiting user review. T006 and T007 remain open.
+Do not start T007.2 or any other work without explicit user approval.
 
 [Completed specification 028 and Android verification](specs/028-my-tasks/verification.md).
 

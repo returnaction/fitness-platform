@@ -71,7 +71,7 @@ specs/
 
 ## Текущий статус
 
-[029 — Выполнение задания через камеру](029-task-camera/spec.md) — `in-progress`. Фронтальная камера Android и загрузка отдельных фрагментов в S3. T004, [T005](029-task-camera/minio.md) и [T006.1](029-task-camera/database-verification.md) приняты. [T006.2 — Gateway и Security Video Proof](029-task-camera/gateway-verification.md) выполнена и ожидает ревью владельца. Общая T006 открыта. [Макет камеры](029-task-camera/task-camera.html) · [План](029-task-camera/plan.md) · [Задачи](029-task-camera/tasks.md).
+[029 — Выполнение задания через камеру](029-task-camera/spec.md) — `in-progress`. Фронтальная камера Android и загрузка отдельных фрагментов в S3. T004, [T005](029-task-camera/minio.md) и [T006.1](029-task-camera/database-verification.md) приняты. [T006.2](029-task-camera/gateway-verification.md) и [T006.3](029-task-camera/preparation-verification.md) приняты. [T007.1](029-task-camera/task-access-verification.md) охватывает CheckTaskAccess. T006 и T007 открыты. [Макет камеры](029-task-camera/task-camera.html) · [План](029-task-camera/plan.md) · [Задачи](029-task-camera/tasks.md).
 
 [028 — Мои задания](028-my-tasks/spec.md) — `implemented`. [Результаты приёмки](028-my-tasks/verification.md). [Макет My Tasks](028-my-tasks/my-tasks.html) · [План](028-my-tasks/plan.md) · [Задачи](028-my-tasks/tasks.md).
 

@@ -13,6 +13,7 @@ import io.github.returnaction.fitness.challenge.program.repository.ChallengePart
 import io.github.returnaction.fitness.challenge.program.repository.ChallengeRepository;
 import io.github.returnaction.fitness.challenge.publication.client.catalog.ExerciseCatalogClient;
 import io.github.returnaction.fitness.challenge.publication.client.coins.CoinReservationClient;
+import io.github.returnaction.fitness.challenge.shared.grpc.SecureGrpcServer;
 import io.github.returnaction.fitness.challenge.start.configuration.ChallengeStartLockConfiguration;
 import io.github.returnaction.fitness.challenge.start.scheduler.ChallengeStartScheduler;
 import java.time.Clock;
@@ -71,6 +72,7 @@ class ChallengeStartServiceTest {
     @Autowired JdbcClient jdbc;
     @Autowired DataSource dataSource;
     @Autowired LockProvider locks;
+    @MockitoBean SecureGrpcServer secureGrpcServer;
     @MockitoBean Clock clock;
     @MockitoBean CoinReservationClient coins;
     @MockitoBean AccountsProfileClient profiles;

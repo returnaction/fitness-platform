@@ -7,6 +7,7 @@ import io.github.returnaction.fitness.challenge.program.repository.ChallengePart
 import io.github.returnaction.fitness.challenge.publication.client.catalog.ExerciseCatalogClient;
 import io.github.returnaction.fitness.challenge.publication.client.coins.CoinReservationClient;
 import io.github.returnaction.fitness.challenge.refund.dto.RefundForProcessing;
+import io.github.returnaction.fitness.challenge.shared.grpc.SecureGrpcServer;
 import io.github.returnaction.fitness.challenge.start.service.ChallengeStartService;
 import java.sql.Timestamp;
 import java.time.Clock;
@@ -61,6 +62,7 @@ class RefundClaimServiceTest {
     @Autowired ChallengeParticipantRepository participants;
     @Autowired TransactionTemplate tx;
     @Autowired JdbcClient jdbc;
+    @MockitoBean SecureGrpcServer secureGrpcServer;
     @MockitoBean Clock clock;
     @MockitoBean CoinReservationClient coins;
     @MockitoBean AccountsProfileClient profiles;

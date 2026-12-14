@@ -38,6 +38,13 @@ management:
       show-details: never
 
 challenge:
+  grpc:
+    address: ${CHALLENGE_GRPC_ADDRESS}
+    port: ${CHALLENGE_GRPC_PORT}
+    certificate: ${CHALLENGE_GRPC_CERTIFICATE}
+    private-key: ${CHALLENGE_GRPC_PRIVATE_KEY}
+    trust-certificate: ${CHALLENGE_GRPC_TRUST_CERTIFICATE}
+
   coins-grpc:
     host: ${CHALLENGE_COINS_GRPC_HOST}
     port: ${CHALLENGE_COINS_GRPC_PORT}
@@ -45,6 +52,7 @@ challenge:
     private-key: ${CHALLENGE_COINS_GRPC_PRIVATE_KEY}
     trust-certificate: ${CHALLENGE_COINS_GRPC_TRUST_CERTIFICATE}
     deadline-seconds: ${CHALLENGE_COINS_GRPC_DEADLINE_SECONDS}
+
   accounts-grpc:
     host: ${CHALLENGE_ACCOUNTS_GRPC_HOST}
     port: ${CHALLENGE_ACCOUNTS_GRPC_PORT}
@@ -52,6 +60,7 @@ challenge:
     private-key: ${CHALLENGE_ACCOUNTS_GRPC_PRIVATE_KEY}
     trust-certificate: ${CHALLENGE_ACCOUNTS_GRPC_TRUST_CERTIFICATE}
     deadline-seconds: ${CHALLENGE_ACCOUNTS_GRPC_DEADLINE_SECONDS}
+
   catalog:
     base-url: ${CHALLENGE_CATALOG_BASE_URL}
   resume-pending-operations:

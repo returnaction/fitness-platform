@@ -10,6 +10,7 @@ $services = @(Get-ChildItem -LiteralPath (Join-Path $root 'services') -Directory
 $certificates = @{
     'accounts-server' = 'DNS:localhost,IP:127.0.0.1'
     'coins-server' = 'DNS:localhost,IP:127.0.0.1'
+    'challenge-server' = 'DNS:localhost,IP:127.0.0.1'
     'identity-server' = 'DNS:localhost,IP:127.0.0.1'
     'identity-client' = 'URI:spiffe://fitness.local/identity-service'
     'gateway-client' = 'URI:spiffe://fitness.local/gateway-service'

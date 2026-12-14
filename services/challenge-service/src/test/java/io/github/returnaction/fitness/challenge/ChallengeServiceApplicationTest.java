@@ -20,6 +20,7 @@ import io.github.returnaction.fitness.challenge.program.repository.ChallengeCrea
 import io.github.returnaction.fitness.challenge.publication.service.*;
 import io.github.returnaction.fitness.challenge.program.snapshot.TaskSnapshot;
 import io.github.returnaction.fitness.challenge.publication.worker.PublicationRecoveryWorker;
+import io.github.returnaction.fitness.challenge.shared.grpc.SecureGrpcServer;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseOutcome;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseReason;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseReservedCoinsResponse;
@@ -94,6 +95,9 @@ import tools.jackson.databind.node.ObjectNode;
 @ActiveProfiles("test")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ChallengeServiceApplicationTest extends ChallengeHttpTestSupport {
+
+    @MockitoBean
+    private SecureGrpcServer secureGrpcServer;
 
     @MockitoBean
     private CoinReservationClient coinReservationClient;
