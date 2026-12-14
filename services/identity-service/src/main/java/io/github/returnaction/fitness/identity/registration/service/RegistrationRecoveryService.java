@@ -37,10 +37,9 @@ public class RegistrationRecoveryService {
         if (!"PENDING".equals(state.status()) || state.recoveryBlockedAt() == null) {
             throw new RecoveryConflictException("operation_not_blocked");
         }
-        int updated = repository.resume(operationId);
-        if (updated != 1)
-            throw new RecoveryConflictException("operation_busy");
+        RegistrationRecoveryState updated = repository.resume(operationId)
+                .orElseThrow(() -> new RecoveryConflictException("operation_busy"));
         repository.writeAudit(operationId, actorUserId, reason, state.lastErrorCode());
-        return repository.find(operationId, false);
+        return updated;
     }
 }

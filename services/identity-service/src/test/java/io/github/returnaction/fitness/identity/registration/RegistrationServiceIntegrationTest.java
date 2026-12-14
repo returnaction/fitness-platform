@@ -40,6 +40,7 @@ import io.github.returnaction.fitness.identity.registration.repository.UserRepos
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
@@ -457,25 +458,19 @@ class RegistrationServiceIntegrationTest {
         assertThat(blocked.version()).isGreaterThan(1);
         UUID actor = UUID.randomUUID();
         var gate = new java.util.concurrent.CountDownLatch(1);
+        Callable<String> resume = () -> {
+            gate.await();
+            try {
+                var result = recovery.resume(operation.operationId(), actor, blocked.version(), "Исправлены права сервиса");
+                assertThat(result).isEqualTo(recovery.read(operation.operationId()));
+                return "ok";
+            } catch (RecoveryConflictException error) {
+                return error.code();
+            }
+        };
         try (var executor = Executors.newFixedThreadPool(2)) {
-            var first = executor.submit(() -> {
-                gate.await();
-                try {
-                    recovery.resume(operation.operationId(), actor, blocked.version(), "Исправлены права сервиса");
-                    return "ok";
-                } catch (RecoveryConflictException error) {
-                    return error.code();
-                }
-            });
-            var second = executor.submit(() -> {
-                gate.await();
-                try {
-                    recovery.resume(operation.operationId(), actor, blocked.version(), "Исправлены права сервиса");
-                    return "ok";
-                } catch (RecoveryConflictException error) {
-                    return error.code();
-                }
-            });
+            var first = executor.submit(resume);
+            var second = executor.submit(resume);
             gate.countDown();
             assertThat(List.of(first.get(), second.get())).containsExactlyInAnyOrder("ok", "version_conflict");
         }
@@ -493,6 +488,26 @@ class RegistrationServiceIntegrationTest {
         assertThat(leases.markProfileReady(lease)).isFalse();
         assertThatThrownBy(() -> recovery.resume(operation.operationId(), actor, restored.version(), " "))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void recoveryDoesNotOverrideActiveLease() {
+        var operation = registrationService.start(UUID.randomUUID(),
+                new RegisterUserRequest("busy-" + UUID.randomUUID() + "@example.com", "a"));
+        jdbcClient.sql("""
+                UPDATE registration_operations
+                SET recovery_blocked_at = clock_timestamp(), lease_owner = :owner,
+                    lease_until = clock_timestamp() + interval '1 minute'
+                WHERE id = :id
+                """).param("owner", UUID.randomUUID()).param("id", operation.operationId()).update();
+
+        var blocked = recovery.read(operation.operationId());
+        assertThatThrownBy(() -> recovery.resume(operation.operationId(), UUID.randomUUID(), blocked.version(), "Повтор"))
+                .isInstanceOfSatisfying(RecoveryConflictException.class,
+                        error -> assertThat(error.code()).isEqualTo("operation_busy"));
+        assertThat(recovery.read(operation.operationId())).isEqualTo(blocked);
+        assertThat(jdbcClient.sql("SELECT count(*) FROM registration_recovery_audit WHERE operation_id = :id")
+                .param("id", operation.operationId()).query(Integer.class).single()).isZero();
     }
 
     @Test

@@ -24,7 +24,7 @@ public class RegistrationSessionService {
     @Transactional
     public IssuedSession create(UUID operationId, String password) {
         var row = repository.lockRegistration(operationId);
-        if (password == null || !passwordEncoder.matches(password, row.passwordHash())) {
+        if (!passwordEncoder.matches(password, row.passwordHash())) {
             throw new RegistrationConflictException("idempotency_key_conflict");
         }
         if (!"ACTIVE".equals(row.userStatus()) || !"COMPLETED".equals(row.operationStatus())) {

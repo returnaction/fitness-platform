@@ -60,6 +60,10 @@ public final class ProfileBatchProbe implements InternalConfigurator, ServerInte
             public void sendMessage(R message) {
                 var response = (ResolvePublicProfileIdsResponse) message;
                 switch (fault) {
+                    case "swapped-rows" -> super.sendMessage((R) response.toBuilder()
+                        .setItems(0, response.getItems(1))
+                        .setItems(1, response.getItems(0))
+                        .build());
                     case "missing-row" -> super.sendMessage((R) response.toBuilder().removeItems(0).build());
                     case "extra-row" -> super.sendMessage((R) response.toBuilder().addItems(response.getItems(0)).build());
                     case "wrong-id", "unknown-status", "contradictory-fields" -> {

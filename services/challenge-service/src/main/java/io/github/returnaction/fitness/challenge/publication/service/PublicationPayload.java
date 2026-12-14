@@ -2,6 +2,8 @@ package io.github.returnaction.fitness.challenge.publication.service;
 
 import io.github.returnaction.fitness.challenge.publication.dto.CreateChallengeRequest;
 import io.github.returnaction.fitness.challenge.program.snapshot.TaskSnapshot;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -14,7 +16,9 @@ public record PublicationPayload(int schemaVersion, CreateChallengeRequest progr
      * программу.
      */
     public PublicationPayload {
-        snapshots = List.copyOf(snapshots.stream().map(List::copyOf).toList());
+        var days = new ArrayList<>(snapshots);
+        days.replaceAll(List::copyOf);
+        snapshots = Collections.unmodifiableList(days);
         if (schemaVersion != 1) {
             throw new IllegalArgumentException("Unsupported publication payload version");
         }

@@ -2,6 +2,7 @@ package io.github.returnaction.fitness.identity.session.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Instant;
 import java.util.Locale;
 import org.junit.jupiter.api.Test;
 
@@ -16,6 +17,16 @@ class RefreshTokenTest {
         assertThat(parsed.id()).isEqualTo(issued.id());
         assertThat(parsed.hash()).isEqualTo(issued.hash());
         assertThat(parsed.toString()).doesNotContain(encoded.substring(37));
+    }
+
+    @Test
+    void storedHashCannotBeChangedThroughTheSourceArrayOrAccessor() {
+        byte[] source = new byte[32];
+        var state = new RefreshTokenState(source, null, null, Instant.EPOCH);
+        source[0] = 1;
+        state.hash()[1] = 2;
+
+        assertThat(state.hash()).containsOnly((byte) 0);
     }
 
     @Test

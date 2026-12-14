@@ -32,10 +32,7 @@ public final class AccessTokenClaimsValidator implements OAuth2TokenValidator<Jw
             return invalidToken();
         }
         Instant now = clock.instant();
-        if (issuedAt.isAfter(now)) {
-            return invalidToken();
-        }
-        if (!expiresAt.isAfter(issuedAt) || !expiresAt.isAfter(now)) {
+        if (issuedAt.isAfter(now) || !expiresAt.isAfter(now)) {
             return invalidToken();
         }
         Duration lifetime = Duration.between(issuedAt, expiresAt);

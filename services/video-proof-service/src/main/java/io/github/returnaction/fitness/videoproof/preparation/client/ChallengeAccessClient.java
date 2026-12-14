@@ -1,6 +1,5 @@
 package io.github.returnaction.fitness.videoproof.preparation.client;
 
-import com.google.protobuf.Timestamp;
 import com.google.protobuf.util.Timestamps;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.ChallengeTaskAccessServiceGrpc;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.CheckTaskAccessRequest;
@@ -18,7 +17,6 @@ import org.springframework.stereotype.Component;
 import java.io.File;
 import java.io.IOException;
 import java.time.Clock;
-import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -78,6 +76,8 @@ public final class ChallengeAccessClient {
                 throw new TaskNotFoundException(failure);
             }
             throw new ChallengeUnavailableException(failure);
+        } catch (IllegalArgumentException invalidTimestamp) {
+            throw new ChallengeUnavailableException(invalidTimestamp);
         }
     }
 
@@ -101,29 +101,21 @@ public final class ChallengeAccessClient {
             throw new ChallengeUnavailableException();
         }
 
-        Instant serverTime = toInstant(response.getServerTime());
         switch (response.getDecision()) {
             case ALLOWED -> {
                 if (!response.hasChallengeId() || !response.hasDeadlineAt()
-                        || !toInstant(response.getDeadlineAt()).isAfter(serverTime)) {
+                        || Timestamps.compare(response.getDeadlineAt(), response.getServerTime()) <= 0) {
                     throw new ChallengeUnavailableException();
                 }
             }
             case UNAVAILABLE, DEADLINE_PASSED -> {
-                if (response.hasDeadlineAt() || response.hasChallengeId()) {
+                if (response.hasDeadlineAt() || response.hasChallengeId()
+                        || !Timestamps.isValid(response.getServerTime())) {
                     throw new ChallengeUnavailableException();
                 }
             }
             default -> throw new ChallengeUnavailableException();
         }
         return response;
-    }
-
-    /** Instant допускает более широкий диапазон и нормализует лишние наносекунды. */
-    private static Instant toInstant(Timestamp timestamp) {
-        if (!Timestamps.isValid(timestamp)) {
-            throw new ChallengeUnavailableException();
-        }
-        return Instant.ofEpochSecond(timestamp.getSeconds(), timestamp.getNanos());
     }
 }

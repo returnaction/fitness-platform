@@ -30,9 +30,9 @@ class CoinReservationClientTest {
 
     @Test
     void rejectsMalformedReserveReplies() {
-        UUID id = UUID.randomUUID();
+        String id = UUID.randomUUID().toString();
         ReserveCoinsForParticipationResponse reserved = ReserveCoinsForParticipationResponse.newBuilder()
-            .setJoinOperationId(id.toString())
+            .setJoinOperationId(id)
             .setOutcome(ReserveOutcome.RESERVED)
             .setHoldId(UUID.randomUUID().toString())
             .build();
@@ -50,10 +50,10 @@ class CoinReservationClientTest {
 
     @Test
     void rejectsReleaseAcknowledgementsForDifferentCommandOrHold() {
-        UUID command = UUID.randomUUID();
-        UUID hold = UUID.randomUUID();
+        String command = UUID.randomUUID().toString();
+        String hold = UUID.randomUUID().toString();
         ReleaseReservedCoinsResponse released = ReleaseReservedCoinsResponse.newBuilder()
-            .setReleaseOperationId(command.toString()).setHoldId(hold.toString())
+            .setReleaseOperationId(command).setHoldId(hold)
             .setOutcome(ReleaseOutcome.RELEASED).build();
         List<ReleaseReservedCoinsResponse> replies = List.of(
             released.toBuilder().setReleaseOperationId(UUID.randomUUID().toString()).build(),

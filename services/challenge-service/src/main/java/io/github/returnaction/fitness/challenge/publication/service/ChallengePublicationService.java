@@ -82,12 +82,10 @@ public class ChallengePublicationService {
         PublicationPayload payload = preparation.validateProgramAndCollectSnapshots(request, token);
         PublicationTransactionService.Registration registration =
             transactions.savePublicationRequest(author, idempotencyKey, fingerprint, payload);
-        if (!registration.createdByThisRequest()) {
-            // Параллельный POST первым сохранил заявку и начал публикацию.
-            return publicationResult(registration.operation());
+        if (registration.existing().isPresent()) {
+            return publicationResult(registration.existing().get());
         }
-
-        return publishNewChallenge(registration.operation().getId());
+        return publishNewChallenge(registration.operationId());
     }
 
     /**

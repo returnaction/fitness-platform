@@ -42,7 +42,7 @@ public class WalletCreationGrpcService extends WalletCreationServiceGrpc.WalletC
             return;
         }
         observer.onNext(CreateWalletIfAbsentResponse.newBuilder()
-            .setUserId(userId.toString())
+            .setUserId(request.getUserId())
             .setStatus(CreationStatus.CREATION_STATUS_READY)
             .build());
         observer.onCompleted();

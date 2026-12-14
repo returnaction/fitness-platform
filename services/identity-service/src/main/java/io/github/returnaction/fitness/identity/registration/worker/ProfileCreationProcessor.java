@@ -8,7 +8,6 @@ import io.grpc.StatusRuntimeException;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /** Обрабатывает одну уже арендованную операцию без транзакции во время gRPC. */
 @Component
@@ -19,9 +18,6 @@ public class ProfileCreationProcessor {
     private final RegistrationLeaseRepository leases;
 
     public void process(RegistrationLease lease) {
-        if (TransactionSynchronizationManager.isActualTransactionActive()) {
-            throw new IllegalStateException("Network creation must not run inside a transaction");
-        }
         try {
             client.createProfileIfAbsent(UUID.randomUUID(), lease.operationId(), lease.userId());
             leases.markProfileReady(lease);
