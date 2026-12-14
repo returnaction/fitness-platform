@@ -75,6 +75,8 @@ specs/
 
 [030 — Упрощение микросервисов](030-service-simplification/spec.md) — `in-progress`. Изменения T001–T015 включены в `53-challenge-drafts-spec`. T016 отложена, T017 открыта. [План](030-service-simplification/plan.md) · [Задачи](030-service-simplification/tasks.md) · [Проверки](030-service-simplification/verification.md).
 
+[031 — Сборка видео из фрагментов и сохранение в S3](031-video-assembly/spec.md) — `draft`. [План](031-video-assembly/plan.md) · [Задачи](031-video-assembly/tasks.md).
+
 [028 — Мои задания](028-my-tasks/spec.md) — `implemented`. [Результаты приёмки](028-my-tasks/verification.md). [Макет My Tasks](028-my-tasks/my-tasks.html) · [План](028-my-tasks/plan.md) · [Задачи](028-my-tasks/tasks.md).
 
 [027 — Автоматический старт челленджа](027-automatic-challenge-start/spec.md) — `implemented`. T001–T010 завершены. [Проверки через Gateway и приёмка на Samsung](027-automatic-challenge-start/verification.md).
