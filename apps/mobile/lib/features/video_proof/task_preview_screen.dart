@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show min;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -98,43 +99,63 @@ class _TaskPreviewScreenState extends State<TaskPreviewScreen>
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(widget.title, overflow: TextOverflow.ellipsis)),
     body: SafeArea(
+      child: LayoutBuilder(
+        builder: (context, bounds) {
+          final wide = bounds.maxWidth > bounds.maxHeight;
+          // Keep the same AndroidView when the window changes shape.
+          return Flex(
+            direction: wide ? Axis.horizontal : Axis.vertical,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: _camera()),
+              SizedBox(
+                width: wide ? min(bounds.maxWidth / 3, 320.0) : null,
+                height: wide ? null : min(bounds.maxHeight / 3, 180.0),
+                child: _controls(context),
+              ),
+            ],
+          );
+        },
+      ),
+    ),
+  );
+
+  Widget _camera() => ColoredBox(
+    color: Colors.black,
+    child: Stack(
+      fit: StackFit.expand,
+      children: [
+        AndroidView(
+          viewType: _viewType,
+          creationParamsCodec: const StandardMessageCodec(),
+          creationParams: {'maxDurationSeconds': widget.maxDurationSeconds},
+          onPlatformViewCreated: _startPreview,
+        ),
+        if (!_ready) const Center(child: CircularProgressIndicator()),
+      ],
+    ),
+  );
+
+  Widget _controls(BuildContext context) => Center(
+    child: SingleChildScrollView(
+      padding: const EdgeInsets.all(12),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
           Text(
             widget.goal,
             style: Theme.of(context).textTheme.titleMedium,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
           ),
-          Expanded(
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                AndroidView(
-                  viewType: _viewType,
-                  creationParamsCodec: const StandardMessageCodec(),
-                  creationParams: {
-                    'maxDurationSeconds': widget.maxDurationSeconds,
-                  },
-                  onPlatformViewCreated: _startPreview,
-                ),
-                if (!_ready) const Center(child: CircularProgressIndicator()),
-              ],
+          if (_ready) ...[
+            const SizedBox(height: 8),
+            const Text(
+              'Keep your whole body in the frame.',
+              textAlign: TextAlign.center,
             ),
-          ),
-          if (_ready)
-            const Padding(
-              padding: EdgeInsets.all(12),
-              child: Column(
-                children: [
-                  Text(
-                    'Keep your whole body in the frame.',
-                    textAlign: TextAlign.center,
-                  ),
-                  FilledButton(onPressed: null, child: Text('Start recording')),
-                ],
-              ),
-            ),
+            const SizedBox(height: 8),
+            const FilledButton(onPressed: null, child: Text('Start recording')),
+          ],
         ],
       ),
     ),

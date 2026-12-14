@@ -15,6 +15,9 @@ import 'package:fitness_app/features/challenges/my_tasks_controller.dart';
 import 'package:fitness_app/core/security/durable_secure_storage.dart';
 import 'package:fitness_app/features/video_proof/registration_preparation.dart';
 import 'package:fitness_app/features/video_proof/registration_requests.dart';
+import 'package:fitness_app/features/video_proof/task_preparation.dart'
+    show TaskNotice;
+import 'package:fitness_app/features/video_proof/task_preview_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -935,6 +938,77 @@ void main() {
       expect(find.text('This task is no longer available.'), findsOneWidget);
     });
 
+    testWidgets('T009 keeps the same preview visible when the window shrinks', (
+      tester,
+    ) async {
+      await open(tester);
+      await tester.tap(start);
+      await tester.pumpAndSettle();
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetPadding);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+      final view = find.byType(AndroidView);
+      for (final (width, height, scale) in [
+        (360.0, 800.0, 1.0),
+        (640.0, 320.0, 1.0),
+        (440.0, 240.0, 1.3),
+        (800.0, 220.0, 2.0),
+        (360.0, 800.0, 2.0),
+      ]) {
+        tester.view.physicalSize = Size(width, height);
+        tester.view.padding = const FakeViewPadding(top: 24, bottom: 16);
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        final frame = tester.getRect(view);
+        final availableHeight = height - 24 - 16 - kToolbarHeight;
+        expect(frame.width, greaterThanOrEqualTo(width * 0.6));
+        expect(frame.height, greaterThanOrEqualTo(availableHeight * 0.6));
+        await tester.ensureVisible(preview);
+        await tester.pumpAndSettle();
+        expect(frame.overlaps(tester.getRect(preview)), isFalse);
+        expect(tester.getCenter(preview).dy, lessThan(height - 16));
+      }
+      expect(durations, [600]);
+      expect(disposed, isEmpty);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(disposed, hasLength(1));
+    });
+
+    testWidgets('T009 waits exactly ten seconds for the first frame', (
+      tester,
+    ) async {
+      await open(tester);
+      firstFrame = Completer<void>();
+      final route = MaterialPageRoute<TaskNotice>(
+        builder: (_) => const TaskPreviewScreen(
+          title: 'Duel with Anna',
+          goal: 'Push-ups · 20 reps',
+          maxDurationSeconds: 600,
+        ),
+      );
+      // Anchor the fake clock to the first build, independently of registration.
+      final result = Navigator.of(tester.element(start)).push(route);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 9999));
+      expect(durations, [600]);
+      expect(route.isCurrent, isTrue);
+      expect(disposed, isEmpty);
+      expect(preview, findsNothing);
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(route.isCurrent, isFalse);
+      await tester.pumpAndSettle();
+      expect((await result)?.message, contains('720p front camera'));
+      expect(disposed, hasLength(1));
+      firstFrame!.complete();
+      await tester.pumpAndSettle();
+      expect(preview, findsNothing);
+    });
+
     testWidgets('T009 missing first frame disposes the view before retry', (
       tester,
     ) async {
@@ -947,6 +1021,12 @@ void main() {
       firstFrame!.complete();
       await tester.pumpAndSettle();
       expect(preview, findsNothing);
+      await tester.ensureVisible(start);
+      await tester.tap(start);
+      await tester.pumpAndSettle();
+      expect(preview, findsOneWidget);
+      expect(durations, [600, 600]);
+      expect(gateway.posts, hasLength(1));
     });
 
     testWidgets('T009 storage failure, retry and loss of camera', (

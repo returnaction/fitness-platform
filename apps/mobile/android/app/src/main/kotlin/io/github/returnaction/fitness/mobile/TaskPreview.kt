@@ -50,7 +50,7 @@ private class TaskPreview(
     private val channel: MethodChannel,
     private val duration: Int?,
 ) : PlatformView, TextureView.SurfaceTextureListener, LifecycleEventObserver {
-    private val texture = TextureView(context)
+    private val texture = TextureView(context).apply { isOpaque = false }
     private val main = Handler(Looper.getMainLooper())
     private val size = Size(1280, 720)
     private var sensorOrientation = 0
@@ -175,12 +175,11 @@ private class TaskPreview(
         val height = texture.height.toFloat()
         if (width <= 0 || height <= 0) return
         val rotation = (activity.window.decorView.display?.rotation ?: Surface.ROTATION_0) * 90
-        // TextureView already applies sensor orientation. Compensate display rotation and crop to fill.
+        // TextureView already applies sensor orientation. Keep the entire buffer visible.
         val sideways = sensorOrientation % 180 != 0
         val bufferWidth = if (sideways) size.height else size.width
         val bufferHeight = if (sideways) size.width else size.height
-        val scale = if (rotation % 180 == 0) maxOf(width / bufferWidth, height / bufferHeight)
-            else maxOf(height / bufferWidth, width / bufferHeight)
+        val scale = previewScale(width, height, bufferWidth, bufferHeight, rotation)
         texture.setTransform(Matrix().apply {
             setScale(scale * bufferWidth / width, scale * bufferHeight / height, width / 2, height / 2)
             postRotate(-rotation.toFloat(), width / 2, height / 2)
@@ -233,4 +232,17 @@ private class TaskPreview(
         texture.surfaceTextureListener = null
         close(PreviewFailure.CAMERA_UNAVAILABLE)
     }
+}
+
+// A quarter turn swaps the axes available to the sensor-oriented buffer.
+internal fun previewScale(
+    width: Float,
+    height: Float,
+    bufferWidth: Int,
+    bufferHeight: Int,
+    rotationDegrees: Int,
+): Float = if (rotationDegrees % 180 == 0) {
+    minOf(width / bufferWidth, height / bufferHeight)
+} else {
+    minOf(height / bufferWidth, width / bufferHeight)
 }
