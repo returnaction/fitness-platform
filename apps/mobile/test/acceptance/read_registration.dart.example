@@ -1,0 +1,60 @@
+// Test-only entrypoint for the isolated T008.6 APK. Build from apps/mobile
+// with applicationId io.github.returnaction.fitness.mobile.t0086 in a copy:
+// Copy this template to test/acceptance/read_registration.dart in that copy.
+// flutter pub add --dev crypto:3.0.8
+// flutter build apk --debug --dart-define=API_BASE_URL=http://127.0.0.1:8088 -t test/acceptance/read_registration.dart
+// Install with adb -s <id> install -r on that same package. Before launching, stream
+// JSON via adb -s <id> shell -T run-as <test package> into files/t0086-expected.json.
+// Map test account UUIDs to {registrationChallengeId, deviceSha256}, where
+// deviceSha256 is lowercase hex of SHA-256 over the UTF-8 deviceId.
+// Remove the fixture and restore the original test APK with install -r.
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:fitness_app/features/video_proof/registration_store.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final container = ProviderContainer();
+  bool pass = false;
+  String stage = 'fixture';
+  try {
+    final path = File(
+      '/data/data/io.github.returnaction.fitness.mobile.t0086/files/t0086-expected.json',
+    );
+    final expectations = jsonDecode(await path.readAsString()) as Map;
+    final store = RegistrationStore(
+      container.read(registrationStorageProvider),
+    );
+    var count = 0;
+    for (final entry in expectations.entries) {
+      stage = 'store';
+      final result = await store.read(entry.key as String);
+      stage = 'check';
+      if (result is RegisteredDevice &&
+          sha256.convert(utf8.encode(result.deviceId)).toString() ==
+              entry.value['deviceSha256'] &&
+          result.registrationChallengeId ==
+              entry.value['registrationChallengeId']) {
+        count++;
+      }
+    }
+    pass = count > 0 && count == expectations.length;
+  } catch (_) {
+    pass = false;
+  } finally {
+    container.dispose();
+  }
+  runApp(
+    MaterialApp(
+      home: Scaffold(
+        body: Center(
+          child: Text(pass ? 'Bindings PASS' : 'Bindings FAIL $stage'),
+        ),
+      ),
+    ),
+  );
+}

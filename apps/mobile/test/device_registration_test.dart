@@ -738,6 +738,67 @@ void main() {
       await tester.ensureVisible(start);
     }
 
+    testWidgets('P23 unavailable Video Proof stops before permissions and allows retry', (
+      tester,
+    ) async {
+      gateway.preparation = () => failure(502, 'upstream_unavailable');
+      await open(tester);
+      await tester.tap(start);
+      await tester.pumpAndSettle();
+      expect(find.text('Could not prepare this task. Try again.'), findsOneWidget);
+      expect(permissionCalls, 0);
+      expect(gateway.requests, hasLength(1));
+
+      gateway.preparation = () => action('PREVIEW');
+      await tester.ensureVisible(start);
+      await tester.tap(start);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Device registered'), findsOneWidget);
+      expect(permissionCalls, 1);
+      expect(gateway.posts, hasLength(1));
+    });
+
+    for (final (status, code, message) in [
+      (422, 'device_attestation_failed', 'Device verification failed.'),
+      (429, 'registration_rate_limit_exceeded', 'Try again in 17 seconds.'),
+    ]) {
+      testWidgets('P24 P27 show $code and preserve pending on reopening', (
+        tester,
+      ) async {
+        gateway.register = (_) => response(status, {
+          'error': {'code': code},
+        }, retry: status == 429 ? 17 : null);
+        await open(tester);
+        await tester.tap(start);
+        await tester.pumpAndSettle();
+        expect(find.text(message), findsOneWidget);
+        expectPrivate(disk.record, command);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Open'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(start);
+        await tester.tap(start);
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Device registered'), findsNothing);
+        if (status == 429) {
+          expect(
+            find.textContaining(RegExp(r'^Try again in ([1-9]|1[0-7]) seconds\.$')),
+            findsOneWidget,
+          );
+          final reads = gateway.requests.where(
+            (r) => r.method == 'GET' &&
+                r.path == '/api/v1/video-proof/tasks/$taskId/preparation',
+          );
+          expect(reads, hasLength(2));
+        }
+        expect(gateway.issuanceKeys, hasLength(1));
+        expect(generated, hasLength(1));
+        expect(gateway.posts, hasLength(status == 429 ? 1 : 2));
+        expectPrivate(gateway.posts.last.data, command);
+      });
+    }
+
     for (final (code, message) in [
       ('proof_upload_denied', 'The upload was denied.'),
       ('integrity_check_failed', 'The video failed the integrity check.'),
