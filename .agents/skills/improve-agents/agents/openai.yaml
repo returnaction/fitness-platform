@@ -1,0 +1,6 @@
+interface:
+  display_name: "Улучшить работу агентов"
+  short_description: "Разобрать пропуски ревью и проверить правила команды"
+  default_prompt: "$improve-agents <номер спецификации> <ID задачи> — разбери выводы ревью и предложи улучшения без правок."
+policy:
+  allow_implicit_invocation: false
