@@ -23,12 +23,8 @@ public class GatewayErrorController implements ErrorController {
     @RequestMapping("/error")
     ResponseEntity<ApiErrorResponse> error(HttpServletRequest request) {
         Object failure = request.getAttribute(RequestDispatcher.ERROR_EXCEPTION);
-        boolean timeout = false;
-        for (Throwable current = failure instanceof Throwable throwable
-                ? throwable
-                : null; current != null; current = current.getCause()) {
-            timeout |= current instanceof SocketTimeoutException;
-        }
+        boolean timeout = failure instanceof Throwable throwable
+                && TransportFailure.causedBy(throwable, SocketTimeoutException.class);
         int status = timeout ? 504 : 500;
         if (timeout) {
             DeadlineHttp11Protocol.stopReadingRequest();

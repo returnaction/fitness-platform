@@ -10,7 +10,7 @@ public final class RequestIdResolver {
 
     public static String getOrCreate(HttpServletRequest request) {
         Object existing = request.getAttribute(RequestIdFilter.REQUEST_ID_ATTRIBUTE);
-        if (existing instanceof String requestId && !requestId.isBlank()) {
+        if (existing instanceof String requestId) {
             return requestId;
         }
         String requestId = UUID.randomUUID().toString();

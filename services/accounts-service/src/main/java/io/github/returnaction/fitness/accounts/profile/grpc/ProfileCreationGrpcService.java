@@ -45,7 +45,7 @@ public final class ProfileCreationGrpcService extends ProfileCreationServiceGrpc
             return;
         }
 
-        sendReady(observer, userId);
+        sendReady(observer, request.getUserId());
     }
 
     private UUID userIdFrom(CreateProfileIfAbsentRequest request) {
@@ -62,9 +62,9 @@ public final class ProfileCreationGrpcService extends ProfileCreationServiceGrpc
         return uuid;
     }
 
-    private void sendReady(StreamObserver<CreateProfileIfAbsentResponse> observer, UUID userId) {
+    private void sendReady(StreamObserver<CreateProfileIfAbsentResponse> observer, String userId) {
         observer.onNext(CreateProfileIfAbsentResponse.newBuilder()
-                .setUserId(userId.toString())
+                .setUserId(userId)
                 .setStatus(CreationStatus.CREATION_STATUS_READY)
                 .build());
         observer.onCompleted();

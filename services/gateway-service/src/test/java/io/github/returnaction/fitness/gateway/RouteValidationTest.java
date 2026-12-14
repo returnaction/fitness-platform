@@ -18,15 +18,12 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
-import io.github.returnaction.fitness.gateway.configuration.properties.UpstreamProperties;
 import io.github.returnaction.fitness.gateway.routing.GatewayRoute;
 import io.github.returnaction.fitness.gateway.routing.GatewayRouteCatalog;
 import io.github.returnaction.fitness.gateway.routing.GatewayRouteValidator;
 import io.github.returnaction.fitness.gateway.routing.RouteAccessPolicy;
-import io.github.returnaction.fitness.gateway.routing.UpstreamId;
 import io.github.returnaction.fitness.gateway.security.jwks.JwksInitializer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -178,29 +175,14 @@ class RouteValidationTest {
     }
 
     @Test
-    void catalogValidationRejectsEmptyDuplicateAndMissingUpstream() {
-        var upstreams = new UpstreamProperties(
-                Map.of(UpstreamId.IDENTITY, new UpstreamProperties.Settings(URI.create("http://localhost:1")),
-                        UpstreamId.ACCOUNT, new UpstreamProperties.Settings(URI.create("http://localhost:2")),
-                        UpstreamId.COINS, new UpstreamProperties.Settings(URI.create("http://localhost:3")),
-                        UpstreamId.CHALLENGE, new UpstreamProperties.Settings(URI.create("http://localhost:5")),
-                        UpstreamId.VIDEO_PROOF, new UpstreamProperties.Settings(URI.create("http://localhost:6")),
-                        UpstreamId.EXERCISE_CATALOG, new UpstreamProperties.Settings(URI.create("http://localhost:4"))));
+    void catalogValidationRejectsEmptyAndDuplicateRoutes() {
         var routes = GatewayRouteCatalog.routes();
-        GatewayRouteValidator.validate(routes, upstreams);
-        var missingAccountUpstreams = new UpstreamProperties(Map.of(UpstreamId.IDENTITY,
-                new UpstreamProperties.Settings(URI.create("http://localhost:1"))));
-        assertThatThrownBy(() -> GatewayRouteValidator.validate(routes, missingAccountUpstreams))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("ACCOUNT");
+        GatewayRouteValidator.validate(routes);
         var emptyRoutes = List.<GatewayRoute>of();
-        assertThatThrownBy(() -> GatewayRouteValidator.validate(emptyRoutes, upstreams))
+        assertThatThrownBy(() -> GatewayRouteValidator.validate(emptyRoutes))
                 .isInstanceOf(IllegalStateException.class);
         var duplicatedRoutes = List.of(routes.getFirst(), routes.getFirst());
-        assertThatThrownBy(() -> GatewayRouteValidator.validate(duplicatedRoutes, upstreams))
-                .isInstanceOf(IllegalStateException.class);
-        var emptyUpstreams = new UpstreamProperties(Map.of());
-        assertThatThrownBy(() -> GatewayRouteValidator.validate(routes, emptyUpstreams))
+        assertThatThrownBy(() -> GatewayRouteValidator.validate(duplicatedRoutes))
                 .isInstanceOf(IllegalStateException.class);
     }
 

@@ -103,8 +103,7 @@ public class ApiExceptionHandler {
     ResponseEntity<ApiErrorResponse> handleCoinsUnavailable(CoinsUnavailableException exception,
                                                             HttpServletRequest request) {
 
-        Throwable cause = exception.getCause();
-        String reason = cause == null ? "unknown" : cause.getClass().getSimpleName();
+        String reason = exception.getCause().getClass().getSimpleName();
 
         log.warn("Coins service temporarily unavailable, request_id={}, reason={}", requestId(request), reason);
 

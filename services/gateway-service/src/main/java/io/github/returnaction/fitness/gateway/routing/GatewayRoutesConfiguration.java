@@ -21,7 +21,7 @@ public class GatewayRoutesConfiguration {
     @Bean
     RouterFunction<ServerResponse> gatewayRoutes(UpstreamProperties upstreams) {
         List<GatewayRoute> routes = GatewayRouteCatalog.routes();
-        GatewayRouteValidator.validate(routes, upstreams);
+        GatewayRouteValidator.validate(routes);
         return routes.stream()
                 .map(definition -> createRoute(definition, upstreams))
                 .reduce((left, right) -> left.and(right))
