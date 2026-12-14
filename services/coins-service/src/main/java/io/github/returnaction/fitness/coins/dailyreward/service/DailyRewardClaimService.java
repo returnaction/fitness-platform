@@ -13,7 +13,6 @@ import org.springframework.orm.jpa.JpaSystemException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.CannotCreateTransactionException;
 
-import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -41,10 +40,6 @@ public class DailyRewardClaimService {
     private final DailyRewardClaimTransactionService dailyRewardClaimTransactionService;
 
     public DailyRewardClaimResponse claim(UUID userId, UUID idempotencyKey) {
-
-        Objects.requireNonNull(userId, "userId");
-        Objects.requireNonNull(idempotencyKey, "idempotencyKey");
-
         try {
             // Шаг 1. Ищем сохранённый результат запроса по пользователю и ключу идемпотентности.
             Optional<DailyRewardRequestEntity> existingRequest =

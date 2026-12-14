@@ -35,18 +35,6 @@ public class CoinStakeOperationEntity {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
-    public CoinStakeOperationEntity(CoinStakeOperationId operationId,
-                                    UUID challengeId,
-                                    byte[] requestHash,
-                                    String result,
-                                    Instant createdAt) {
-        this.operationId = operationId;
-        this.challengeId = challengeId;
-        this.requestHash = requestHash.clone();
-        this.result = result;
-        this.createdAt = createdAt;
-    }
-
     public byte[] getRequestHash() {
         return requestHash.clone();
     }

@@ -39,17 +39,6 @@ class DailyRewardClaimServiceTest {
     }
 
     @Test
-    void rejectsNullKeyBeforeReadingDatabase() {
-        UUID userId = UUID.randomUUID();
-
-        assertThatThrownBy(() -> service.claim(userId, null))
-            .isInstanceOf(NullPointerException.class)
-            .hasMessage("idempotencyKey");
-
-        verifyNoInteractions(requests, transactionService);
-    }
-
-    @Test
     void mapsPreCheckConnectionFailureToUnavailable() {
         UUID userId = UUID.randomUUID();
         var failure = new DataAccessResourceFailureException("private diagnostics");

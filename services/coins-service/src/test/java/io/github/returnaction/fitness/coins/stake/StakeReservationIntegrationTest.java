@@ -13,6 +13,7 @@ import io.github.returnaction.fitness.coins.stake.service.StakeReleaseService;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseReason;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseOutcome;
 import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReleaseReservedCoinsResponse;
+import io.github.returnaction.fitness.contracts.coins.challenge.reservations.v1.ReserveCoinsForParticipationResponse;
 import io.github.returnaction.fitness.coins.shared.grpc.SecureGrpcServer;
 import jakarta.persistence.EntityManager;
 import java.util.UUID;
@@ -111,6 +112,29 @@ class StakeReservationIntegrationTest {
             select count(*) from coin_ledger_entries where operation_id=:id
             and entry_type='CHALLENGE_STAKE_RELEASE' and available_delta=10 and locked_delta=-10
             """, release)).isEqualTo(1L);
+    }
+
+    @Test
+    void replayOfPreviousJoinAndRefundLeavesNewReservationIntact() {
+        createWallet(30);
+        ReserveCoinsForParticipationResponse first = service.reserve(operation, user, challenge, 10);
+        UUID firstHold = UUID.fromString(first.getHoldId());
+        UUID refundId = UUID.randomUUID();
+        ReleaseReservedCoinsResponse refund = releaseService.release(
+            refundId, firstHold, challenge, ReleaseReason.JOIN_NOT_CONFIRMED);
+
+        ReserveCoinsForParticipationResponse second = service.reserve(UUID.randomUUID(), user, challenge, 10);
+        assertThat(second.getOutcome()).isEqualTo(RESERVED);
+        assertThat(second.getHoldId()).isNotEqualTo(first.getHoldId());
+
+        assertThat(service.reserve(operation, user, challenge, 10)).isEqualTo(first);
+        assertThat(releaseService.release(refundId, firstHold, challenge, ReleaseReason.JOIN_NOT_CONFIRMED))
+            .isEqualTo(refund);
+        assertBalances(20, 10);
+        assertThat(value("select status from coin_holds where id=:id", firstHold)).isEqualTo("RELEASED");
+        assertThat(value("select status from coin_holds where id=:id", UUID.fromString(second.getHoldId())))
+            .isEqualTo("ACTIVE");
+        assertThat(value("select count(*) from coin_ledger_entries where challenge_id=:id", challenge)).isEqualTo(3L);
     }
 
     @Test

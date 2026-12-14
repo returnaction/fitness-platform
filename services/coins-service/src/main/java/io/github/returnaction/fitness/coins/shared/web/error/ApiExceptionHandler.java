@@ -18,7 +18,6 @@ import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
-import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -46,19 +45,6 @@ public class ApiExceptionHandler {
         })
     ResponseEntity<ApiErrorResponse> handleInvalidRequest(HttpServletRequest request) {
         return response(HttpStatus.BAD_REQUEST, "invalid_request", "Check the request format.", List.of(), request);
-    }
-
-    // Тело прочитано, но поля не прошли валидацию. Значения полей и тексты исключений не возвращаем.
-    @ExceptionHandler(MethodArgumentNotValidException.class)
-    ResponseEntity<ApiErrorResponse> handleValidation(MethodArgumentNotValidException exception,
-                                                      HttpServletRequest request) {
-        var details = exception.getBindingResult()
-            .getFieldErrors()
-            .stream()
-            .map(field -> new ApiErrorResponse.ErrorDetail(field.getField(), validationCode(field.getCode())))
-            .toList();
-        return response(HttpStatus.UNPROCESSABLE_CONTENT, "validation_error", "Check the submitted data.", details,
-            request);
     }
 
     @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
@@ -147,17 +133,6 @@ public class ApiExceptionHandler {
 
         return response(HttpStatus.INTERNAL_SERVER_ERROR, "internal_error", "Unexpected server error.", List.of(),
             request);
-    }
-
-    private String validationCode(String constraint) {
-        return switch (constraint) {
-            case "NotNull", "NotBlank", "NotEmpty", "required" -> "required";
-            case "Size", "invalid_length" -> "invalid_length";
-            case "Pattern", "Email", "invalid_format" -> "invalid_format";
-            case "Min", "Max", "DecimalMin", "DecimalMax", "Positive", "PositiveOrZero", "Negative", "NegativeOrZero",
-                 "out_of_range" -> "out_of_range";
-            case null, default -> "invalid_value";
-        };
     }
 
     private ResponseEntity<ApiErrorResponse> response(HttpStatus status,

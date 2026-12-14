@@ -41,11 +41,4 @@ public class CoinStakeSetEntity {
 
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
-
-    public CoinStakeSetEntity(UUID challengeId, Instant now) {
-        this.challengeId = challengeId;
-        this.state = CoinStakeSetState.OPEN;
-        this.createdAt = now;
-        this.updatedAt = now;
-    }
 }

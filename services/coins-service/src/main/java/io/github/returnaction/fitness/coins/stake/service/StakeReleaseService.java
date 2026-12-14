@@ -1,15 +1,12 @@
 package io.github.returnaction.fitness.coins.stake.service;
 
 import io.github.returnaction.fitness.coins.stake.entity.CoinHoldEntity;
-import io.github.returnaction.fitness.coins.stake.entity.CoinStakeOperationEntity;
 import io.github.returnaction.fitness.coins.stake.entity.CoinStakeOperationId;
 import io.github.returnaction.fitness.coins.stake.entity.CoinStakeOperationKind;
 import io.github.returnaction.fitness.coins.stake.exception.StakeHoldChallengeMismatchException;
 import io.github.returnaction.fitness.coins.stake.exception.StakeHoldNotFoundException;
 import io.github.returnaction.fitness.coins.stake.exception.StakeHoldNotReleasableException;
-import io.github.returnaction.fitness.coins.stake.exception.StakeOperationConflictException;
 import io.github.returnaction.fitness.coins.stake.repository.CoinHoldRepository;
-import io.github.returnaction.fitness.coins.stake.repository.CoinStakeOperationRepository;
 import io.github.returnaction.fitness.coins.wallet.entity.LedgerEntryEntity;
 import io.github.returnaction.fitness.coins.wallet.entity.LedgerEntryType;
 import io.github.returnaction.fitness.coins.wallet.entity.WalletEntity;
@@ -23,26 +20,18 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.node.ObjectNode;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.Arrays;
 import java.util.Optional;
 import java.util.UUID;
-
 
 /** Возвращает ранее зарезервированную ставку пользователю. */
 @Service
 @RequiredArgsConstructor
 public class StakeReleaseService {
 
-    private final CoinStakeOperationRepository operationRepository;
-    private final ObjectMapper objectMapper;
+    private final StakeOperationService stakeOperationService;
     private final LedgerEntryRepository ledgerEntryRepository;
     private final CoinHoldRepository holdRepository;
     private final WalletRepository walletRepository;
@@ -63,22 +52,18 @@ public class StakeReleaseService {
                                                 UUID holdId,
                                                 UUID challengeId,
                                                 ReleaseReason reason) {
-        if (reason == null || reason == ReleaseReason.RELEASE_REASON_UNSPECIFIED
-            || reason == ReleaseReason.UNRECOGNIZED) {
-            throw new IllegalArgumentException("A valid release reason is required");
-        }
-        byte[] requestHash = releaseRequestHash(holdId, challengeId, reason);
-        Optional<ReleaseReservedCoinsResponse> previous = findPreviousReleaseResult(releaseOperationId, requestHash);
-
+        CoinStakeOperationId operationId = new CoinStakeOperationId(CoinStakeOperationKind.RELEASE, releaseOperationId);
+        byte[] requestHash = stakeOperationService.requestHash(holdId + ":" + challengeId + ":" + reason.name());
+        Optional<JsonNode> previous = stakeOperationService.findResult(operationId, requestHash);
         if (previous.isPresent()) {
-            return previous.get();
+            return readReleaseResult(previous.get());
         }
 
         WalletEntity wallet = lockWalletForHold(holdId);
         // Параллельный возврат мог завершиться, пока мы ждали блокировку кошелька.
-        previous = findPreviousReleaseResult(releaseOperationId, requestHash);
+        previous = stakeOperationService.findResult(operationId, requestHash);
         if (previous.isPresent()) {
-            return previous.get();
+            return readReleaseResult(previous.get());
         }
 
         CoinHoldEntity hold = lockHoldForChallenge(holdId, challengeId);
@@ -88,8 +73,8 @@ public class StakeReleaseService {
         }
         wallet.releaseReserved(hold.getAmount(), now);
 
-        ReleaseReservedCoinsResponse response = releasedResponse(releaseOperationId, holdId);
-        saveReleaseResult(releaseOperationId, challengeId, requestHash, response);
+        ReleaseReservedCoinsResponse response = releasedResponse(releaseOperationId.toString(), holdId.toString());
+        stakeOperationService.saveRelease(operationId, challengeId, requestHash, response);
         recordStakeRelease(hold, releaseOperationId, now);
         return response;
     }
@@ -112,71 +97,22 @@ public class StakeReleaseService {
         return hold;
     }
 
-    private void saveReleaseResult(UUID releaseOperationId, UUID challengeId, byte[] requestHash,
-                                   ReleaseReservedCoinsResponse response) {
-        if (operationRepository.insertResultIfAbsent(
-            CoinStakeOperationKind.RELEASE.name(), releaseOperationId, challengeId,
-            requestHash, releaseResultJson(response)) == 0) {
-            throw new StakeOperationConflictException();
-        }
-    }
-
-    /**
-     * Собирает ответ для Challenge после успешного возврата ставки.
-     */
-    private ReleaseReservedCoinsResponse releasedResponse(UUID releaseOperationId, UUID holdId) {
+    /** Собирает подтверждение возврата для Challenge. */
+    private ReleaseReservedCoinsResponse releasedResponse(String releaseOperationId, String holdId) {
         return ReleaseReservedCoinsResponse.newBuilder()
-            .setReleaseOperationId(releaseOperationId.toString())
-            .setHoldId(holdId.toString())
+            .setReleaseOperationId(releaseOperationId)
+            .setHoldId(holdId)
             .setOutcome(ReleaseOutcome.RELEASED)
             .build();
     }
 
-    /**
-     * Собирает JSON, который Coins сохранит для повторного запроса на возврат.
-     */
-    private String releaseResultJson(ReleaseReservedCoinsResponse response) {
-        ObjectNode result = objectMapper.createObjectNode();
-        result.put("releaseOperationId", response.getReleaseOperationId());
-        result.put("holdId", response.getHoldId());
-        result.put("outcome", response.getOutcome().name());
-        return objectMapper.writeValueAsString(result);
-    }
-
-    /**
-     * Восстанавливает ответ о возврате из сохранённого JSON.
-     */
-    private ReleaseReservedCoinsResponse readReleaseResult(String json) {
-        JsonNode result = objectMapper.readTree(json);
+    /** Восстанавливает подтверждение первой команды без повторного зачисления монет. */
+    private ReleaseReservedCoinsResponse readReleaseResult(JsonNode result) {
         String outcome = result.required("outcome").asString();
-
         if (!ReleaseOutcome.RELEASED.name().equals(outcome)) {
             throw new IllegalStateException("Unexpected stored release outcome: " + outcome);
         }
-
-        UUID releaseOperationId = UUID.fromString(result.required("releaseOperationId").asString());
-        UUID holdId = UUID.fromString(result.required("holdId").asString());
-        return releasedResponse(releaseOperationId, holdId);
-    }
-
-    /**
-     * Ищет результат предыдущего возврата и проверяет, что параметры команды совпадают.
-     */
-    private Optional<ReleaseReservedCoinsResponse> findPreviousReleaseResult(UUID releaseOperationId,
-                                                                             byte[] requestHash) {
-        CoinStakeOperationId key = new CoinStakeOperationId(CoinStakeOperationKind.RELEASE, releaseOperationId);
-        Optional<CoinStakeOperationEntity> previous = operationRepository.findById(key);
-
-        if (previous.isEmpty()) {
-            return Optional.empty();
-        }
-
-        CoinStakeOperationEntity operation = previous.get();
-        if (!Arrays.equals(operation.getRequestHash(), requestHash)) {
-            throw new StakeOperationConflictException();
-        }
-
-        return Optional.of(readReleaseResult(operation.getResult()));
+        return releasedResponse(result.required("releaseOperationId").asString(), result.required("holdId").asString());
     }
 
     /**
@@ -197,18 +133,5 @@ public class StakeReleaseService {
             now);
 
         ledgerEntryRepository.save(entry);
-    }
-
-    /**
-     * Вычисляет хеш параметров возврата, чтобы при повторе команды сверить их с исходными.
-     */
-    private byte[] releaseRequestHash(UUID holdId, UUID challengeId, ReleaseReason reason) {
-        String parameters = holdId + ":" + challengeId + ":" + reason.name();
-
-        try {
-            return MessageDigest.getInstance("SHA-256").digest(parameters.getBytes(StandardCharsets.UTF_8));
-        } catch (NoSuchAlgorithmException exception) {
-            throw new IllegalStateException("SHA-256 is unavailable", exception);
-        }
     }
 }

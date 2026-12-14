@@ -8,7 +8,6 @@ import io.github.returnaction.fitness.coins.wallet.exception.CoinsUnavailableExc
 import io.github.returnaction.fitness.coins.wallet.exception.WalletInvariantViolationException;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.Objects;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -28,9 +27,6 @@ public class DailyRewardQueryService {
     private final Clock clock;
 
     public DailyRewardStatusResponse getStatus(UUID userId) {
-
-        Objects.requireNonNull(userId, "userId");
-
         try {
             // 1. Одним запросом читаем оба баланса и последнее получение подарка.
             // Кошелёк должен уже существовать; его отсутствие считаем ошибкой состояния приложения.

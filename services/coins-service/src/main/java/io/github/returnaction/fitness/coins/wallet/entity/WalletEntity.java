@@ -79,9 +79,6 @@ public class WalletEntity {
      * Возвращает указанное количество монет из резерва в доступный баланс.
      */
     public void releaseReserved(long amount, Instant now) {
-        if (amount <= 0) {
-            throw new IllegalArgumentException("amount must be positive");
-        }
         if (lockedBalance < amount) {
             throw new WalletInvariantViolationException();
         }

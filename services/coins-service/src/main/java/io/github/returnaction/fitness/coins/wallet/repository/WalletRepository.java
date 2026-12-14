@@ -47,14 +47,8 @@ public interface WalletRepository extends JpaRepository<WalletEntity, UUID> {
     String configureTransactionLockTimeout();
 
     /**
-     * Прибавляет amount к доступному балансу прямо в БД и обновляет время изменения кошелька.
-     * Зарезервированный баланс не меняет. Сам не проверяет, доступен ли подарок.
-     * Вызывается из DailyRewardClaimTransactionService после блокировки кошелька,
-     * проверки ключа идемпотентности и проверки 24 часов с прошлого подарка.
-     * Обновление входит в ту же транзакцию, что ledger, получение подарка и сохранение ответа.
-     * Уже загруженный объект WalletEntity остаётся со старым балансом: этот запрос его не обновляет.
-     *
-     * @return количество обновлённых кошельков; сервис ожидает ровно 1
+     * Начисляет подарок на заблокированный кошелёк. Для баланса и записи о подарке
+     * используем одно время. Загруженная сущность сохраняет баланс до начисления.
      */
     @Modifying(flushAutomatically = true)
     @Query("""
@@ -63,9 +57,9 @@ public interface WalletRepository extends JpaRepository<WalletEntity, UUID> {
             wallet.updatedAt = :updatedAt
         where wallet.userId = :userId
         """)
-    int incrementAvailableBalance(@Param("userId") UUID userId,
-                                  @Param("amount") long amount,
-                                  @Param("updatedAt") Instant updatedAt); //TODO зачем, если можно сделать что бы оно само записвало когда вставляем а не когда мы передаём
+    void incrementAvailableBalance(@Param("userId") UUID userId,
+                                   @Param("amount") long amount,
+                                   @Param("updatedAt") Instant updatedAt);
 
     /**
      * Находит кошелёк пользователя и блокирует его строку до конца текущей транзакции.

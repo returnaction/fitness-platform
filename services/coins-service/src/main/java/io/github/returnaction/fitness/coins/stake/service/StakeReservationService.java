@@ -1,15 +1,12 @@
 package io.github.returnaction.fitness.coins.stake.service;
 
 import io.github.returnaction.fitness.coins.stake.entity.CoinHoldEntity;
-import io.github.returnaction.fitness.coins.stake.entity.CoinStakeOperationEntity;
 import io.github.returnaction.fitness.coins.stake.entity.CoinStakeOperationId;
 import io.github.returnaction.fitness.coins.stake.entity.CoinStakeOperationKind;
 import io.github.returnaction.fitness.coins.stake.entity.CoinStakeSetEntity;
 import io.github.returnaction.fitness.coins.stake.entity.CoinStakeSetState;
-import io.github.returnaction.fitness.coins.stake.exception.StakeOperationConflictException;
 import io.github.returnaction.fitness.coins.stake.exception.StakeSetClosedException;
 import io.github.returnaction.fitness.coins.stake.repository.CoinHoldRepository;
-import io.github.returnaction.fitness.coins.stake.repository.CoinStakeOperationRepository;
 import io.github.returnaction.fitness.coins.stake.repository.CoinStakeSetRepository;
 import io.github.returnaction.fitness.coins.wallet.entity.LedgerEntryEntity;
 import io.github.returnaction.fitness.coins.wallet.entity.LedgerEntryType;
@@ -23,15 +20,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.node.ObjectNode;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.Arrays;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -61,8 +52,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class StakeReservationService {
 
-    private final CoinStakeOperationRepository operationRepository;
-    private final ObjectMapper objectMapper;
+    private final StakeOperationService stakeOperationService;
     private final LedgerEntryRepository ledgerEntryRepository;
     private final CoinHoldRepository holdRepository;
     private final CoinStakeSetRepository stakeSetRepository;
@@ -84,14 +74,11 @@ public class StakeReservationService {
                                                         UUID userId,
                                                         UUID challengeId,
                                                         long amount) {
-        if (amount <= 0) {
-            throw new IllegalArgumentException("amount must be positive");
-        }
-
-        byte[] requestHash = reserveRequestHash(userId, challengeId, amount);
-        Optional<ReserveCoinsForParticipationResponse> previous = findPreviousReserveResult(joinOperationId, requestHash);
+        CoinStakeOperationId operationId = new CoinStakeOperationId(CoinStakeOperationKind.RESERVE, joinOperationId);
+        byte[] requestHash = stakeOperationService.requestHash(userId + ":" + challengeId + ":" + amount);
+        Optional<JsonNode> previous = stakeOperationService.findResult(operationId, requestHash);
         if (previous.isPresent()) {
-            return previous.get();
+            return readReserveResult(previous.get());
         }
 
         Optional<CoinStakeSetEntity> stakeSet = stakeSetRepository.findByChallengeIdForUpdate(challengeId);
@@ -101,8 +88,10 @@ public class StakeReservationService {
             stakeSet = stakeSetRepository.findByChallengeIdForUpdate(challengeId);
         }
 
-        if (stakeSet.orElseThrow().getState() != CoinStakeSetState.OPEN) {
-            return findPreviousReserveResult(joinOperationId, requestHash)
+        CoinStakeSetEntity lockedSet = stakeSet.orElseThrow();
+        if (lockedSet.getState() != CoinStakeSetState.OPEN) {
+            return stakeOperationService.findResult(operationId, requestHash)
+                .map(this::readReserveResult)
                 .orElseThrow(StakeSetClosedException::new);
         }
 
@@ -110,43 +99,38 @@ public class StakeReservationService {
             .orElseThrow(WalletInvariantViolationException::new);
 
         // Пока ждали блокировку, другая транзакция могла сохранить ответ на эту команду.
-        previous = findPreviousReserveResult(joinOperationId, requestHash);
+        previous = stakeOperationService.findResult(operationId, requestHash);
         if (previous.isPresent()) {
             if (createdOpenSet) {
-                stakeSetRepository.delete(stakeSet.orElseThrow());
+                stakeSetRepository.delete(lockedSet);
             }
-            return previous.get();
+            return readReserveResult(previous.get());
         }
 
         Instant now = clock.instant();
-        ReserveCoinsForParticipationResponse response = reserveFromWallet(joinOperationId, wallet, challengeId, amount, now);
-        saveReserveResult(joinOperationId, challengeId, requestHash, response);
-        if (response.hasHoldId()) {
-            createActiveHold(UUID.fromString(response.getHoldId()), userId, challengeId, joinOperationId, amount, now);
-        } else if (createdOpenSet) {
-            stakeSetRepository.delete(stakeSet.orElseThrow());
+        ReserveOutcome outcome = reserveFromWallet(wallet, challengeId, amount, now);
+        if (outcome == ReserveOutcome.RESERVED) {
+            UUID holdId = UUID.randomUUID();
+            ReserveCoinsForParticipationResponse response = reservedResponse(joinOperationId.toString(), holdId.toString());
+            stakeOperationService.saveReservation(operationId, challengeId, requestHash, response);
+            createActiveHold(holdId, userId, challengeId, joinOperationId, amount, now);
+            return response;
+        }
+
+        ReserveCoinsForParticipationResponse response = rejectedResponse(joinOperationId.toString(), outcome);
+        stakeOperationService.saveReservation(operationId, challengeId, requestHash, response);
+        if (createdOpenSet) {
+            stakeSetRepository.delete(lockedSet);
         }
         return response;
     }
 
-    private ReserveCoinsForParticipationResponse reserveFromWallet(UUID joinOperationId, WalletEntity wallet,
-                                                                   UUID challengeId, long amount, Instant now) {
+    /** Переносит ставку в резерв, если у игрока ещё нет ставки в турнире и хватает монет. */
+    private ReserveOutcome reserveFromWallet(WalletEntity wallet, UUID challengeId, long amount, Instant now) {
         if (holdRepository.existsActiveHold(challengeId, wallet.getUserId())) {
-            return rejectedResponse(joinOperationId, ReserveOutcome.ACTIVE_HOLD_EXISTS);
+            return ReserveOutcome.ACTIVE_HOLD_EXISTS;
         }
-        if (!wallet.tryReserve(amount, now)) {
-            return rejectedResponse(joinOperationId, ReserveOutcome.INSUFFICIENT_FUNDS);
-        }
-        return reservedResponse(joinOperationId, UUID.randomUUID());
-    }
-
-    private void saveReserveResult(UUID joinOperationId, UUID challengeId, byte[] requestHash,
-                                   ReserveCoinsForParticipationResponse response) {
-        if (operationRepository.insertResultIfAbsent(
-            CoinStakeOperationKind.RESERVE.name(), joinOperationId, challengeId,
-            requestHash, reserveResultJson(response)) == 0) {
-            throw new StakeOperationConflictException();
-        }
+        return wallet.tryReserve(amount, now) ? ReserveOutcome.RESERVED : ReserveOutcome.INSUFFICIENT_FUNDS;
     }
 
     private void recordStakeLock(CoinHoldEntity hold) {
@@ -165,83 +149,39 @@ public class StakeReservationService {
         ledgerEntryRepository.save(entry);
     }
 
-    private Optional<ReserveCoinsForParticipationResponse> findPreviousReserveResult(UUID joinOperationId,
-                                                                                     byte[] requestHash) {
-        CoinStakeOperationId key = new CoinStakeOperationId(CoinStakeOperationKind.RESERVE, joinOperationId);
-        Optional<CoinStakeOperationEntity> previous = operationRepository.findById(key);
-
-        if (previous.isEmpty()) {
-            return Optional.empty();
-        }
-
-        CoinStakeOperationEntity operation = previous.get();
-        if (!Arrays.equals(operation.getRequestHash(), requestHash)) {
-            throw new StakeOperationConflictException();
-        }
-
-        return Optional.of(readReserveResult(operation.getResult()));
-    }
-
-    private ReserveCoinsForParticipationResponse reservedResponse(UUID joinOperationId, UUID holdId) {
+    private ReserveCoinsForParticipationResponse reservedResponse(String joinOperationId, String holdId) {
         return ReserveCoinsForParticipationResponse.newBuilder()
-            .setJoinOperationId(joinOperationId.toString())
+            .setJoinOperationId(joinOperationId)
             .setOutcome(ReserveOutcome.RESERVED)
-            .setHoldId(holdId.toString())
+            .setHoldId(holdId)
             .build();
     }
 
-    private ReserveCoinsForParticipationResponse rejectedResponse(UUID joinOperationId, ReserveOutcome outcome) {
-        if (outcome != ReserveOutcome.INSUFFICIENT_FUNDS && outcome != ReserveOutcome.ACTIVE_HOLD_EXISTS) {
-            throw new IllegalArgumentException("Expected a reservation rejection outcome");
-        }
-
+    private ReserveCoinsForParticipationResponse rejectedResponse(String joinOperationId, ReserveOutcome outcome) {
         return ReserveCoinsForParticipationResponse.newBuilder()
-            .setJoinOperationId(joinOperationId.toString())
+            .setJoinOperationId(joinOperationId)
             .setOutcome(outcome)
             .build();
     }
 
-    private String reserveResultJson(ReserveCoinsForParticipationResponse response) {
-        ObjectNode result = objectMapper.createObjectNode();
-        result.put("joinOperationId", response.getJoinOperationId());
-        result.put("outcome", response.getOutcome().name());
-
-        if (response.hasHoldId()) {
-            result.put("holdId", response.getHoldId());
-        }
-        return objectMapper.writeValueAsString(result);
-    }
-
-    private ReserveCoinsForParticipationResponse readReserveResult(String json) {
-        JsonNode result = objectMapper.readTree(json);
-
-        UUID joinOperationId = UUID.fromString(result.required("joinOperationId").asString());
+    /** Восстанавливает результат первой попытки, включая причину отказа или ID резерва. */
+    private ReserveCoinsForParticipationResponse readReserveResult(JsonNode result) {
+        String joinOperationId = result.required("joinOperationId").asString();
         ReserveOutcome outcome = ReserveOutcome.valueOf(result.required("outcome").asString());
-
         if (outcome == ReserveOutcome.RESERVED) {
-            UUID holdId = UUID.fromString(result.required("holdId").asString());
-            return reservedResponse(joinOperationId, holdId);
+            return reservedResponse(joinOperationId, result.required("holdId").asString());
         }
-
+        if (outcome != ReserveOutcome.INSUFFICIENT_FUNDS && outcome != ReserveOutcome.ACTIVE_HOLD_EXISTS) {
+            throw new IllegalStateException("Unexpected stored reserve outcome: " + outcome);
+        }
         return rejectedResponse(joinOperationId, outcome);
     }
 
     private void createActiveHold(UUID holdId, UUID userId, UUID challengeId,
                                   UUID joinOperationId, long amount, Instant now) {
-        var hold = new CoinHoldEntity(holdId, userId, challengeId, joinOperationId, amount, now);
+        CoinHoldEntity hold = new CoinHoldEntity(holdId, userId, challengeId, joinOperationId, amount, now);
 
         holdRepository.save(hold);
         recordStakeLock(hold);
     }
-
-    private byte[] reserveRequestHash(UUID userId, UUID challengeId, long amount) {
-        String parameters = userId + ":" + challengeId + ":" + amount;
-
-        try {
-            return MessageDigest.getInstance("SHA-256").digest(parameters.getBytes(StandardCharsets.UTF_8));
-        } catch (NoSuchAlgorithmException exception) {
-            throw new IllegalStateException("SHA-256 is unavailable", exception);
-        }
-    }
-
 }

@@ -6,7 +6,6 @@ import io.github.returnaction.fitness.coins.wallet.dto.WalletBalanceResponse;
 import io.github.returnaction.fitness.coins.wallet.exception.CoinsUnavailableException;
 import io.github.returnaction.fitness.coins.wallet.exception.WalletInvariantViolationException;
 import io.github.returnaction.fitness.coins.wallet.repository.WalletRepository;
-import java.util.Objects;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -25,9 +24,6 @@ public class WalletQueryService {
     private final WalletRepository walletRepository;
 
     public WalletBalanceResponse getOwnBalance(UUID userId) {
-
-        Objects.requireNonNull(userId, "userId");
-
         try {
             var wallet = walletRepository.findById(userId).orElseThrow(WalletInvariantViolationException::new);
 

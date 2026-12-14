@@ -1,6 +1,5 @@
 package io.github.returnaction.fitness.coins.wallet.service;
 
-import java.util.Objects;
 import java.util.UUID;
 import io.github.returnaction.fitness.coins.wallet.repository.WalletRepository;
 import lombok.RequiredArgsConstructor;
@@ -18,8 +17,6 @@ public class WalletCreationService {
 
     @Transactional
     public void createWalletIfAbsent(UUID userId) {
-
-        Objects.requireNonNull(userId, "userId");
         walletRepository.insertIfAbsent(userId);
     }
 }
