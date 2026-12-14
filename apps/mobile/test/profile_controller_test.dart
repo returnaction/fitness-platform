@@ -8,7 +8,7 @@ import 'package:fitness_app/features/auth/auth_repository.dart';
 import 'package:fitness_app/features/auth/model/session_tokens.dart';
 import 'package:fitness_app/features/auth/session_operation_coordinator.dart';
 import 'package:fitness_app/features/profile/profile.dart';
-import 'package:fitness_app/features/profile/durable_profile_storage.dart';
+import 'package:fitness_app/core/security/durable_secure_storage.dart';
 import 'package:fitness_app/features/profile/profile_controller.dart';
 import 'package:fitness_app/features/profile/profile_repository.dart';
 import 'package:fitness_app/features/profile/profile_store.dart';
@@ -24,7 +24,7 @@ void main() {
     var durable = <String, String>{};
     Completer<void>? gate;
     final entered = Completer<void>();
-    final storage = DurableProfileStorage(disk, flush: () async {
+    final storage = DurableSecureStorage(disk, flush: () async {
       if (gate != null) {
         if (!entered.isCompleted) entered.complete();
         await gate.future;
@@ -60,7 +60,7 @@ void main() {
 
   test('failed disk acknowledgement prevents PUT', () async {
     var fail = false;
-    final storage = DurableProfileStorage(Disk(), flush: () async {
+    final storage = DurableSecureStorage(Disk(), flush: () async {
       if (fail) throw StateError('disk unavailable');
     });
     final api = Api();
@@ -76,7 +76,7 @@ void main() {
     final disk = Disk();
     final gate = Completer<void>();
     final entered = Completer<void>();
-    final store = ProfileStore(DurableProfileStorage(disk, flush: () async {
+    final store = ProfileStore(DurableSecureStorage(disk, flush: () async {
       entered.complete();
       await gate.future;
     }));

@@ -1,12 +1,12 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:uuid/uuid.dart';
 
 import '../../core/network/identity_api_client.dart';
 import '../../core/network/identity_api_error.dart';
 import '../auth/auth_controller.dart';
 import '../auth/auth_repository.dart';
 import 'registration_challenge.dart';
+import 'registration_requests.dart';
 import 'registration_store.dart';
 
 export 'registration_store.dart'
@@ -49,7 +49,7 @@ class DeviceRegistrations {
     return _current = RegistrationPreparation._(
       _auth,
       _store,
-      _RegistrationRequests(_api),
+      RegistrationRequests(_api),
     );
   }
 
@@ -63,7 +63,7 @@ class RegistrationPreparation {
   static const _channel = MethodChannel('fitness/device_registration');
   final AuthRepository _auth;
   final RegistrationStore _store;
-  final _RegistrationRequests _request;
+  final RegistrationRequests _request;
   final int _generation;
   Future<PreparedRegistration>? _pending;
   Future<RegisteredDevice>? _registration;
@@ -81,16 +81,21 @@ class RegistrationPreparation {
       _checkSession();
       final saved = await _store.read(owner);
       _checkSession();
-      if (saved == null) return await _register(owner);
-      if (saved is RevokedRegistration) {
-        throw RegistrationPreparationException.revoked;
+      switch (saved) {
+        case null:
+          return await _registerNew(owner);
+        case RevokedRegistration():
+          throw RegistrationPreparationException.revoked;
+        case DeviceRegistration()
+            when !await _hasKey(owner, saved.registrationChallengeId):
+          await _discard(owner);
+          return await _registerNew(owner);
+        case RegisteredDevice():
+          return saved;
+        case PreparedRegistration():
+          // После потери ответа повторяем исходную подпись даже после expiresAt.
+          return await _submitOrReplace(owner, saved);
       }
-      if (!await _hasKey(owner, saved.registrationChallengeId)) {
-        await _discard(owner);
-        return await _register(owner);
-      }
-      if (saved is RegisteredDevice) return saved;
-      return await _register(owner, saved as PreparedRegistration);
     } finally {
       _checkSession();
     }
@@ -104,33 +109,38 @@ class RegistrationPreparation {
     _checkSession();
   }
 
-  Future<RegisteredDevice> _register(
-    String owner, [
-    PreparedRegistration? pending,
-  ]) async {
-    // Потерянный ответ восстанавливается исходной подписью независимо от expiresAt.
-    var command = pending;
+  Future<RegisteredDevice> _registerNew(String owner) async {
+    final PreparedRegistration command;
     try {
-      command ??= await _newCommand(owner);
-      return await _submit(owner, command);
+      command = await _newCommand(owner);
     } on IdentityApiException catch (error) {
-      final expired =
-          error.statusCode == 410 &&
-          error.code == 'registration_challenge_expired';
-      if (command == null) {
-        // Выдача уже сменила Idempotency-Key после 410.
-        if (!expired) rethrow;
-      } else {
-        final removed =
-            error.statusCode == 404 &&
-            error.code == 'registration_challenge_not_found';
-        final required =
-            error.statusCode == 409 &&
-            error.code == 'device_registration_required';
-        if (!expired && !removed && !required) rethrow;
-        await _discard(owner);
+      // При 410 на выдаче клиент уже сменил Idempotency-Key.
+      if (error.statusCode != 410 ||
+          error.code != 'registration_challenge_expired') {
+        rethrow;
       }
       return _submit(owner, await _newCommand(owner));
+    }
+    return _submitOrReplace(owner, command);
+  }
+
+  Future<RegisteredDevice> _submitOrReplace(
+    String owner,
+    PreparedRegistration command,
+  ) async {
+    try {
+      return await _submit(owner, command);
+    } on IdentityApiException catch (error) {
+      switch ((error.statusCode, error.code)) {
+        case (404, 'registration_challenge_not_found'):
+        case (410, 'registration_challenge_expired'):
+        case (409, 'device_registration_required'):
+          await _discard(owner);
+          // Только одна замена. Ошибку второй отправки получает вызывающий код.
+          return _submit(owner, await _newCommand(owner));
+        default:
+          rethrow;
+      }
     }
   }
 
@@ -259,79 +269,4 @@ class RegistrationPreparation {
   static const _unavailable = RegistrationPreparationException(
     'Could not use the device key. Try again.',
   );
-}
-
-/// Один ключ повтора на выдачу и общий Retry-After для обеих команд сессии.
-class _RegistrationRequests {
-  _RegistrationRequests(this._api);
-
-  final IdentityApiClient _api;
-  String? _key;
-  DateTime? _retryAt;
-
-  void nextChallenge() => _key = null;
-
-  Future<RegistrationChallenge> fetch(String token) async {
-    final key = _key ??= const Uuid().v4();
-    try {
-      final response = await _post(
-        token,
-        '/api/v1/video-proof/devices/registration-challenges',
-        idempotencyKey: key,
-      );
-      return RegistrationChallenge.fromJson(response);
-    } on IdentityApiException catch (error) {
-      if (error.statusCode == 410 && key == _key) nextChallenge();
-      rethrow;
-    }
-  }
-
-  Future<RegisteredDevice> register(
-    String token,
-    PreparedRegistration command,
-  ) async {
-    final response = await _post(
-      token,
-      '/api/v1/video-proof/devices',
-      data: command.toJson(),
-    );
-    return RegisteredDevice.fromResponse(
-      command.registrationChallengeId,
-      response,
-    );
-  }
-
-  Future<Map<String, dynamic>> _post(
-    String token,
-    String path, {
-    String? idempotencyKey,
-    Object? data,
-  }) async {
-    final wait = _retryAt?.difference(DateTime.now());
-    if (wait != null && wait > Duration.zero) {
-      final seconds = (wait.inMicroseconds / Duration.microsecondsPerSecond)
-          .ceil();
-      throw RegistrationPreparationException('Try again in $seconds seconds.');
-    }
-    try {
-      final response = await _api.postWithStatus(
-        path,
-        data: data,
-        headers: {
-          'Authorization': 'Bearer $token',
-          'Idempotency-Key': ?idempotencyKey,
-        },
-      );
-      if (response.status != 200 && response.status != 201) {
-        throw const FormatException('Unexpected registration status.');
-      }
-      return response.body;
-    } on IdentityApiException catch (error) {
-      final seconds = error.retryAfterSeconds;
-      if (error.statusCode == 429 && seconds != null && seconds > 0) {
-        _retryAt = DateTime.now().add(Duration(seconds: seconds));
-      }
-      rethrow;
-    }
-  }
 }

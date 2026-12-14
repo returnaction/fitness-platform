@@ -13,10 +13,20 @@ class MyTasksController extends ValueNotifier<AsyncSnapshot<MyTasksResponse>> {
   Timer? _timer;
   int _request = 0;
   bool _disposed = false;
+  Completer<void>? _refresh;
+
+  // A later refresh supersedes the first. Wait for the list that actually wins.
+  Future<void>? get refreshing => _refresh?.future;
+
+  void _finishRefresh() {
+    _refresh?.complete();
+    _refresh = null;
+  }
 
   Future<void> refresh() async {
     if (_disposed || !_isActive()) return;
     final request = ++_request;
+    _refresh ??= Completer<void>();
     _timer?.cancel();
     value = value.inState(ConnectionState.waiting);
 
@@ -38,6 +48,8 @@ class MyTasksController extends ValueNotifier<AsyncSnapshot<MyTasksResponse>> {
       if (_accept(request)) {
         value = AsyncSnapshot.withError(ConnectionState.done, error, stack);
       }
+    } finally {
+      if (request == _request) _finishRefresh();
     }
   }
 
@@ -45,6 +57,7 @@ class MyTasksController extends ValueNotifier<AsyncSnapshot<MyTasksResponse>> {
 
   void reset() {
     _request++;
+    _finishRefresh();
     _timer?.cancel();
     value = const AsyncSnapshot.nothing();
   }
@@ -52,6 +65,7 @@ class MyTasksController extends ValueNotifier<AsyncSnapshot<MyTasksResponse>> {
   @override
   void dispose() {
     _disposed = true;
+    _finishRefresh();
     _timer?.cancel();
     super.dispose();
   }

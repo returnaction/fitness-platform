@@ -26,12 +26,20 @@ Json fixture(String name) =>
     jsonDecode(File('test/fixtures/my_tasks_$name.json').readAsStringSync())
         as Json;
 
+class _TasksApi extends DiscoveryApi {
+  @override
+  Future<({int? status, Json body})> getWithStatus(
+    String path, {
+    required Map<String, String> headers,
+  }) async => (status: 200, body: await get(path, headers: headers));
+}
+
 void main() {
   late DiscoveryApi api;
   late Session session;
   late SwitchingAuth auth;
   setUp(() {
-    api = DiscoveryApi();
+    api = _TasksApi();
     session = Session();
     auth = SwitchingAuth();
   });

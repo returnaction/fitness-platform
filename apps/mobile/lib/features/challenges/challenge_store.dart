@@ -3,16 +3,16 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../../core/security/durable_secure_storage.dart';
 import '../../core/security/token_storage.dart';
 import '../auth/session_operation_coordinator.dart';
-import '../profile/durable_profile_storage.dart';
 import 'catalog.dart';
 import 'challenge_draft.dart';
 import 'join_attempt.dart';
 
 final challengeStoreProvider = Provider(
   (ref) => ChallengeStore(
-    DurableProfileStorage(
+    DurableSecureStorage(
       FlutterSecureValueStore(const FlutterSecureStorage()),
     ),
   ),

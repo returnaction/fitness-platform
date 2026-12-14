@@ -246,7 +246,9 @@ void main() {
     () async {
       gateway.responses.addAll([
         response(201, {...reply, 'expiresAt': '2000-01-01T00:00:00Z'}),
-        response(410, {}),
+        response(410, {
+          'error': {'code': 'registration_challenge_expired'},
+        }),
       ]);
       await expectLater(preparation.prepare(), unavailable);
       await expectLater(

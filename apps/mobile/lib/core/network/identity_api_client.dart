@@ -47,20 +47,14 @@ class IdentityApiClient implements AuthApiClient {
     String path, {
     Object? data,
     Map<String, String>? headers,
-  }) async {
-    try {
-      final response = await _dio.post<dynamic>(
-        path,
-        data: data,
-        options: Options(headers: headers),
-      );
-      return (status: response.statusCode, body: _asMap(response.data));
-    } on DioException catch (error) {
-      throw _toException(error);
-    }
-  }
+  }) => _request('POST', path, data: data, headers: headers);
 
   Future<Map<String, dynamic>> get(
+    String path, {
+    required Map<String, String> headers,
+  }) async => (await getWithStatus(path, headers: headers)).body;
+
+  Future<({int? status, Map<String, dynamic> body})> getWithStatus(
     String path, {
     required Map<String, String> headers,
   }) => _request('GET', path, headers: headers);
@@ -69,13 +63,13 @@ class IdentityApiClient implements AuthApiClient {
     String path, {
     required Object data,
     required Map<String, String> headers,
-  }) => _request('PUT', path, data: data, headers: headers);
+  }) async => (await _request('PUT', path, data: data, headers: headers)).body;
 
-  Future<Map<String, dynamic>> _request(
+  Future<({int? status, Map<String, dynamic> body})> _request(
     String method,
     String path, {
     Object? data,
-    required Map<String, String> headers,
+    required Map<String, String>? headers,
   }) async {
     try {
       final response = await _dio.request<dynamic>(
@@ -87,7 +81,7 @@ class IdentityApiClient implements AuthApiClient {
           contentType: method == 'PUT' ? 'application/json' : null,
         ),
       );
-      return _asMap(response.data);
+      return (status: response.statusCode, body: _asMap(response.data));
     } on DioException catch (error) {
       throw _toException(error);
     }

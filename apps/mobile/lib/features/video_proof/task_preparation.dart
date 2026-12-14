@@ -1,78 +1,133 @@
 import 'package:flutter/services.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:uuid/uuid.dart';
 
+import '../../core/network/identity_api_client.dart';
 import '../../core/network/identity_api_error.dart';
-import '../auth/auth_controller.dart';
+import '../auth/auth_repository.dart';
 import 'registration_challenge.dart';
 import 'registration_preparation.dart';
 
 const _permissions = MethodChannel('fitness/task_permissions');
 
-Future<String?> prepareTask(
-  WidgetRef ref,
+enum TaskAction {
+  preview,
+  waiting,
+  resume,
+  verifying,
+  uploaded;
+
+  static TaskAction parse(String taskId, Map<String, dynamic> body) {
+    if (body['taskId'] != taskId ||
+        body['serverTime'] is! String ||
+        body['deadlineAt'] is! String) {
+      throw const FormatException('Invalid task preparation.');
+    }
+    parseVideoProofInstant(body['serverTime']);
+    parseVideoProofInstant(body['deadlineAt']);
+
+    switch (body) {
+      case {'nextAction': 'PREVIEW', 'maxDurationSeconds': int duration}
+          when body.length == 5 && duration > 0:
+        return preview;
+      case {'nextAction': 'WAIT_FOR_AUTHORIZATION', 'attemptId': String id}
+          when body.length == 5 && Uuid.isValidUUID(fromString: id):
+        return waiting;
+      case {
+            'nextAction': 'RESUME_UPLOAD',
+            'attemptId': String id,
+            'uploadDeadlineAt': String deadline,
+          }
+          when body.length == 6 && Uuid.isValidUUID(fromString: id):
+        parseVideoProofInstant(deadline);
+        return resume;
+      case {'nextAction': 'VERIFYING'} when body.length == 4:
+        return verifying;
+      case {'nextAction': 'UPLOADED'} when body.length == 4:
+        return uploaded;
+      default:
+        throw const FormatException('Invalid task action.');
+    }
+  }
+}
+
+Future<TaskAction> readTaskPreparation(
+  AuthRepository auth,
+  IdentityApiClient api,
   String taskId,
-  bool Function() active,
 ) async {
-  final auth = ref.read(authRepositoryProvider);
-  final api = ref.read(identityApiClientProvider);
-  final body = await auth.authenticatedRequest(
-    (token) => api.get(
+  final response = await auth.authenticatedRequest(
+    (token) => api.getWithStatus(
       '/api/v1/video-proof/tasks/${Uri.encodeComponent(taskId)}/preparation',
       headers: {'Authorization': 'Bearer $token'},
     ),
   );
-  if (!active()) return null;
-  if (body['taskId'] != taskId) throw const FormatException('Unexpected task.');
-  switch (body['nextAction']) {
-    case 'WAIT_FOR_AUTHORIZATION':
-      return 'Waiting for authorization.';
-    case 'RESUME_UPLOAD':
-      return 'Resume upload.';
-    case 'VERIFYING':
-      return 'Verification in progress.';
-    case 'UPLOADED':
-      return 'Video uploaded.';
-    case 'PREVIEW':
-      _validatePreview(body);
-    default:
-      throw const FormatException('Unknown task action.');
+  if (response.status != 200) {
+    throw const FormatException('Unexpected task preparation status.');
   }
-
-  final granted = await _permissions.invokeMethod<bool>('request');
-  if (!active()) return null;
-  if (granted != true) return 'Camera and microphone access is required.';
-  await ref.read(deviceRegistrationsProvider).current.ensureRegistered();
-  return 'Device registered. Recording has not started.';
+  return TaskAction.parse(taskId, response.body);
 }
 
-void _validatePreview(Map<String, dynamic> body) {
-  if (body
-      case {
-        'serverTime': String server,
-        'deadlineAt': String deadline,
-        'maxDurationSeconds': int duration,
-      }
-      when body.length == 5 && duration > 0) {
-    parseVideoProofInstant(server);
-    parseVideoProofInstant(deadline);
-    return;
-  }
-  throw const FormatException('Invalid preview response.');
+Future<bool> requestTaskPermissions() async =>
+    await _permissions.invokeMethod<bool>('request') == true;
+
+class TaskNotice {
+  const TaskNotice(
+    this.message, {
+    this.blockStart = false,
+    this.refreshTasks = false,
+  });
+
+  final String message;
+  final bool blockStart;
+  final bool refreshTasks;
 }
 
-String preparationError(Object error) => switch (error) {
-  RegistrationPreparationException(:final message) => message,
+TaskNotice preparationError(Object error) => switch (error) {
+  RegistrationPreparationException(:final message) => TaskNotice(message),
   IdentityApiException(statusCode: 429, retryAfterSeconds: final seconds?) =>
-    'Try again in $seconds seconds.',
-  IdentityApiException(code: 'task_not_found' || 'task_unavailable') =>
+    TaskNotice('Try again in $seconds seconds.'),
+  IdentityApiException(statusCode: 404, code: 'task_not_found') ||
+  IdentityApiException(
+    statusCode: 409,
+    code: 'task_unavailable',
+  ) => const TaskNotice(
     'This task is no longer available.',
-  IdentityApiException(code: 'task_deadline_passed') =>
-    'This task has expired.',
-  IdentityApiException(code: 'device_revoked') =>
+    blockStart: true,
+    refreshTasks: true,
+  ),
+  IdentityApiException(statusCode: 409, code: 'task_deadline_passed') =>
+    const TaskNotice(
+      'This task has expired.',
+      blockStart: true,
+      refreshTasks: true,
+    ),
+  IdentityApiException(statusCode: 409, code: 'upload_deadline_passed') =>
+    const TaskNotice(
+      'The upload deadline has passed. You cannot record this task again.',
+      blockStart: true,
+    ),
+  IdentityApiException(statusCode: 409, code: 'integrity_check_failed') =>
+    const TaskNotice(
+      'The video failed the integrity check. You cannot record this task again.',
+      blockStart: true,
+    ),
+  IdentityApiException(statusCode: 409, code: 'proof_upload_denied') =>
+    const TaskNotice(
+      'The upload was denied. You cannot record this task again.',
+      blockStart: true,
+    ),
+  IdentityApiException(statusCode: 409, code: 'capture_already_active') =>
+    const TaskNotice(
+      'A recording is already active for this task.',
+      blockStart: true,
+    ),
+  IdentityApiException(code: 'device_revoked') => TaskNotice(
     RegistrationPreparationException.revoked.message,
+    blockStart: true,
+  ),
   IdentityApiException(
     code: 'device_attestation_failed' || 'invalid_device_signature',
   ) =>
-    'Device verification failed.',
-  _ => 'Could not prepare this task. Try again.',
+    const TaskNotice('Device verification failed.'),
+  _ => const TaskNotice('Could not prepare this task. Try again.'),
 };

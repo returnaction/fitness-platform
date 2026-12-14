@@ -1,13 +1,12 @@
 import 'dart:convert';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../core/security/durable_secure_storage.dart';
 import '../../core/security/token_storage.dart';
 import '../auth/session_operation_coordinator.dart';
-import '../profile/durable_profile_storage.dart';
 import 'registration_challenge.dart';
 
 final registrationStorageProvider = Provider<SecureValueStore>((ref) {
@@ -17,22 +16,12 @@ final registrationStorageProvider = Provider<SecureValueStore>((ref) {
       resetOnError: false,
     ),
   );
-  return DurableProfileStorage(
+  return DurableSecureStorage(
     FlutterSecureValueStore(storage),
-    flush: _flushRegistration,
-    // После ошибки commit в памяти SharedPreferences ещё видно новое значение.
-    flushAfterRead: _flushRegistration,
+    flush: () => DurableSecureStorage.confirm('flushRegistration'),
+    verifyFirstRead: true,
   );
 });
-
-Future<void> _flushRegistration() async {
-  if (await DurableProfileStorage.channel.invokeMethod<bool>(
-        'flushRegistration',
-      ) !=
-      true) {
-    throw PlatformException(code: 'registration_storage_flush_failed');
-  }
-}
 
 class RegistrationPreparationException implements Exception {
   const RegistrationPreparationException(this.message);

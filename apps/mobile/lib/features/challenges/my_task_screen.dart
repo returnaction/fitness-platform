@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../auth/auth_controller.dart';
+import '../video_proof/registration_preparation.dart';
 import '../video_proof/task_preparation.dart';
 import 'challenge_detail_screen.dart';
 import 'my_tasks_controller.dart';
@@ -25,40 +26,73 @@ class MyTaskScreen extends ConsumerStatefulWidget {
 
 class _MyTaskScreenState extends ConsumerState<MyTaskScreen> {
   bool _preparing = false;
-  String? _message;
+  TaskNotice? _notice;
 
   Future<void> _start() async {
-    if (_preparing) return;
+    if (_preparing || _notice?.blockStart == true) return;
     final auth = ref.read(authRepositoryProvider);
     final generation = auth.sessionGeneration;
     final route = ModalRoute.of(context);
-    bool active() {
-      if (!mounted ||
-          route?.isCurrent != true ||
-          generation != auth.sessionGeneration) {
-        return false;
-      }
-      // The deadline timer may have refreshed My Tasks while Android was asking for access.
-      final state = widget.controller.value;
-      return state.connectionState == ConnectionState.done &&
-          state.data?.findTask(widget.taskId) != null;
-    }
+    bool active() =>
+        mounted &&
+        route?.isCurrent == true &&
+        generation == auth.sessionGeneration;
 
     setState(() {
       _preparing = true;
-      _message = 'Preparing task…';
+      _notice = const TaskNotice('Preparing task…');
     });
-    String? message;
+    TaskNotice? result;
     try {
-      message = await prepareTask(ref, widget.taskId, active);
+      final action = await readTaskPreparation(
+        auth,
+        ref.read(identityApiClientProvider),
+        widget.taskId,
+      );
+      if (!active()) return;
+      result = switch (action) {
+        TaskAction.preview => await _prepareDevice(active),
+        TaskAction.waiting => const TaskNotice('Waiting for authorization.'),
+        TaskAction.resume => const TaskNotice('Resume upload.'),
+        TaskAction.verifying => const TaskNotice('Verification in progress.'),
+        TaskAction.uploaded => const TaskNotice(
+          'Video uploaded.',
+          blockStart: true,
+        ),
+      };
     } catch (error) {
-      message = preparationError(error);
+      if (!active()) return;
+      result = preparationError(error);
+      if (result.refreshTasks) await widget.controller.refresh();
+    } finally {
+      if (mounted) {
+        setState(() {
+          _preparing = false;
+          _notice = active() ? result : null;
+        });
+      }
     }
-    if (!mounted) return;
-    setState(() {
-      _preparing = false;
-      _message = active() ? message : null;
-    });
+  }
+
+  Future<TaskNotice?> _prepareDevice(bool Function() active) async {
+    final tasks = widget.controller;
+    final taskId = widget.taskId;
+    bool available() =>
+        active() &&
+        tasks.value.connectionState == ConnectionState.done &&
+        tasks.value.data?.findTask(taskId) != null;
+
+    // The timer can refresh My Tasks during either the GET or the Android dialog.
+    await tasks.refreshing;
+    if (!available()) return null;
+    final granted = await requestTaskPermissions();
+    await tasks.refreshing;
+    if (!available()) return null;
+    if (!granted) {
+      return const TaskNotice('Camera and microphone access is required.');
+    }
+    await ref.read(deviceRegistrationsProvider).current.ensureRegistered();
+    return const TaskNotice('Device registered. Recording has not started.');
   }
 
   @override
@@ -112,9 +146,11 @@ class _MyTaskScreenState extends ConsumerState<MyTaskScreen> {
               Text('Instructions', style: styles.titleMedium),
               Text(task.instructions),
               const SizedBox(height: 24),
-              if (_message case final message?) Text(message),
+              if (_notice case final notice?) Text(notice.message),
               FilledButton(
-                onPressed: _preparing ? null : _start,
+                onPressed: _preparing || _notice?.blockStart == true
+                    ? null
+                    : _start,
                 child: const Text('Start task'),
               ),
               OutlinedButton(

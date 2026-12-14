@@ -12,7 +12,7 @@ import 'package:fitness_app/features/auth/session_operation_coordinator.dart';
 import 'package:fitness_app/features/challenges/my_task_screen.dart';
 import 'package:fitness_app/features/challenges/my_tasks.dart';
 import 'package:fitness_app/features/challenges/my_tasks_controller.dart';
-import 'package:fitness_app/features/profile/durable_profile_storage.dart';
+import 'package:fitness_app/core/security/durable_secure_storage.dart';
 import 'package:fitness_app/features/video_proof/registration_preparation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -319,7 +319,7 @@ void main() {
     }
 
     container.dispose();
-    openApp(DurableProfileStorage(disk, flush: flush, flushAfterRead: flush));
+    openApp(DurableSecureStorage(disk, flush: flush));
     await expectLater(ensure(), unavailable);
     expectPrivate(disk.record, command);
     await expectLater(ensure(), unavailable);
@@ -329,6 +329,60 @@ void main() {
     expectPrivate(gateway.posts.single.data, command);
     expect(generated, hasLength(1));
   });
+
+  test('confirmed registration reads do not force disk writes', () async {
+    var commits = 0;
+    container.dispose();
+    openApp(
+      DurableSecureStorage(
+        disk,
+        flush: () async {
+          commits++;
+        },
+      ),
+    );
+    expect(await ensure(), device);
+    expect(commits, 2);
+    expect(await ensure(), device);
+    expect(await ensure(), device);
+    expect(commits, 2);
+    container.dispose();
+    openApp(
+      DurableSecureStorage(
+        disk,
+        flush: () async {
+          commits++;
+        },
+        verifyFirstRead: true,
+      ),
+    );
+    expect(await ensure(), device);
+    expect(await ensure(), device);
+    expect(commits, 3);
+    expect(gateway.posts, hasLength(1));
+  });
+
+  test(
+    'a new engine confirms a previous failed disk write before replay',
+    () async {
+      var fail = true;
+      Future<void> flush() async {
+        if (fail) throw PlatformException(code: 'commit_failed');
+      }
+
+      container.dispose();
+      openApp(DurableSecureStorage(disk, flush: flush));
+      await expectLater(ensure(), unavailable);
+      container.dispose();
+      openApp(DurableSecureStorage(disk, flush: flush, verifyFirstRead: true));
+      await expectLater(ensure(), unavailable);
+      expect(gateway.posts, isEmpty);
+      fail = false;
+      expect(await ensure(), device);
+      expect(gateway.posts, hasLength(1));
+      expect(generated, hasLength(1));
+    },
+  );
 
   test('B09 failed persistence prevents POST', () async {
     disk.beforeWrite = (value) async {
@@ -529,6 +583,18 @@ void main() {
     expect(generated, isEmpty);
   });
 
+  test(
+    'a different 410 during issuance preserves the original operation',
+    () async {
+      gateway.firstIssuanceError = failure(410, 'unexpected_error');
+      await expectLater(ensure(), throwsA(isA<IdentityApiException>()));
+      expect(gateway.requests, hasLength(1));
+      expect(await ensure(), device);
+      expect(gateway.issuanceKeys.toSet(), hasLength(1));
+      expect(generated, hasLength(1));
+    },
+  );
+
   test('D06 expired issuance gets one new Idempotency-Key', () async {
     gateway.firstIssuanceError = failure(410, 'registration_challenge_expired');
     expect(await ensure(), device);
@@ -672,6 +738,163 @@ void main() {
       await tester.ensureVisible(start);
     }
 
+    for (final (code, message) in [
+      ('proof_upload_denied', 'The upload was denied.'),
+      ('integrity_check_failed', 'The video failed the integrity check.'),
+      ('upload_deadline_passed', 'The upload deadline has passed.'),
+      ('capture_already_active', 'A recording is already active'),
+    ]) {
+      testWidgets('409 $code prevents a second start', (tester) async {
+        gateway.preparation = () => failure(409, code);
+        await open(tester);
+        await tester.tap(start);
+        await tester.pumpAndSettle();
+        expect(find.textContaining(message), findsOneWidget);
+        expect(find.textContaining('Try again'), findsNothing);
+        expect(
+          tester
+              .widget<FilledButton>(
+                find.widgetWithText(FilledButton, 'Start task'),
+              )
+              .onPressed,
+          isNull,
+        );
+        expect(permissionCalls, 0);
+        expect(gateway.requests, hasLength(1));
+      });
+    }
+
+    for (final code in ['task_deadline_passed', 'task_unavailable']) {
+      testWidgets('409 $code refreshes My Tasks once', (tester) async {
+        var reads = 0;
+        tasks = MyTasksController(() async {
+          reads++;
+          return MyTasksResponse.fromJson({
+            'serverTime': data.items.first.deadlineAt.toIso8601String(),
+            'items': [],
+          });
+        }, () => true);
+        tasks.value = AsyncSnapshot.withData(ConnectionState.done, data);
+        addTearDown(tasks.dispose);
+        gateway.preparation = () => failure(409, code);
+        await open(tester);
+        await tester.tap(start);
+        await tester.pumpAndSettle();
+        expect(reads, 1);
+        expect(start, findsNothing);
+        expect(permissionCalls, 0);
+        expect(gateway.requests, hasLength(1));
+      });
+    }
+
+    testWidgets(
+      'a late GET waits for the newest refresh before requesting permissions',
+      (tester) async {
+        final first = Completer<MyTasksResponse>();
+        final latest = Completer<MyTasksResponse>();
+        final preparation = Completer<ResponseBody>();
+        gateway.preparation = () => preparation.future;
+        var reads = 0;
+        tasks = MyTasksController(
+          () => ++reads == 1 ? first.future : latest.future,
+          () => true,
+        );
+        tasks.value = AsyncSnapshot.withData(ConnectionState.done, data);
+        addTearDown(tasks.dispose);
+        await open(tester);
+        await tester.tap(start);
+        await tester.pump();
+        final oldRead = tasks.refresh();
+        preparation.complete(action('PREVIEW'));
+        await tester.pump();
+        final newRead = tasks.refresh();
+        first.complete(data);
+        await tester.pump();
+        expect(permissionCalls, 0);
+        latest.complete(data);
+        await tester.pumpAndSettle();
+        await Future.wait([oldRead, newRead]);
+        expect(reads, 2);
+        expect(permissionCalls, 1);
+        expect(gateway.posts, hasLength(1));
+        tasks.reset();
+        await tester.pump();
+      },
+    );
+
+    for (final retained in [true, false]) {
+      testWidgets('permission waits for refresh, task retained = $retained', (
+        tester,
+      ) async {
+        final reload = Completer<MyTasksResponse>();
+        tasks = MyTasksController(() => reload.future, () => true);
+        tasks.value = AsyncSnapshot.withData(ConnectionState.done, data);
+        addTearDown(tasks.dispose);
+        final permission = Completer<bool>();
+        messenger.setMockMethodCallHandler(permissions, (call) {
+          permissionCalls++;
+          return permission.future;
+        });
+        await open(tester);
+        await tester.tap(start);
+        await tester.pumpAndSettle();
+        expect(permissionCalls, 1);
+        final refreshing = tasks.refresh();
+        permission.complete(true);
+        await tester.pump(const Duration(milliseconds: 20));
+        expect(gateway.posts, isEmpty);
+        reload.complete(
+          retained
+              ? data
+              : MyTasksResponse.fromJson({
+                  'serverTime': data.serverTime.toIso8601String(),
+                  'items': [],
+                }),
+        );
+        await tester.pumpAndSettle();
+        await refreshing;
+        expect(gateway.posts, hasLength(retained ? 1 : 0));
+        expect(permissionCalls, 1);
+        expect(
+          find.textContaining('Device registered'),
+          retained ? findsOneWidget : findsNothing,
+        );
+        expect(start, retained ? findsOneWidget : findsNothing);
+        tasks.reset();
+        await tester.pump();
+      });
+    }
+
+    for (final (status, actionName) in [
+      (200, 'UPLOADED'),
+      (200, 'VERIFYING'),
+      (200, 'WAIT_FOR_AUTHORIZATION'),
+      (200, 'RESUME_UPLOAD'),
+      (200, 'PREVIEW'),
+      (202, 'PREVIEW'),
+    ]) {
+      testWidgets('incomplete or unexpected $status $actionName is rejected', (
+        tester,
+      ) async {
+        gateway.preparation = () => response(status, {
+          'taskId': taskId,
+          'nextAction': actionName,
+          if (actionName != 'UPLOADED' && actionName != 'VERIFYING') ...{
+            'serverTime': data.serverTime.toIso8601String(),
+            'deadlineAt': data.items.first.deadlineAt.toIso8601String(),
+          },
+          if (status == 202) 'maxDurationSeconds': 600,
+          if (actionName == 'RESUME_UPLOAD') 'attemptId': nextId,
+        });
+        await open(tester);
+        await tester.tap(start);
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Could not prepare'), findsOneWidget);
+        expect(permissionCalls, 0);
+        expect(gateway.requests, hasLength(1));
+      });
+    }
+
     testWidgets(
       'C02 E01 E02 E05 E08 double tap, rebuild, and no camera attempt',
       (tester) async {
@@ -732,6 +955,8 @@ void main() {
         expect(gateway.requests, hasLength(1));
         expect(generated, isEmpty);
         expect(disk.values.keys, isEmpty);
+        tasks.reset();
+        await tester.pump();
       });
     }
 

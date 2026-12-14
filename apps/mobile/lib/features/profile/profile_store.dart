@@ -4,14 +4,14 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../../core/security/durable_secure_storage.dart';
 import '../../core/security/token_storage.dart';
 import '../auth/session_operation_coordinator.dart';
 import 'profile.dart';
-import 'durable_profile_storage.dart';
 
 final profileStoreProvider = Provider<ProfileStore>((ref) {
   final store = ProfileStore(
-    DurableProfileStorage(FlutterSecureValueStore(const FlutterSecureStorage())),
+    DurableSecureStorage(FlutterSecureValueStore(const FlutterSecureStorage())),
   );
   ref.onDispose(store.dispose);
   return store;
