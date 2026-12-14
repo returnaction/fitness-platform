@@ -73,7 +73,8 @@ class AndroidRevocationListTest {
 
     private AndroidRevocationList client(Duration timeout) {
         URI endpoint = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/status");
-        return new AndroidRevocationList(HttpClient.newHttpClient(), endpoint, clock, timeout);
+        return new AndroidRevocationList(
+            new AndroidRevocationClient(HttpClient.newHttpClient(), endpoint, clock, timeout), clock);
     }
 
     @AfterEach

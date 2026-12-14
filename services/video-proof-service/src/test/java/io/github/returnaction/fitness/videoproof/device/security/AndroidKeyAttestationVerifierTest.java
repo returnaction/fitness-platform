@@ -34,8 +34,10 @@ import java.util.Set;
 import java.util.UUID;
 import org.bouncycastle.asn1.ASN1Encodable;
 import org.bouncycastle.asn1.ASN1Enumerated;
+import org.bouncycastle.asn1.ASN1Exception;
 import org.bouncycastle.asn1.ASN1Integer;
 import org.bouncycastle.asn1.ASN1ObjectIdentifier;
+import org.bouncycastle.asn1.ASN1Primitive;
 import org.bouncycastle.asn1.DEROctetString;
 import org.bouncycastle.asn1.DERSequence;
 import org.bouncycastle.asn1.DERSet;
@@ -97,7 +99,8 @@ class AndroidKeyAttestationVerifierTest {
         });
         server.start();
         URI uri = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
-        revocations = new AndroidRevocationList(HttpClient.newHttpClient(), uri, CLOCK, Duration.ofSeconds(3));
+        revocations = new AndroidRevocationList(
+            new AndroidRevocationClient(HttpClient.newHttpClient(), uri, CLOCK, Duration.ofSeconds(3)), CLOCK);
     }
 
     @AfterEach
@@ -118,6 +121,13 @@ class AndroidKeyAttestationVerifierTest {
         assertThat(verified.spki()).isEqualTo(device.getPublic().getEncoded());
         assertThat(verified.fingerprint()).isEqualTo(sha256(device));
         assertThat(verified.mode()).isEqualTo(mode);
+    }
+
+    @Test
+    void emptySignerListNeverGrantsDeviceTrust() throws Exception {
+        AttestationTrust trust = new AttestationTrust(STRICT, Set.of(root), PACKAGE, Set.of(), true);
+        var verifier = new AndroidKeyAttestationVerifier(trust, new DeviceSignatureVerifier(), revocations, CLOCK);
+        reject(verifier, chain(), DEVICE_ATTESTATION_FAILED);
     }
 
     @Test
@@ -172,14 +182,17 @@ class AndroidKeyAttestationVerifierTest {
     }
 
     @Test
-    void boundsAsn1DepthEvenForSignedDescription() throws Exception {
+    void rejectsExcessiveDepthDuringAsn1Parsing() throws Exception {
         ASN1Encodable nested = new ASN1Integer(1);
         for (int i = 0; i < 100; i++) {
             nested = new DERSequence(nested);
         }
-        description = nested.toASN1Primitive().getEncoded();
+        byte[] encoded = nested.toASN1Primitive().getEncoded();
+        // Этот DER корректен. Ошибка должна возникнуть до проверки формата KeyDescription или X.509.
+        assertThrows(ASN1Exception.class, () -> ASN1Primitive.fromByteArray(encoded));
+        description = encoded;
         reject(verifier(STRICT), chain(), DEVICE_ATTESTATION_FAILED);
-        reject(verifier(LOCAL), List.of(description), INVALID_REQUEST);
+        reject(verifier(LOCAL), List.of(encoded), INVALID_REQUEST);
     }
 
     @ParameterizedTest
