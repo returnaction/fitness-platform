@@ -115,7 +115,10 @@ public class DailyRewardClaimTransactionService {
         long resultingAvailableBalance = wallet.getAvailableBalance() + rewardAmount;
 
         // Обновление в БД не меняет загруженный объект. Баланс для ответа рассчитан под блокировкой.
-        walletRepository.incrementAvailableBalance(userId, rewardAmount, currentTime);
+        int updatedRows = walletRepository.incrementAvailableBalance(userId, rewardAmount, currentTime);
+        if (updatedRows != 1) {
+            throw new WalletInvariantViolationException();
+        }
 
         UUID claimId = UUID.randomUUID();
         UUID ledgerEntryId = UUID.randomUUID();

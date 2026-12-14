@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -15,6 +17,7 @@ import io.github.returnaction.fitness.coins.dailyreward.repository.DailyRewardCl
 import io.github.returnaction.fitness.coins.dailyreward.repository.DailyRewardRequestRepository;
 import io.github.returnaction.fitness.coins.wallet.entity.WalletEntity;
 import io.github.returnaction.fitness.coins.wallet.exception.CoinsUnavailableException;
+import io.github.returnaction.fitness.coins.wallet.exception.WalletInvariantViolationException;
 import io.github.returnaction.fitness.coins.wallet.repository.LedgerEntryRepository;
 import io.github.returnaction.fitness.coins.wallet.repository.WalletRepository;
 import java.time.Clock;
@@ -67,6 +70,25 @@ class DailyRewardClaimTransactionServiceTest {
         assertThat(service.claimDailyReward(userId, UUID.randomUUID())).isSameAs(snapshot);
 
         verifyNoInteractions(ledgerEntries, claims, properties, clock);
+    }
+
+    @Test
+    void doesNotRecordRewardWhenBalanceUpdateAffectsNoRows() {
+        UUID userId = UUID.randomUUID();
+        Instant now = Instant.parse("2026-11-17T12:34:56Z");
+        WalletEntity wallet = mock(WalletEntity.class);
+        when(wallets.findByIdForUpdate(userId)).thenReturn(Optional.of(wallet));
+        when(wallet.getUserId()).thenReturn(userId);
+        when(clock.instant()).thenReturn(now);
+        when(properties.amount()).thenReturn(10L);
+        when(wallets.incrementAvailableBalance(userId, 10L, now)).thenReturn(0);
+
+        assertThatThrownBy(() -> service.claimDailyReward(userId, UUID.randomUUID()))
+            .isInstanceOf(WalletInvariantViolationException.class);
+
+        verifyNoInteractions(ledgerEntries);
+        verify(claims, never()).save(any());
+        verify(requests, never()).save(any());
     }
 
     @Test

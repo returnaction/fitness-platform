@@ -49,6 +49,8 @@ public interface WalletRepository extends JpaRepository<WalletEntity, UUID> {
     /**
      * Начисляет подарок на заблокированный кошелёк. Для баланса и записи о подарке
      * используем одно время. Загруженная сущность сохраняет баланс до начисления.
+     *
+     * @return количество обновлённых кошельков
      */
     @Modifying(flushAutomatically = true)
     @Query("""
@@ -57,9 +59,9 @@ public interface WalletRepository extends JpaRepository<WalletEntity, UUID> {
             wallet.updatedAt = :updatedAt
         where wallet.userId = :userId
         """)
-    void incrementAvailableBalance(@Param("userId") UUID userId,
-                                   @Param("amount") long amount,
-                                   @Param("updatedAt") Instant updatedAt);
+    int incrementAvailableBalance(@Param("userId") UUID userId,
+                                  @Param("amount") long amount,
+                                  @Param("updatedAt") Instant updatedAt);
 
     /**
      * Находит кошелёк пользователя и блокирует его строку до конца текущей транзакции.
