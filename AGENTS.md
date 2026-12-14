@@ -82,8 +82,9 @@ T004 and T005 were accepted through 426783d and T006.1 through e91c6e1.
 [T007.1](specs/029-task-camera/task-access-verification.md) was accepted through c9b7928.
 [T007.2](specs/029-task-camera/proof-authorization-verification.md) and server-side T007
 were accepted through c13d4b0, including the Challenge migration from T013.
-[T008.1](specs/029-task-camera/registration-challenge-verification.md) is verified locally and awaits user review.
-T006, T008 and T013 remain open. Do not start T008.2 or other work without explicit user approval.
+[T008.1](specs/029-task-camera/registration-challenge-verification.md) was accepted through 2b43bf3.
+[T008.2](specs/029-task-camera/attestation-verification.md) is verified locally and awaits user review.
+T006, T008 and T013 remain open. Do not start T008.3 or other work without explicit user approval.
 
 [Completed specification 028 and Android verification](specs/028-my-tasks/verification.md).
 

@@ -30,6 +30,14 @@ def start_services(container, directory, ports, environment, gateway_env):
         VIDEO_PROOF_DEVICE_REGISTRATION_RETENTION="24h",
         VIDEO_PROOF_DEVICE_REGISTRATION_CLEANUP_INTERVAL="1h",
         VIDEO_PROOF_DEVICE_REGISTRATION_CLEANUP_BATCH_SIZE="100",
+        VIDEO_PROOF_ATTESTATION_MODE="STRICT",
+        VIDEO_PROOF_ATTESTATION_ISOLATED="false",
+        VIDEO_PROOF_ATTESTATION_PACKAGE_NAME="io.github.returnaction.fitness.mobile",
+        VIDEO_PROOF_ATTESTATION_RELEASE_SIGNERS="ab" * 32,
+        VIDEO_PROOF_ATTESTATION_DEBUG_SIGNERS="",
+        VIDEO_PROOF_ATTESTATION_LOCAL_ROOT="",
+        VIDEO_PROOF_ATTESTATION_REVOCATION_ENABLED="true",
+        VIDEO_PROOF_ATTESTATION_TIMEOUT="3s",
     )
     urls = []
     # У каждой JVM свой журнал. SQL считаем на экземпляре, к которому обращается Gateway.

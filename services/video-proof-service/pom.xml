@@ -11,6 +11,10 @@
     <artifactId>video-proof-service</artifactId>
     <version>0.1.1</version>
     <name>VideoProof Service</name>
+    <properties>
+        <!-- Ограничение глубины при чтении недоверенного ASN.1 в Video Proof. -->
+        <bouncycastle.version>1.87</bouncycastle.version>
+    </properties>
     <dependencies>
         <dependency>
             <groupId>io.github.returnaction.fitness</groupId>
@@ -32,6 +36,10 @@
                     <artifactId>j2objc-annotations</artifactId>
                 </exclusion>
             </exclusions>
+        </dependency>
+        <dependency>
+            <groupId>org.bouncycastle</groupId>
+            <artifactId>bcprov-jdk18on</artifactId>
         </dependency>
         <dependency>
             <groupId>org.bouncycastle</groupId>
