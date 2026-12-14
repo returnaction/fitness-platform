@@ -6,7 +6,6 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import org.springframework.core.env.Environment;
 import org.springframework.web.filter.OncePerRequestFilter;
 import tools.jackson.databind.ObjectWriter;
 import tools.jackson.databind.json.JsonMapper;
@@ -16,7 +15,7 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Separates API and management operations without granting user authentication.
+ * Ограничивает список HTTP-операций и оставляет Actuator доступным только через loopback.
  */
 public final class HttpOperationFilter extends OncePerRequestFilter {
 
@@ -24,11 +23,10 @@ public final class HttpOperationFilter extends OncePerRequestFilter {
             "/api/v1/auth/refresh", "/api/v1/auth/logout", "/api/v1/auth/logout-all");
     private static final Set<String> MANAGEMENT_PATHS = Set.of("/actuator/health", "/actuator/health/liveness",
             "/actuator/health/readiness", "/actuator/info", "/actuator/prometheus");
-    private final Environment environment;
+    private static final Set<String> LOOPBACK = Set.of("127.0.0.1", "::1", "0:0:0:0:0:0:0:1");
     private final ObjectWriter errorWriter;
 
-    public HttpOperationFilter(Environment environment, JsonMapper mapper) {
-        this.environment = environment;
+    public HttpOperationFilter(JsonMapper mapper) {
         this.errorWriter = mapper.writerFor(ApiErrorResponse.class);
     }
 
@@ -36,14 +34,11 @@ public final class HttpOperationFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
         FilterChain chain) throws ServletException, IOException {
         String path = request.getRequestURI().substring(request.getContextPath().length());
-        boolean allowed;
-        if (isManagementPort(request)) {
-            allowed = "GET".equals(request.getMethod()) && MANAGEMENT_PATHS.contains(path);
-        } else {
-            boolean operation = ("POST".equals(request.getMethod()) && AUTH_PATHS.contains(path))
-                    || ("GET".equals(request.getMethod()) && "/.well-known/jwks.json".equals(path));
-            allowed = operation;
-        }
+        boolean allowed = switch (request.getMethod()) {
+            case "POST" -> AUTH_PATHS.contains(path);
+            case "GET" -> "/.well-known/jwks.json".equals(path) || isLocalActuator(request, path);
+            default -> false;
+        };
         if (!allowed) {
             response.setStatus(HttpServletResponse.SC_FORBIDDEN);
             response.setContentType("application/json");
@@ -55,11 +50,9 @@ public final class HttpOperationFilter extends OncePerRequestFilter {
         chain.doFilter(request, response);
     }
 
-    private boolean isManagementPort(HttpServletRequest request) {
-        Integer management = environment.getProperty("local.management.port", Integer.class);
-        Integer application = environment.getProperty("local.server.port", Integer.class);
-        return management != null && management > 0 && !management.equals(application)
-                && request.getLocalPort() == management;
+    private boolean isLocalActuator(HttpServletRequest request, String path) {
+        return MANAGEMENT_PATHS.contains(path)
+                && LOOPBACK.contains(request.getRemoteAddr())
+                && LOOPBACK.contains(request.getLocalAddr());
     }
-
 }

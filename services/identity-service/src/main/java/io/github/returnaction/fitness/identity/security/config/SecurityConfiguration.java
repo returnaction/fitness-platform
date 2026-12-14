@@ -5,7 +5,6 @@ import io.github.returnaction.fitness.identity.security.jwt.LogoutAllAuthenticat
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.core.env.Environment;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -19,14 +18,14 @@ import tools.jackson.databind.json.JsonMapper;
 public class SecurityConfiguration {
 
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http, Environment environment, JsonMapper mapper,
+    SecurityFilterChain securityFilterChain(HttpSecurity http, JsonMapper mapper,
         @Qualifier("handlerExceptionResolver") HandlerExceptionResolver exceptionResolver) throws Exception {
         return http.csrf(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)
                 .logout(AbstractHttpConfigurer::disable)
                 .sessionManagement(sessions -> sessions.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .addFilterBefore(new HttpOperationFilter(environment, mapper),
+                .addFilterBefore(new HttpOperationFilter(mapper),
                         UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(new LogoutAllAuthenticationFilter(exceptionResolver),
                         UsernamePasswordAuthenticationFilter.class)

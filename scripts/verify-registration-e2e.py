@@ -362,7 +362,7 @@ def main():
                 run("docker", "exec", container, "createdb", "-U", "postgres", database)
             ports = {}
             for name in ("identity", "accounts", "coins", "accounts_grpc", "coins_grpc",
-                         "accounts_grpc_real", "coins_grpc_real", "identity_session_grpc", "gateway", "gateway_management"):
+                         "accounts_grpc_real", "coins_grpc_real", "identity_session_grpc", "gateway"):
                 port = free_port()
                 while port in ports.values():
                     port = free_port()
@@ -408,23 +408,22 @@ def main():
                 gateway_env.update(test_environment("gateway-service"))
                 gateway_env.update({
                     "SPRING_PROFILES_ACTIVE": "e2e", "SERVER_PORT": str(ports["gateway"]),
-                    "MANAGEMENT_PORT": str(ports["gateway_management"]),
-                    "GATEWAY_IDENTITY_URL": f"http://127.0.0.1:{identity_http_port}",
+                    "IDENTITY_HTTP_BASE_URL": f"http://127.0.0.1:{identity_http_port}",
                     "GATEWAY_JWKS_URL": f"http://127.0.0.1:{identity_http_port}/.well-known/jwks.json",
                     "GATEWAY_JWT_ISSUER": identity["IDENTITY_JWT_ISSUER"],
                     "GATEWAY_JWT_AUDIENCE": identity["IDENTITY_JWT_AUDIENCE"],
-                    "GATEWAY_SESSION_PORT": str(ports["identity_session_grpc"]),
+                    "IDENTITY_SESSION_PORT": str(ports["identity_session_grpc"]),
                     "GATEWAY_CERTIFICATE": str(directory / "gateway.crt"),
                     "GATEWAY_PRIVATE_KEY": str(directory / "gateway.key"),
                     "GATEWAY_TRUST_CERTIFICATE": str(directory / "ca.crt"),
                     "GATEWAY_HTTP_TIMEOUT_MILLIS": "15000",
                 })
                 gateway_process = start("gateway-service", gateway_env, directory)
-                await_health(ports["gateway_management"], gateway_process)
+                await_health(ports["gateway"], gateway_process)
                 ports["identity"] = ports["gateway"]
                 assert_loopback_only(identity_http_port)
                 assert_loopback_only(ports["identity_session_grpc"])
-                assert_loopback_only(ports["gateway_management"])
+                assert_loopback_only(ports["gateway"])
                 print("OK: internal HTTP, gRPC and management unavailable via non-loopback interfaces", flush=True)
                 print("OK: Gateway started; auth traffic uses Gateway", flush=True)
             key, email = uuid.uuid4(), "e2e-" + uuid.uuid4().hex + "@example.com"

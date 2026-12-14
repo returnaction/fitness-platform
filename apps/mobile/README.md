@@ -45,7 +45,7 @@ Exercise Catalog alongside Accounts, Coins, Identity and Gateway. Follow the
 [local setup guide](../../LOCAL-SETUP.md) for the build and startup commands.
 Service startup can apply Liquibase migrations to the configured databases.
 Use the agreed local test databases. The app uses the Gateway API port (8088
-by default). Check Gateway health on its configured management port.
+by default). Check Gateway health locally at `http://127.0.0.1:8088/actuator/health`.
 
 ## Local Android Emulator
 
@@ -144,8 +144,8 @@ The latest recorded verification passed 119 Flutter tests, analyze and the debug
 APK build, followed by physical SM-S938B / Android 16 scenarios. See
 [Spec 015 verification](../../specs/015-mobile-profile/verification.md) for actual
 results, injected failures and limitations. Automatic formatting is disabled
-per AGENTS.md. Local Gateway management in that run used port 9088; use your
-configured management port for health checks.
+per AGENTS.md. The Gateway now serves local health checks on its API port.
+Use USB reverse forwarding only with a trusted development device, since forwarded requests appear local.
 
 Spec 015 was closed on 2026-11-14 at the user's request. Known issue outside its
 closing scope: registration can display an error despite creating the account;

@@ -26,6 +26,11 @@ def main():
         shutil.copyfile(repository / "services" / video.name / template.name, template)
         env = video / ".env"
 
+        for service_name in ("identity-service", "gateway-service"):
+            target = root / "services" / service_name
+            target.mkdir()
+            shutil.copyfile(repository / "services" / service_name / template.name, target / template.name)
+
         def initialize(*options):
             subprocess.run([shell, "-NoProfile", "-File", str(script), "-OpenSslPath", openssl, *options],
                            check=True, capture_output=True)
@@ -53,6 +58,28 @@ def main():
 
         assert keys(updated) == keys(template.read_bytes())
         assert "# Настройки приложения Video Proof" in updated.decode()
+        identity = root / "services/identity-service/.env"
+        gateway = root / "services/gateway-service/.env"
+        old = {
+            identity: b"IDENTITY_MANAGEMENT_PORT=9080\r\nIDENTITY_SESSION_GRPC_PORT=9093\r\n",
+            gateway: b"MANAGEMENT_PORT=9088\r\nIDENTITY_SESSION_PORT=9093\r\n",
+        }
+        for path, content in old.items():
+            path.write_bytes(content)
+        initialize("-UpdateServicePorts")
+        assert b"IDENTITY_SESSION_GRPC_PORT=9090\r\n" in identity.read_bytes()
+        assert b"IDENTITY_SESSION_PORT=9090\r\n" in gateway.read_bytes()
+        assert all(b"MANAGEMENT_PORT=" not in path.read_bytes() for path in old)
+        assert env.read_bytes() == updated
+        env.write_bytes(updated.replace(b"10101", b"9094"))
+        initialize("-UpdateServicePorts")
+        updated = updated.replace(b"10101", b"9093")
+        assert env.read_bytes() == updated
+        migrated = [path.read_bytes() for path in old]
+        initialize("-UpdateServicePorts")
+        assert migrated == [path.read_bytes() for path in old]
+        assert env.read_bytes() == updated
+        assert hashes() == initial
         pair = ["video-proof-client.crt", "video-proof-client-pkcs8.key"]
         for name in pair:
             (secrets / name).unlink()

@@ -198,10 +198,10 @@ def main(challenge_suite=None):
 
             ports = {}
             for service in (
-                "identity", "identity_management", "identity_grpc",
+                "identity", "identity_grpc",
                 "accounts", "accounts_grpc",
                 "coins", "coins_grpc",
-                "gateway", "gateway_management",
+                "gateway",
             ):
                 ports[service] = free_port()
 
@@ -247,7 +247,6 @@ def main(challenge_suite=None):
             identity_env = base_environment("test_identity")
             identity_env.update({
                 "SERVER_PORT": str(ports["identity"]),
-                "IDENTITY_MANAGEMENT_PORT": str(ports["identity_management"]),
                 "IDENTITY_SESSION_GRPC_ADDRESS": "127.0.0.1",
                 "IDENTITY_SESSION_GRPC_PORT": str(ports["identity_grpc"]),
                 "IDENTITY_SESSION_GRPC_CERTIFICATE": str(directory / "server.crt"),
@@ -280,13 +279,12 @@ def main(challenge_suite=None):
                 "IDENTITY_REGISTRATION_RETRY_JITTER_FRACTION": "0",
             })
             identity = start("identity-service", identity_env, directory)
-            await_health(ports["identity_management"], identity, directory / "identity-service.log")
+            await_health(ports["identity"], identity, directory / "identity-service.log")
 
             gateway_env = os.environ.copy()
             gateway_env.update({
                 "SPRING_PROFILES_ACTIVE": "e2e",
                 "SERVER_PORT": str(ports["gateway"]),
-                "MANAGEMENT_PORT": str(ports["gateway_management"]),
                 "GATEWAY_ADDRESS": "127.0.0.1",
                 "IDENTITY_HTTP_BASE_URL": f"http://127.0.0.1:{ports['identity']}",
                 "ACCOUNT_HTTP_BASE_URL": f"http://127.0.0.1:{ports['accounts']}",
@@ -307,7 +305,7 @@ def main(challenge_suite=None):
             if challenge_suite:
                 stack = challenge_suite.start_services(container, directory, ports, base_environment, gateway_env)
             gateway_process = start("gateway-service", gateway_env, directory)
-            await_health(ports["gateway_management"], gateway_process, directory / "gateway-service.log")
+            await_health(ports["gateway"], gateway_process, directory / "gateway-service.log")
 
             gateway = f"http://127.0.0.1:{ports['gateway']}"
             if challenge_suite:

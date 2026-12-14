@@ -45,7 +45,7 @@ Local — профиль по умолчанию. Если .env ещё нет, �
 В существующий .env добавляйте отсутствующие параметры, сохраняя свои значения.
 Local импортирует .env из текущего каталога и services/gateway-service/.env;
 второй файл имеет приоритет. Секреты и .env не добавляются в Git.
-Шаблон согласован с .env.example Identity: HTTP 8080, gRPC 9093,
+Шаблон согласован с .env.example Identity: HTTP 8080, gRPC 9090,
 issuer http://localhost:8080. При изменении Identity обновите соответствующие
 значения Gateway. Пути в шаблоне рассчитаны на рабочий каталог в корне репозитория;
 для другого каталога используйте абсолютные пути с `/`.
@@ -57,15 +57,16 @@ Test импортирует test-environment.properties и не использу
 сертификаты и настоящий gRPC-сервер с обязательным mTLS.
 Для запуска приложения нужны действительные CA, сертификат Gateway и private key.
 
-Общий timeout в конфигурации — 7s. Management привязан к 127.0.0.1.
+Общий timeout в конфигурации — 7s. Actuator использует HTTP-порт Gateway.
 При старте Gateway загружает JWKS из настроенного адреса Identity. Попытка имеет
 бюджет 3s; после ошибки пауза 5s, затем новая попытка без общего предела.
 Пустые/повреждённые наборы, дубли kid и закрытые ключи не принимаются.
 До загрузки прямое обращение к API возвращает 503 с request ID.
-Management работает только на отдельном loopback-порту: health/liveness остаётся
-доступным, health/readiness возвращает 503 до готовности и 200 после неё.
-Адреса: /actuator/health/liveness и /actuator/health/readiness на MANAGEMENT_PORT.
-На пользовательском порту эти пути не обходят защиту.
+Локальные GET `/actuator/health`, `/actuator/health/liveness`, `/actuator/health/readiness`,
+`/actuator/info` и `/actuator/prometheus` доступны на том же порту. Liveness отвечает
+во время загрузки ключей. Readiness возвращает 503 до готовности и 200 после неё.
+Gateway проверяет адреса соединения, игнорируя переданные клиентом заголовки.
+Не публикуйте эти пути через локальный обратный прокси.
 
 После загрузки повторов и обновления ключей нет; отказ Identity не снимает
 готовность Gateway. Остановка отменяет текущую загрузку/ожидание повтора.
@@ -139,10 +140,10 @@ Tomcat получает запрет дочитывать отменённую �
 
 ```powershell
 java -jar services/gateway-service/target/gateway-service-0.1.5.jar
-curl.exe http://127.0.0.1:9088/actuator/health/readiness
+curl.exe http://127.0.0.1:8088/actuator/health/readiness
 ```
 
-9088 — management-порт из шаблона; используйте свой MANAGEMENT_PORT, если он изменён.
+Для проверок используйте значение `SERVER_PORT`.
 API по шаблону доступен на 127.0.0.1:8088. Readiness должен вернуть UP до начала
 пользовательских запросов. В production явно задавайте SPRING_PROFILES_ACTIVE=production.
 

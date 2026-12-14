@@ -11,7 +11,7 @@
 Подготовка серверного запуска в Docker не входит в текущую работу: не создавать
 его конфигурацию, сетевую схему или план запуска без отдельного запроса.
 
-Сохранены loopback внутренних локальных listeners, отдельный management Identity
+Сохранены локальная привязка внутренних сервисов, локальный доступ к Actuator на HTTP-порту Identity
 и закрытый recovery. Прямые HTTP-запросы других локальных процессов к разрешённым
 операциям Identity допустимы. Allowlist методов и путей ограничивает операции,
 но не подтверждает, что запрос пришёл от Gateway.
@@ -36,7 +36,7 @@ Rate limiter Identity, его настройки, зависимости и св
 | Gateway | Identity gRPC CheckSession | Существующий mTLS и allowed-caller Gateway | identity.session.verify |
 | Identity | Accounts gRPC CreateProfileIfAbsent | Существующий mTLS и разрешение Identity | identity.registration.provision |
 | Identity | Coins gRPC CreateWalletIfAbsent | Существующий mTLS и разрешение Identity | identity.registration.provision |
-| Локальный оператор / инструмент | Management Identity на отдельном loopback listener | Локальный доступ; без HTTP-сертификата | Предусмотренные health/readiness/liveness/info/prometheus; пользовательский API запрещён |
+| Локальный оператор / инструмент | Actuator на HTTP-порту Identity | Только локально, без HTTP-сертификата | GET для health, readiness, liveness, info и prometheus |
 | Любой HTTP caller | Административное восстановление регистрации | Вход закрыт | Recovery не используется; код JWT/сессии/SUPER_ADMIN сохранён |
 | Локальные тесты | Реальное приложение пользователя | Обычный HTTP; существующий mTLS для gRPC | Разрешено создать тестового пользователя через API; отдельный стенд не требуется |
 

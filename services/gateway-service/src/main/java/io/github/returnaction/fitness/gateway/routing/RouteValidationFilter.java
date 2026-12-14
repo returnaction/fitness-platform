@@ -1,6 +1,6 @@
 package io.github.returnaction.fitness.gateway.routing;
 
-import io.github.returnaction.fitness.gateway.readiness.ManagementPort;
+import io.github.returnaction.fitness.gateway.readiness.LocalActuator;
 
 import io.github.returnaction.fitness.gateway.error.GatewayErrorCode;
 import static org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher.withDefaults;
@@ -28,7 +28,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public final class RouteValidationFilter extends OncePerRequestFilter {
 
     private final GatewayErrorWriter errorWriter;
-    private final ManagementPort management;
+    private final LocalActuator localActuator;
     private final List<RouteMatcher> routes = createRouteMatchers();
     private static final RequestMatcher DISCOVERY = withDefaults().matcher(HttpMethod.GET, "/api/v1/challenges");
     private static final RequestMatcher MY_CHALLENGES = withDefaults().matcher(HttpMethod.GET, "/api/v1/challenges/me");
@@ -44,7 +44,7 @@ public final class RouteValidationFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(@NonNull HttpServletRequest request) {
-        return management.matches(request);
+        return localActuator.matches(request);
     }
 
     @Override

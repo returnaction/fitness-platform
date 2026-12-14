@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$OpenSslPath, [switch]$RotateGrpcCertificates)
+param([string]$OpenSslPath, [switch]$RotateGrpcCertificates, [switch]$UpdateServicePorts)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -157,7 +157,7 @@ if (-not $hasTls -or -not $hasJwt) {
     }
 }
 
-# Append only missing template keys. Preserve the original file, including comments and local secrets.
+# By default, append only missing template keys. Preserve comments and local secrets.
 function Update-LocalEnv([string]$Directory) {
     $template = Join-Path $Directory '.env.example'
     $envFile = Join-Path $Directory '.env'
@@ -167,6 +167,28 @@ function Update-LocalEnv([string]$Directory) {
     }
 
     $existing = [IO.File]::ReadAllText($envFile)
+    # Explicit migration of former defaults. Preserve custom settings and line endings.
+    if ($UpdateServicePorts) {
+        $updated = $existing
+        switch (Split-Path $Directory -Leaf) {
+            'identity-service' {
+                $updated = $updated -replace '(?m)^([ \t]*IDENTITY_SESSION_GRPC_PORT[ \t]*[:=][ \t]*)9093(?=[ \t]*\r?$)', '${1}9090'
+                $updated = $updated -replace '(?m)^[ \t]*IDENTITY_MANAGEMENT_PORT[ \t]*[:=][ \t]*9080[ \t]*(\r?\n|$)', ''
+            }
+            'gateway-service' {
+                $updated = $updated -replace '(?m)^([ \t]*IDENTITY_SESSION_PORT[ \t]*[:=][ \t]*)9093(?=[ \t]*\r?$)', '${1}9090'
+                $updated = $updated -replace '(?m)^[ \t]*MANAGEMENT_PORT[ \t]*[:=][ \t]*9088[ \t]*(\r?\n|$)', ''
+            }
+            'video-proof-service' {
+                $updated = $updated -replace '(?m)^([ \t]*VIDEO_PROOF_CHALLENGE_GRPC_PORT[ \t]*[:=][ \t]*)9094(?=[ \t]*\r?$)', '${1}9093'
+            }
+        }
+        if ($updated -cne $existing) {
+            [IO.File]::WriteAllText($envFile, $updated)
+            $existing = $updated
+        }
+    }
+
     $keys = @{}
     foreach ($line in ($existing -split '\r?\n')) {
         if ($line -match '^\s*([A-Z0-9_]+)\s*[:=]') { $keys[$Matches[1]] = $true }

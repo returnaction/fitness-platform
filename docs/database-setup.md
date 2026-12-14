@@ -119,11 +119,10 @@ SELECT has_schema_privilege(
 и запустите `identity-service` с профилем `local`. При запуске Liquibase применит
 миграции к `fitness_identity`.
 
-В PowerShell проверьте статус `UP`. В шаблоне `.env.example` для этой проверки
-задан порт `9080` (`IDENTITY_MANAGEMENT_PORT`).
+В PowerShell проверьте статус `UP` на HTTP-порту Identity (`SERVER_PORT`).
 
 ```powershell
-Invoke-RestMethod http://localhost:9080/actuator/health
+Invoke-RestMethod http://127.0.0.1:8080/actuator/health
 ```
 
 В DBeaver, в базе `fitness_identity`, проверьте созданные таблицы.

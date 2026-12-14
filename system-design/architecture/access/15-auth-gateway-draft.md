@@ -13,7 +13,7 @@ Identity. Остальные бизнес-маршруты ниже остают
 HTTP не подтверждает identity вызывающего. Для logout-all JWT и сессию проверяет
 Gateway, а Identity извлекает sub без повторной проверки подписи и передаёт UUID
 через SecurityContext. Локальные процессы считаются доверенными.
-Management отделён, recovery закрыт; gRPC mTLS сохранён.
+Actuator доступен только локально на порту API. Recovery закрыт. gRPC mTLS сохранён.
 Серверная изоляция Docker не подготавливается. Локальное допущение не защищает
 от подделанных прямых запросов и не доказывает защиту сервера. См. [Spec 013](../../../specs/013-pending/spec.md)
 и [Identity README](../../../services/identity-service/README.md).

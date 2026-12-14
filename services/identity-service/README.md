@@ -17,9 +17,9 @@ HTTP на 127.0.0.1:8080; сертификат HTTP-клиента не треб
 Это локальное допущение доверия: Identity не подтверждает личность HTTP caller
 и не отличает подделанный прямой локальный запрос от запроса Gateway.
 
-Management работает отдельно по HTTP на 127.0.0.1:9080 (IDENTITY_MANAGEMENT_PORT).
-На нём разрешены предусмотренные GET health/readiness/liveness/info/prometheus,
-пользовательские операции запрещены. На API-порту management запрещён.
+Actuator доступен через loopback на HTTP-порту Identity (по умолчанию 8080).
+Разрешены только GET для health, liveness, readiness, info и prometheus.
+Для CheckSession сервер и клиент Gateway используют gRPC-порт 9090.
 Recovery закрыт; его код и JWT-проверки сохранены. Rate limiter удалён.
 
 Существующий mTLS gRPC CheckSession и вызовов Accounts/Coins не меняется:
@@ -30,7 +30,7 @@ IDENTITY_HTTP_PRIVATE_KEY и IDENTITY_HTTP_TRUST_CERTIFICATE больше не �
 
 ```powershell
 java -jar services/identity-service/target/identity-service-0.1.2.jar --spring.liquibase.enabled=false
-curl.exe http://127.0.0.1:9080/actuator/health/readiness
+curl.exe http://127.0.0.1:8080/actuator/health/readiness
 curl.exe http://127.0.0.1:8080/.well-known/jwks.json
 ```
 

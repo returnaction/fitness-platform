@@ -33,7 +33,7 @@
 Другие маршруты отклоняют query string (400). Неизвестный путь — 404, другой метод
 известного пути — 405 с Allow разрешённых методов (POST для auth; GET, PUT для /accounts/me;
 GET для /coins/me и /coins/daily-reward/status; POST для /coins/daily-reward/claims). Recovery, JWKS, actuator и gRPC наружу
-не маршрутизируются. Management Gateway доступен отдельно на loopback.
+не маршрутизируются. Собственный Actuator Gateway принимает разрешённые GET на том же HTTP-порту только через loopback.
 
 Gateway передаёт только Content-Type, Accept, Authorization, Idempotency-Key,
 сгенерированный Gateway X-Request-Id и X-Forwarded-For из TCP peer.

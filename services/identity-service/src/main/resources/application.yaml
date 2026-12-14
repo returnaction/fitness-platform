@@ -73,11 +73,6 @@ identity:
         iterations: 2
 
 management:
-  server:
-    port: ${IDENTITY_MANAGEMENT_PORT}
-    address: 127.0.0.1
-    ssl:
-      enabled: false
   endpoints:
     web:
       exposure:

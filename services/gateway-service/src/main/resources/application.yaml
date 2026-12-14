@@ -27,11 +27,9 @@ server:
     max-swallow-size: 0B
   port: ${SERVER_PORT}
   address: ${GATEWAY_ADDRESS}
+  forward-headers-strategy: none
 
 management:
-  server:
-    port: ${MANAGEMENT_PORT}
-    address: 127.0.0.1
   endpoints:
     web:
       exposure:

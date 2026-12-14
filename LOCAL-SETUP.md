@@ -52,6 +52,9 @@ cd fitness-platform
 .\scripts\initialize-local-env.ps1
 ```
 
+При переходе со старых портов запустите `.\scripts\initialize-local-env.ps1 -UpdateServicePorts`.
+Проверьте [порты сервисов](services/README.md#порты-сервисов) и перезапустите затронутые процессы.
+
 Скрипт создаёт недостающие `.env` из шаблонов для всех сервисов. Через
 OpenSSL он создаёт в `secrets` сертификаты и ключи gRPC для mTLS между
 сервисами и отдельную пару ключей для подписи JWT в Identity. Пути к файлам
@@ -115,7 +118,7 @@ java -jar services/video-proof-service/target/video-proof-service-0.1.1.jar --sp
 java -jar services/gateway-service/target/gateway-service-0.1.5.jar --spring.profiles.active=local
 ```
 
-Откройте [проверку Gateway](http://127.0.0.1:9088/actuator/health).
+Откройте [проверку Gateway](http://127.0.0.1:8088/actuator/health).
 Ожидаемый статус — `UP`.
 
 ### 4.5. Запустить Android-приложение

@@ -22,11 +22,10 @@ HTTP caller Identity не аутентифицируется как сервис
 может вызвать разрешённый HTTP API. Allowlist операций не является проверкой caller.
 Rate limiter Identity удалён; recovery закрыт, его бизнес-код сохранён.
 
-Шаблоны локального окружения: Gateway 127.0.0.1:8088, management 9088;
-Identity HTTP 8080 и отдельный management 9080; Accounts HTTP 8081, Coins HTTP 8082.
-Внутренний HTTP в local привязан к loopback. gRPC в шаблонах: Identity 9093,
-Accounts 9091, Coins 9092, на 127.0.0.1. Значения конфигурации не доказывают
-активные listeners или firewall сервера. PostgreSQL локально вне Docker.
+После T005 схема портов изменилась. Для запуска используйте
+[актуальную таблицу портов](../../services/README.md#порты-сервисов).
+Gateway и Identity принимают локальные запросы к Actuator на своих HTTP-портах.
+PostgreSQL локально работает вне Docker.
 
 ## Точки кода
 
@@ -40,7 +39,7 @@ Accounts 9091, Coins 9092, на 127.0.0.1. Значения конфигурац
 | identity-service: security/jwt/LogoutAllAuthenticationFilter.java, AccessTokenVerifier.java | Фильтр извлекает UUID в SecurityContext; AccessTokenVerifier остаётся для recovery |
 | identity-service: session/service/LogoutService.java | UUID пользователя, проверка его существования, блокировка, транзакция и отзыв сессий |
 | identity-service: registration/security/RecoveryAccessVerifier.java | Проверки JWT, сессии и SUPER_ADMIN сохранены для закрытого recovery |
-| identity-service: application.yaml, application-local.yaml, .env.example | Обычный HTTP, локальные адреса и отдельный management |
+| identity-service: application.yaml, application-local.yaml, .env.example | Обычный HTTP, локальные адреса и правила доступа к Actuator |
 | gateway-service: forwarding/HttpTransportConfiguration.java, security/jwks/JwksInitializer.java | HTTP forwarding и загрузка JWKS; отменённый T003 не реализован |
 | Accounts/Coins: application-local.yaml | Локальный HTTP bind; пользовательская security массово не менялась |
 

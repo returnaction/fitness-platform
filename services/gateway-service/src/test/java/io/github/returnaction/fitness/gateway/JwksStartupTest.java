@@ -178,20 +178,20 @@ class JwksStartupTest {
                 var context = contextRef.get();
                 assertThat(context).isNotNull();
                 int api = context.getEnvironment().getRequiredProperty("local.server.port", Integer.class);
-                int management = context.getEnvironment().getRequiredProperty("local.management.port", Integer.class);
                 var blocked = get(client, api, "/api/v1/auth/login");
                 assertThat(blocked.statusCode()).isEqualTo(503);
                 assertThat(blocked.body()).contains("identity_unavailable", "requestId");
-                assertThat(get(client, api, "/actuator/health/liveness").statusCode()).isEqualTo(503);
-                assertThat(get(client, management, "/actuator/health/liveness").statusCode()).isEqualTo(200);
-                assertThat(get(client, management, "/actuator/health/readiness").statusCode()).isEqualTo(503);
+                assertThat(get(client, api, "/actuator/health/liveness").statusCode()).isEqualTo(200);
+                assertThat(get(client, api, "/actuator/health/readiness").statusCode()).isEqualTo(503);
                 assertThat(startup.isDone()).isFalse();
                 var signingKey = new ECKeyGenerator(Curve.P_256).keyID("trusted").generate();
                 payload.set(new JWKSet(signingKey.toPublicJWK()).toString());
                 startup.get(10, TimeUnit.SECONDS);
                 assertThat(context.getBean(JwksInitializer.class).keys()).hasSize(1);
-                assertThat(get(client, management, "/actuator/health/readiness").statusCode()).isEqualTo(200);
+                assertThat(get(client, api, "/actuator/health/readiness").statusCode()).isEqualTo(200);
                 assertThat(get(client, api, "/api/v1/auth/login").statusCode()).isEqualTo(405);
+                assertThat(get(client, api, "/actuator/health").statusCode()).isEqualTo(200);
+                assertThat(get(client, api, "/actuator/env").statusCode()).isEqualTo(404);
                 int completedCalls = calls.get();
                 payload.set("invalid");
                 var decoder = context.getBean(JwtDecoder.class);
@@ -199,7 +199,7 @@ class JwksStartupTest {
                 assertThatThrownBy(() -> decoder.decode(token(signingKey, "unknown"))).isInstanceOf(JwtException.class);
                 Thread.sleep(350);
                 assertThat(calls.get()).isEqualTo(completedCalls);
-                assertThat(get(client, management, "/actuator/health/readiness").statusCode()).isEqualTo(200);
+                assertThat(get(client, api, "/actuator/health/readiness").statusCode()).isEqualTo(200);
             } finally {
                 var context = contextRef.get();
                 if (context != null) {

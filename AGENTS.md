@@ -161,6 +161,10 @@ server does not make separate servers fault tolerant.
   for `SecurityConfiguration`, the authentication filter, `SecurityExceptionHandler`
   and `ApiExceptionHandler`. Keep the same structure, names and error flow for
   equivalent behavior. Keep routes explicit as in `GatewayRouteCatalog`.
+- Follow the [service port map](services/README.md#порты-сервисов).
+  Use one HTTP port for API and Actuator. Keep local-only probes off public routes.
+  Match outgoing gRPC ports to their destination and leave reserved ports unused.
+  Check clients, templates, probes, local setup, tests and docs together.
 - When changing service settings, the implementing agent must sync the
   affected local `.env` alongside `.env.example` when available. Preserve existing
   values and comments. Never print secrets or stage a local `.env`. Report if

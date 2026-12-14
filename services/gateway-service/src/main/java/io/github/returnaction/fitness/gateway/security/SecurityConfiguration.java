@@ -8,7 +8,7 @@ import io.github.returnaction.fitness.gateway.error.SecurityErrorHandler;
 import io.github.returnaction.fitness.gateway.error.GatewayErrorWriter;
 import io.github.returnaction.fitness.gateway.error.GatewayErrorCode;
 import io.github.returnaction.fitness.gateway.request.RequestIdResolver;
-import io.github.returnaction.fitness.gateway.readiness.ManagementPort;
+import io.github.returnaction.fitness.gateway.readiness.LocalActuator;
 import io.github.returnaction.fitness.gateway.routing.RouteAccessPolicy;
 import io.github.returnaction.fitness.gateway.routing.RouteValidationFilter;
 import org.springframework.context.annotation.Bean;
@@ -33,7 +33,7 @@ public class SecurityConfiguration {
     }
 
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http, SecurityErrorHandler errors, ManagementPort management,
+    SecurityFilterChain securityFilterChain(HttpSecurity http, SecurityErrorHandler errors, LocalActuator localActuator,
         RouteValidationFilter routeValidation, RouteAccessPolicy policy, JwtDecoder decoder,
         SessionVerificationFilter sessionFilter) throws Exception {
         var bearer = new DefaultBearerTokenResolver();
@@ -51,14 +51,14 @@ public class SecurityConfiguration {
                 .addFilterAfter(sessionFilter, BearerTokenAuthenticationFilter.class)
                 .oauth2ResourceServer(
                         resource -> resource
-                                .bearerTokenResolver(request -> management.matches(request)
+                                .bearerTokenResolver(request -> localActuator.matches(request)
                                         || policy.publicRequests().matches(request) ? null : bearer.resolve(request))
                                 .jwt(jwt -> jwt.decoder(decoder).jwtAuthenticationConverter(authentication))
                                 .authenticationEntryPoint(errors)
                                 .accessDeniedHandler(errors))
                 .authorizeHttpRequests(authorize -> authorize.dispatcherTypeMatchers(DispatcherType.ERROR)
                         .permitAll()
-                        .requestMatchers(management::matches)
+                        .requestMatchers(localActuator)
                         .permitAll()
                         .requestMatchers(policy.publicRequests())
                         .permitAll()

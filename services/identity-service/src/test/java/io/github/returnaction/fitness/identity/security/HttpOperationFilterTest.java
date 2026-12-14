@@ -8,17 +8,13 @@ import static org.mockito.Mockito.verify;
 import jakarta.servlet.FilterChain;
 import java.util.List;
 import org.junit.jupiter.api.Test;
-import org.springframework.mock.env.MockEnvironment;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import tools.jackson.databind.json.JsonMapper;
 
 class HttpOperationFilterTest {
 
-    private final HttpOperationFilter filter = new HttpOperationFilter(
-            new MockEnvironment().withProperty("local.server.port", "8080")
-                    .withProperty("local.management.port", "9080"),
-            JsonMapper.builder().build());
+    private final HttpOperationFilter filter = new HttpOperationFilter(JsonMapper.builder().build());
 
     @Test
     void permitsHttpOperationsWithoutClientCertificates() throws Exception {
@@ -29,9 +25,9 @@ class HttpOperationFilterTest {
     }
 
     @Test
-    void deniesRecoveryUnknownOperationsAndManagementOnApiPort() throws Exception {
-        for (String path : List.of("/api/v1/admin/identity/registration-operations/123", "/actuator/health",
-                "/actuator/prometheus", "/unknown")) {
+    void deniesRecoveryUnknownOperationsAndUnlistedActuatorPaths() throws Exception {
+        for (String path : List.of("/api/v1/admin/identity/registration-operations/123", "/actuator/env",
+                "/actuator/health/db", "/unknown")) {
             assertDenied(request("GET", path));
         }
         assertDenied(request("GET", "/api/v1/auth/login"));
@@ -39,15 +35,19 @@ class HttpOperationFilterTest {
     }
 
     @Test
-    void managementPortNeverExposesApplicationOperations() throws Exception {
-        var health = new MockHttpServletRequest("GET", "/actuator/health/readiness");
-        health.setLocalPort(9080);
-        assertAllowed(health);
-        var login = request("POST", "/api/v1/auth/login");
-        login.setLocalPort(9080);
-        assertDenied(login);
-        health.setMethod("POST");
-        assertDenied(health);
+    void onlyLocalGetCanReadActuatorOnApiPort() throws Exception {
+        for (String path : List.of("/actuator/health", "/actuator/health/readiness", "/actuator/health/liveness",
+                "/actuator/info", "/actuator/prometheus")) {
+            assertAllowed(request("GET", path));
+            assertDenied(request("POST", path));
+            var remote = request("GET", path);
+            remote.setRemoteAddr("192.0.2.1");
+            remote.addHeader("X-Forwarded-For", "127.0.0.1");
+            assertDenied(remote);
+            var lan = request("GET", path);
+            lan.setLocalAddr("192.0.2.2");
+            assertDenied(lan);
+        }
     }
 
     private MockHttpServletRequest request(String method, String path) {
