@@ -197,12 +197,18 @@ void main() {
           );
           await tester.pumpAndSettle();
           await tester.tap(find.text('Start task'));
-          await tester.pumpAndSettle();
-          expect(
-            find.text('Starting a task is not available yet.'),
-            findsOneWidget,
-          );
-          expect(api.requests.length, before);
+          await tester.pump();
+          expect(api.requests.skip(before), [
+            '/api/v1/video-proof/tasks/${task['taskId']}/preparation',
+          ]);
+          await answer(tester, {
+            'taskId': task['taskId'],
+            'nextAction': 'UPLOADED',
+            'serverTime': boris['serverTime'],
+            'deadlineAt': group['currentDay']['deadlineAt'],
+          });
+          expect(find.text('Video uploaded.'), findsOneWidget);
+          expect(api.requests.length, before + 1);
           expect(api.posts, isEmpty);
           expect(api.gets, isEmpty);
           await tester.pump(const Duration(seconds: 5));
@@ -216,7 +222,7 @@ void main() {
             await tester.pumpAndSettle();
             await tester.tap(find.text('Full program'));
             await tester.pump();
-            expect(api.requests.skip(before), [
+            expect(api.requests.skip(before + 1), [
               '$listPath/${group['challengeId']}',
             ]);
             await answer(tester, fixture('program'));

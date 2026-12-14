@@ -24,7 +24,7 @@ class RegistrationChallenge {
     return RegistrationChallenge._(
       id,
       _decode(challenge),
-      _parseExpiry(expiry),
+      parseVideoProofInstant(expiry),
     );
   }
 
@@ -45,16 +45,15 @@ class RegistrationChallenge {
     }
     return bytes;
   }
+}
 
-  static DateTime _parseExpiry(String value) {
-    // DateTime автоматически переносит 31 февраля на март.
-    final parsed = DateTime.tryParse(value);
-    if (parsed == null ||
-        !RegExp(r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$')
-            .hasMatch(value) ||
-        !parsed.toIso8601String().startsWith(value.substring(0, 19))) {
-      throw const FormatException('Invalid challenge expiry.');
-    }
-    return parsed;
+DateTime parseVideoProofInstant(String value) {
+  // DateTime автоматически переносит 31 февраля на март.
+  final parsed = DateTime.tryParse(value);
+  if (parsed == null ||
+      !RegExp(r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$').hasMatch(value) ||
+      !parsed.toIso8601String().startsWith(value.substring(0, 19))) {
+    throw const FormatException('Invalid Video Proof timestamp.');
   }
+  return parsed;
 }

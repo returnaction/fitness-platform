@@ -1,0 +1,854 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:dio/dio.dart';
+import 'package:fitness_app/core/network/identity_api_client.dart';
+import 'package:fitness_app/core/network/identity_api_error.dart';
+import 'package:fitness_app/core/security/token_storage.dart';
+import 'package:fitness_app/features/auth/auth_controller.dart';
+import 'package:fitness_app/features/auth/auth_repository.dart';
+import 'package:fitness_app/features/auth/model/session_tokens.dart';
+import 'package:fitness_app/features/auth/session_operation_coordinator.dart';
+import 'package:fitness_app/features/challenges/my_task_screen.dart';
+import 'package:fitness_app/features/challenges/my_tasks.dart';
+import 'package:fitness_app/features/challenges/my_tasks_controller.dart';
+import 'package:fitness_app/features/profile/durable_profile_storage.dart';
+import 'package:fitness_app/features/video_proof/registration_preparation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'my_tasks_test.dart' show fixture;
+import 'registration_preparation_test.dart'
+    show MemoryStore, id, proof, reply, response, token;
+
+const devices = '/api/v1/video-proof/devices';
+const issue = '$devices/registration-challenges';
+const nextId = '20b873e0-20d1-4a80-8237-f6481eec7250';
+const device = '56dc835a-6c77-484b-9169-efb22be9db91';
+const otherDevice = '8d3aa5b8-b3e4-4016-a995-a0a942e09d32';
+const active = {
+  'deviceId': device,
+  'registeredAt': '2026-12-13T05:00:03Z',
+  'status': 'ACTIVE',
+};
+const command = {'registrationChallengeId': id, ...proof};
+const nextProof = {
+  'certificateChain': ['bGVhZjI', 'cm9vdA'],
+  'signature': 'c2lnMg',
+};
+const nextCommand = {'registrationChallengeId': nextId, ...nextProof};
+
+// Keep request bodies and private storage out of failure messages.
+void expectPrivate(Object? actual, Object? expected) {
+  expect(equals(expected).matches(actual, {}), isTrue);
+}
+
+ResponseBody failure(int status, String code) => response(status, {
+  'error': {'code': code},
+}, retry: status == 429 ? 60 : null);
+
+class _Gateway implements HttpClientAdapter {
+  final requests = <RequestOptions>[];
+  Iterable<RequestOptions> get posts =>
+      requests.where((r) => r.path == devices);
+  Iterable<Object?> get issuanceKeys => requests
+      .where((r) => r.path == issue)
+      .map((r) => r.headers['Idempotency-Key']);
+  FutureOr<ResponseBody> Function(RequestOptions) register = (_) =>
+      response(201, active);
+  DateTime? expiry;
+  ResponseBody? firstIssuanceError;
+  late FutureOr<ResponseBody> Function() preparation;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? stream,
+    Future<void>? cancelFuture,
+  ) async {
+    requests.add(options);
+    if (stream != null) await stream.drain<void>();
+    switch (options.path) {
+      case issue:
+        if (issuanceKeys.length == 1 && firstIssuanceError != null) {
+          return firstIssuanceError!;
+        }
+        return response(201, {
+          ...reply,
+          if (expiry != null) 'expiresAt': expiry!.toIso8601String(),
+          if (issuanceKeys.toSet().length > 1)
+            'registrationChallengeId': nextId,
+        });
+      case devices:
+        return register(options);
+      case '/api/v1/auth/logout':
+        return response(200, {});
+      case '/api/v1/auth/login':
+        final owner = options.data['email'].split('@').first as String;
+        return response(200, {
+          'accessToken': token(owner),
+          'refreshToken': 'test',
+        });
+      case '/api/v1/auth/refresh':
+        return response(200, {
+          'accessToken': '${token('boris')}2',
+          'refreshToken': 'rotated',
+        });
+      default:
+        if (options.path.endsWith('/preparation')) return preparation();
+        throw StateError('Unexpected operation');
+    }
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+class _Disk extends MemoryStore {
+  bool unreadable = false;
+  Future<void> Function(String)? beforeWrite;
+
+  @override
+  Future<String?> read(String key) async {
+    if (unreadable) throw PlatformException(code: 'unavailable');
+    return super.read(key);
+  }
+
+  @override
+  Future<void> write(String key, String value) async {
+    await beforeWrite?.call(value);
+    await super.write(key, value);
+  }
+
+  Object? get record => jsonDecode(values.values.single);
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  const keys = MethodChannel('fitness/device_registration');
+  const permissions = MethodChannel('fitness/task_permissions');
+  late _Gateway gateway;
+  late _Disk disk;
+  late ProviderContainer container;
+  late AuthRepository auth;
+  late IdentityApiClient api;
+  late TokenStorage tokens;
+  late List<(String, String)> generated;
+  late Set<(String, String)> available;
+  late bool keyError;
+  late bool granted;
+  late int permissionCalls;
+
+  void openApp([SecureValueStore? storage]) {
+    auth = AuthRepository(api, tokens, SessionOperationCoordinator());
+    container = ProviderContainer(
+      overrides: [
+        authRepositoryProvider.overrideWithValue(auth),
+        identityApiClientProvider.overrideWithValue(api),
+        registrationStorageProvider.overrideWithValue(storage ?? disk),
+      ],
+    );
+  }
+
+  RegistrationPreparation current() =>
+      container.read(deviceRegistrationsProvider).current;
+  Future<String> ensure() async =>
+      (await current().ensureRegistered()).deviceId;
+  Future<void> switchTo(String owner) async {
+    await auth.logout();
+    await auth.login(email: '$owner@example.test', password: 'test');
+  }
+
+  setUp(() async {
+    gateway = _Gateway();
+    disk = _Disk();
+    generated = [];
+    available = {};
+    keyError = false;
+    granted = true;
+    permissionCalls = 0;
+    final dio = Dio(BaseOptions(baseUrl: 'http://127.0.0.1:8088'))
+      ..httpClientAdapter = gateway;
+    addTearDown(dio.close);
+    api = IdentityApiClient(dio);
+    tokens = TokenStorage(MemoryStore());
+    await tokens.write(
+      SessionTokens(accessToken: token('boris'), refreshToken: 'test'),
+    );
+    openApp();
+    addTearDown(() => container.dispose());
+    messenger.setMockMethodCallHandler(keys, (call) async {
+      final key = (
+        call.arguments['accountId'] as String,
+        call.arguments['registrationChallengeId'] as String,
+      );
+      if (call.method == 'hasKey') {
+        if (keyError) throw PlatformException(code: 'key_unavailable');
+        return available.contains(key);
+      }
+      expect(call.method, 'prepare');
+      generated.add(key);
+      available.add(key);
+      return key.$2 == id ? proof : nextProof;
+    });
+    messenger.setMockMethodCallHandler(permissions, (call) async {
+      expect(call.method, 'request');
+      permissionCalls++;
+      return granted;
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(keys, null);
+      messenger.setMockMethodCallHandler(permissions, null);
+    });
+  });
+
+  final unavailable = throwsA(isA<RegistrationPreparationException>());
+  final stale = throwsA(isA<SessionChangedException>());
+  test('A01 A03 A04 C01 two consumers share the full command, then reuse the binding after restart', () async {
+    final first = container.listen(deviceRegistrationsProvider, (_, _) {});
+    final result = first.read().current.ensureRegistered();
+    first.close();
+    final second = current().ensureRegistered();
+    for (final registration in await Future.wait([result, second])) {
+      expect(registration.deviceId, device);
+      expect(registration.registrationChallengeId, id);
+    }
+    expectPrivate(disk.record, {
+      'registrationChallengeId': id,
+      'deviceId': device,
+    });
+    expect(await ensure(), device);
+    container.dispose();
+    openApp();
+    expect(await ensure(), device);
+    expect(generated, [('boris', id)]);
+    expect(gateway.requests.map((r) => r.path), [issue, devices]);
+    final sent = gateway.posts.single;
+    expect(sent.method, 'POST');
+    expect(sent.contentType, 'application/json');
+    expect(sent.headers.containsKey('Idempotency-Key'), isFalse);
+    expect(sent.headers['Authorization'] == 'Bearer ${token('boris')}', isTrue);
+    expectPrivate(sent.data, command);
+  });
+
+  test('A05 A06 A07 only a missing key permits replacement', () async {
+    await ensure();
+    final binding = disk.record;
+    disk.unreadable = true;
+    await expectLater(ensure(), unavailable);
+    disk.unreadable = false;
+    keyError = true;
+    await expectLater(ensure(), unavailable);
+    expectPrivate(disk.record, binding);
+    keyError = false;
+    expect(await ensure(), device);
+    expect(gateway.requests, hasLength(2));
+    available.clear();
+    gateway.register = (_) =>
+        response(201, {...active, 'deviceId': otherDevice});
+    expect(await ensure(), otherDevice);
+    expect(generated, [('boris', id), ('boris', nextId)]);
+    expect(gateway.issuanceKeys.toSet(), hasLength(2));
+  });
+
+  test('A07 corrupt storage never triggers issuance', () async {
+    await ensure();
+    disk.values[disk.values.keys.single] = '{';
+    await expectLater(ensure(), unavailable);
+    expect(gateway.requests, hasLength(2));
+  });
+
+  test('A02 B01–05 D11 server committed before timeout, expired replay after restart', () async {
+    final committed = <String, Object>{};
+    final expiry = gateway.expiry = DateTime.now().toUtc().add(
+      const Duration(seconds: 2),
+    );
+    gateway.register = (r) {
+      expectPrivate(disk.record, command);
+      if (committed.isEmpty) {
+        committed.addAll(active);
+        throw DioException.receiveTimeout(
+          timeout: const Duration(seconds: 30),
+          requestOptions: r,
+        );
+      }
+      expectPrivate(r.data, command);
+      return response(200, committed);
+    };
+    await expectLater(ensure(), throwsA(isA<IdentityNetworkException>()));
+    container.dispose();
+    await Future<void>.delayed(
+      expiry.difference(DateTime.now()) + const Duration(milliseconds: 10),
+    );
+    openApp();
+    expect(await ensure(), device);
+    expect(gateway.requests.map((r) => r.path), [issue, devices, devices]);
+    expect(generated, hasLength(1));
+    expectPrivate(disk.record, {
+      'registrationChallengeId': id,
+      'deviceId': device,
+    });
+  });
+
+  test('B07 failure writing confirmation leaves an exact replay', () async {
+    disk.beforeWrite = (value) async {
+      if (jsonDecode(value)['deviceId'] != null) {
+        throw PlatformException(code: 'disk');
+      }
+    };
+    await expectLater(ensure(), unavailable);
+    expectPrivate(disk.record, command);
+    disk.beforeWrite = null;
+    gateway.register = (_) => response(200, active);
+    expect(await ensure(), device);
+    expectPrivate(gateway.posts.map((r) => r.data).toList(), [
+      command,
+      command,
+    ]);
+    expect(generated, hasLength(1));
+  });
+
+  test('B09 uncommitted pending remains visible but cannot be sent until flush succeeds', () async {
+    var failed = true;
+    Future<void> flush() async {
+      if (failed) throw PlatformException(code: 'commit_failed');
+    }
+
+    container.dispose();
+    openApp(DurableProfileStorage(disk, flush: flush, flushAfterRead: flush));
+    await expectLater(ensure(), unavailable);
+    expectPrivate(disk.record, command);
+    await expectLater(ensure(), unavailable);
+    expect(gateway.posts, isEmpty);
+    failed = false;
+    expect(await ensure(), device);
+    expectPrivate(gateway.posts.single.data, command);
+    expect(generated, hasLength(1));
+  });
+
+  test('B09 failed persistence prevents POST', () async {
+    disk.beforeWrite = (value) async {
+      throw PlatformException(code: 'disk');
+    };
+    await expectLater(ensure(), unavailable);
+    expect(gateway.posts, isEmpty);
+    expect(disk.values.keys, isEmpty);
+    disk.beforeWrite = null;
+    expect(await ensure(), device);
+    expect(gateway.issuanceKeys.toSet(), hasLength(1));
+  });
+
+  for (final (status, code) in [
+    (404, 'registration_challenge_not_found'),
+    (409, 'device_registration_required'),
+    (410, 'registration_challenge_expired'),
+  ]) {
+    test(
+      'B06 D05 D06 $code replaces the key once after lost confirmation',
+      () async {
+        gateway.register = (r) => throw DioException.connectionError(
+          requestOptions: r,
+          reason: 'response lost',
+        );
+        await expectLater(ensure(), throwsA(isA<IdentityNetworkException>()));
+        gateway.register = (r) => r.data['registrationChallengeId'] == id
+            ? failure(status, code)
+            : response(201, {...active, 'deviceId': otherDevice});
+        expect(await ensure(), otherDevice);
+        expect(gateway.requests.map((r) => r.path), [
+          issue,
+          devices,
+          devices,
+          issue,
+          devices,
+        ]);
+        expect(gateway.issuanceKeys.toSet(), hasLength(2));
+        expectPrivate(gateway.posts.map((r) => r.data).toList(), [
+          command,
+          command,
+          nextCommand,
+        ]);
+        expect(generated, [('boris', id), ('boris', nextId)]);
+        expect(available, contains(('boris', id)));
+        expectPrivate(disk.record, {
+          'registrationChallengeId': nextId,
+          'deviceId': otherDevice,
+        });
+      },
+    );
+  }
+
+  test('B06 bounded replacement on repeated 404', () async {
+    gateway.register = (_) => failure(404, 'registration_challenge_not_found');
+    await expectLater(ensure(), throwsA(isA<IdentityApiException>()));
+    expect(gateway.posts, hasLength(2));
+  });
+
+  test('B08 malformed successful responses never replace pending', () async {
+    for (final (status, body) in [
+      (202, active),
+      (200, {...active, 'registeredAt': '2026-02-31T00:00:00Z'}),
+      (201, {...active, 'deviceId': 'not-a-uuid'}),
+      (200, {...active, 'status': 'REVOKED'}),
+      (200, {...active, 'extra': 'unexpected'}),
+    ]) {
+      gateway.register = (_) => response(status, body);
+      await expectLater(ensure(), throwsA(isA<FormatException>()));
+      expectPrivate(disk.record, command);
+    }
+    expect(generated, hasLength(1));
+  });
+
+  test(
+    'C03 C04 logout preserves independent account bindings and aliases',
+    () async {
+      expect(await ensure(), device);
+      await switchTo('anna');
+      gateway.register = (_) =>
+          response(201, {...active, 'deviceId': otherDevice});
+      expect(await ensure(), otherDevice);
+      await switchTo('boris');
+      expect(await ensure(), device);
+      expect(disk.values.keys, hasLength(2));
+      expect(generated, [('boris', id), ('anna', nextId)]);
+      expect(gateway.posts, hasLength(2));
+    },
+  );
+
+  for (final owner in ['anna', 'boris']) {
+    for (final status in [201, 503]) {
+      test('C05 C06 late $status after signing in as $owner', () async {
+        final sent = Completer<void>();
+        final delayed = Completer<ResponseBody>();
+        gateway.register = (_) {
+          sent.complete();
+          return delayed.future;
+        };
+        final old = ensure();
+        await sent.future;
+        await switchTo(owner);
+        delayed.complete(
+          status == 201
+              ? response(201, active)
+              : failure(503, 'service_unavailable'),
+        );
+        await expectLater(old, stale);
+        expectPrivate(disk.record, command);
+        gateway.register = (_) => owner == 'anna'
+            ? response(201, {...active, 'deviceId': otherDevice})
+            : response(200, active);
+        expect(await ensure(), owner == 'anna' ? otherDevice : device);
+        expect(generated, hasLength(owner == 'anna' ? 2 : 1));
+      });
+    }
+  }
+
+  test(
+    'C07 changing account while writing cannot redirect the binding',
+    () async {
+      final writing = Completer<void>();
+      final resume = Completer<void>();
+      disk.beforeWrite = (value) async {
+        if (jsonDecode(value)['deviceId'] == device) {
+          writing.complete();
+          await resume.future;
+        }
+      };
+      final old = ensure();
+      await writing.future;
+      await switchTo('anna');
+      resume.complete();
+      await expectLater(old, stale);
+      gateway.register = (_) =>
+          response(201, {...active, 'deviceId': otherDevice});
+      expect(await ensure(), otherDevice);
+      expect(disk.values.keys, hasLength(2));
+      await switchTo('boris');
+      expect(await ensure(), device);
+    },
+  );
+
+  test('C08 cancel after POST retains the command', () async {
+    final sent = Completer<void>();
+    final delayed = Completer<ResponseBody>();
+    gateway.register = (_) {
+      sent.complete();
+      return delayed.future;
+    };
+    final old = ensure();
+    await sent.future;
+    current().cancel();
+    delayed.complete(response(201, active));
+    await expectLater(old, unavailable);
+    expectPrivate(disk.record, command);
+    gateway.register = (_) => response(200, active);
+    expect(await ensure(), device);
+    expectPrivate(gateway.posts.map((r) => r.data).toList(), [
+      command,
+      command,
+    ]);
+    expect(generated, hasLength(1));
+  });
+
+  test(
+    'D01 one session refresh replays devices with the rotated token',
+    () async {
+      gateway.register = (_) => gateway.posts.length == 1
+          ? failure(401, 'invalid_access_token')
+          : response(201, active);
+      expect(await ensure(), device);
+      expect(gateway.requests.map((r) => r.path), [
+        issue,
+        devices,
+        '/api/v1/auth/refresh',
+        devices,
+      ]);
+      expectPrivate(gateway.posts.map((r) => r.data).toList(), [
+        command,
+        command,
+      ]);
+      expect(
+        gateway.posts.last.headers['Authorization'] ==
+            'Bearer ${token('boris')}2',
+        isTrue,
+      );
+    },
+  );
+
+  test('D02 consumed issuance never submits another key', () async {
+    gateway.firstIssuanceError = failure(
+      409,
+      'registration_challenge_consumed',
+    );
+    await expectLater(ensure(), throwsA(isA<IdentityApiException>()));
+    expect(gateway.requests.map((r) => r.path), [issue]);
+    expect(generated, isEmpty);
+  });
+
+  test('D06 expired issuance gets one new Idempotency-Key', () async {
+    gateway.firstIssuanceError = failure(410, 'registration_challenge_expired');
+    expect(await ensure(), device);
+    expect(gateway.requests.map((r) => r.path), [issue, issue, devices]);
+    expect(gateway.issuanceKeys.toSet(), hasLength(2));
+    expect(generated, [('boris', nextId)]);
+    expectPrivate(gateway.posts.single.data, nextCommand);
+  });
+
+  test('D04 known revocation survives restart, cleanup and key loss', () async {
+    gateway.register = (_) => failure(409, 'device_revoked');
+    await expectLater(
+      ensure(),
+      throwsA(
+        isA<IdentityApiException>().having(
+          (e) => e.code,
+          'code',
+          'device_revoked',
+        ),
+      ),
+    );
+    container.dispose();
+    openApp();
+    gateway.register = (_) => failure(404, 'registration_challenge_not_found');
+    final revoked = throwsA(
+      isA<RegistrationPreparationException>().having(
+        (e) => e.message,
+        'message',
+        contains('revoked'),
+      ),
+    );
+    await expectLater(ensure(), revoked);
+    available.clear();
+    await expectLater(ensure(), revoked);
+    expect(gateway.requests.map((r) => r.path), [issue, devices]);
+    expect(generated, hasLength(1));
+    expectPrivate(disk.record, {
+      'registrationChallengeId': id,
+      'status': 'REVOKED',
+    });
+    await switchTo('anna');
+    gateway.register = (_) =>
+        response(201, {...active, 'deviceId': otherDevice});
+    expect(await ensure(), otherDevice);
+  });
+
+  for (final (status, code) in [
+    (400, 'invalid_request'),
+    (409, 'registration_challenge_consumed'),
+    (409, 'device_key_already_registered'),
+    (422, 'invalid_device_signature'),
+    (422, 'device_attestation_failed'),
+    (429, 'registration_rate_limit_exceeded'),
+    (503, 'attestation_unavailable'),
+    (503, 'service_unavailable'),
+    (404, 'task_not_found'),
+    (503, 'registration_challenge_not_found'),
+  ]) {
+    test(
+      'D02 D03 D07–10 D12 $status $code never silently replaces the device',
+      () async {
+        gateway.register = (_) => failure(status, code);
+        await expectLater(
+          ensure(),
+          throwsA(
+            isA<IdentityApiException>().having((e) => e.code, 'code', code),
+          ),
+        );
+        expect(gateway.posts, hasLength(1));
+        expectPrivate(disk.record, command);
+        if (status == 429) {
+          current().cancel();
+          await expectLater(ensure(), unavailable);
+          expect(gateway.posts, hasLength(1));
+        } else if (status == 503) {
+          gateway.register = (_) => response(200, active);
+          expect(await ensure(), device);
+          expectPrivate(gateway.posts.map((r) => r.data).toList(), [
+            command,
+            command,
+          ]);
+        }
+        expect(generated, hasLength(1));
+      },
+    );
+  }
+
+  group('My task', () {
+    late MyTasksController tasks;
+    late MyTasksResponse data;
+    late String taskId;
+    final start = find.text('Start task');
+    ResponseBody action(String name) => response(200, {
+      'taskId': taskId,
+      'nextAction': name,
+      'serverTime': data.serverTime.toIso8601String(),
+      'deadlineAt': data.items.first.deadlineAt.toIso8601String(),
+      if (name == 'PREVIEW') 'maxDurationSeconds': 600,
+      if (name == 'WAIT_FOR_AUTHORIZATION' || name == 'RESUME_UPLOAD')
+        'attemptId': nextId,
+      if (name == 'RESUME_UPLOAD') 'uploadDeadlineAt': '2026-12-13T05:00:00Z',
+    });
+
+    setUp(() {
+      data = MyTasksResponse.fromJson(fixture('boris'));
+      taskId = data.items.first.tasks.first.taskId;
+      tasks = MyTasksController(() async => data, () => true);
+      tasks.value = AsyncSnapshot.withData(ConnectionState.done, data);
+      addTearDown(tasks.dispose);
+      gateway.preparation = () => action('PREVIEW');
+    });
+
+    Future<void> open(WidgetTester tester) async {
+      // Create the session queue inside the widget test's FakeAsync zone.
+      container.dispose();
+      openApp();
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => Navigator.push<void>(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => MyTaskScreen(
+                      controller: tasks,
+                      taskId: taskId,
+                      deadlineAt: data.items.first.deadlineAt,
+                    ),
+                  ),
+                ),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(start);
+    }
+
+    testWidgets(
+      'C02 E01 E02 E05 E08 double tap, rebuild, and no camera attempt',
+      (tester) async {
+        await open(tester);
+        await tasks.refresh();
+        await tester.pumpAndSettle();
+        expect(gateway.requests, isEmpty);
+        final reading = Completer<ResponseBody>();
+        gateway.preparation = () => reading.future;
+        await tester.tap(start);
+        await tester.tap(start);
+        await tester.pump();
+        expect(find.text('Preparing task…'), findsOneWidget);
+        expect(permissionCalls, 0);
+        reading.complete(action('PREVIEW'));
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Device registered. Recording has not started.'),
+          findsOneWidget,
+        );
+        expect(permissionCalls, 1);
+        expect(gateway.requests.map((r) => r.path), [
+          '/api/v1/video-proof/tasks/$taskId/preparation',
+          issue,
+          devices,
+        ]);
+        expect(gateway.requests.first.method, 'GET');
+        expect(
+          gateway.requests.first.headers['Authorization'] ==
+              'Bearer ${token('boris')}',
+          isTrue,
+        );
+        expect(generated, hasLength(1));
+        tasks.reset();
+        await tester.pump();
+      },
+    );
+
+    for (final (name, message) in [
+      ('WAIT_FOR_AUTHORIZATION', 'Waiting for authorization.'),
+      ('RESUME_UPLOAD', 'Resume upload.'),
+      ('VERIFYING', 'Verification in progress.'),
+      ('UPLOADED', 'Video uploaded.'),
+      ('PREVIEW', 'Camera and microphone access is required.'),
+      ('denied', 'This task is no longer available.'),
+    ]) {
+      testWidgets('E03 E04 E07 $name stops before registration', (
+        tester,
+      ) async {
+        granted = false;
+        gateway.preparation = () =>
+            name == 'denied' ? failure(409, 'task_unavailable') : action(name);
+        await open(tester);
+        await tester.tap(start);
+        await tester.pumpAndSettle();
+        expect(find.text(message), findsOneWidget);
+        expect(permissionCalls, name == 'PREVIEW' ? 1 : 0);
+        expect(gateway.requests, hasLength(1));
+        expect(generated, isEmpty);
+        expect(disk.values.keys, isEmpty);
+      });
+    }
+
+    testWidgets('a different task in PREVIEW cannot start registration', (
+      tester,
+    ) async {
+      await open(tester);
+      taskId = nextId;
+      await tester.tap(start);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Could not prepare this task. Try again.'),
+        findsOneWidget,
+      );
+      expect(permissionCalls, 0);
+      expect(gateway.requests, hasLength(1));
+    });
+
+    for (final duringPermission in [false, true]) {
+      testWidgets(
+        'task disappears while waiting for ${duringPermission ? "Android" : "GET"}',
+        (tester) async {
+          final reading = Completer<ResponseBody>();
+          final permission = Completer<bool>();
+          gateway.preparation = () => reading.future;
+          messenger.setMockMethodCallHandler(permissions, (call) {
+            permissionCalls++;
+            return permission.future;
+          });
+          await open(tester);
+          await tester.tap(start);
+          if (duringPermission) reading.complete(action('PREVIEW'));
+          await tester.pumpAndSettle();
+          tasks.value = AsyncSnapshot.withData(
+            ConnectionState.done,
+            MyTasksResponse.fromJson({
+              'serverTime': '2026-12-13T00:00:00Z',
+              'items': [],
+            }),
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('This task has expired.'), findsOneWidget);
+          if (!duringPermission) reading.complete(action('PREVIEW'));
+          permission.complete(true);
+          await tester.pumpAndSettle();
+          expect(permissionCalls, duringPermission ? 1 : 0);
+          expect(gateway.requests, hasLength(1));
+          expect(generated, isEmpty);
+        },
+      );
+    }
+
+    testWidgets('session changes while Android permission is pending', (
+      tester,
+    ) async {
+      final result = Completer<bool>();
+      messenger.setMockMethodCallHandler(permissions, (call) {
+        permissionCalls++;
+        return result.future;
+      });
+      await open(tester);
+      await tester.tap(start);
+      await tester.pumpAndSettle();
+      expect(permissionCalls, 1);
+      final switching = switchTo('anna');
+      await tester.pumpAndSettle();
+      await switching;
+      result.complete(true);
+      await tester.pumpAndSettle();
+      expect(gateway.issuanceKeys, isEmpty);
+      expect(find.textContaining('Device registered'), findsNothing);
+      expect(find.textContaining('Could not prepare'), findsNothing);
+    });
+
+    testWidgets(
+      'E06 leaving during GET prevents permissions and registration',
+      (tester) async {
+        final reading = Completer<ResponseBody>();
+        gateway.preparation = () => reading.future;
+        await open(tester);
+        await tester.tap(start);
+        await tester.pump();
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        reading.complete(action('PREVIEW'));
+        await tester.pumpAndSettle();
+        expect(permissionCalls, 0);
+        expect(gateway.requests, hasLength(1));
+      },
+    );
+
+    testWidgets(
+      'B03 closing and reopening the screen shares an in-flight POST',
+      (tester) async {
+        final delayed = Completer<ResponseBody>();
+        gateway.register = (_) => delayed.future;
+        await open(tester);
+        await tester.tap(start);
+        await tester.pumpAndSettle();
+        expect(gateway.posts, hasLength(1));
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Open'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(start);
+        await tester.tap(start);
+        await tester.pumpAndSettle();
+        expect(permissionCalls, 2);
+        delayed.complete(response(201, active));
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Device registered. Recording has not started.'),
+          findsOneWidget,
+        );
+        expect(gateway.posts, hasLength(1));
+        expect(generated, hasLength(1));
+      },
+    );
+  });
+}

@@ -41,6 +41,12 @@ class IdentityApiClient implements AuthApiClient {
     String path, {
     Object? data,
     Map<String, String>? headers,
+  }) async => (await postWithStatus(path, data: data, headers: headers)).body;
+
+  Future<({int? status, Map<String, dynamic> body})> postWithStatus(
+    String path, {
+    Object? data,
+    Map<String, String>? headers,
   }) async {
     try {
       final response = await _dio.post<dynamic>(
@@ -48,22 +54,26 @@ class IdentityApiClient implements AuthApiClient {
         data: data,
         options: Options(headers: headers),
       );
-      return _asMap(response.data);
+      return (status: response.statusCode, body: _asMap(response.data));
     } on DioException catch (error) {
       throw _toException(error);
     }
   }
 
   Future<Map<String, dynamic>> get(
-    String path, {required Map<String, String> headers}
-  ) => _request('GET', path, headers: headers);
+    String path, {
+    required Map<String, String> headers,
+  }) => _request('GET', path, headers: headers);
 
   Future<Map<String, dynamic>> put(
-    String path, {required Object data, required Map<String, String> headers}
-  ) => _request('PUT', path, data: data, headers: headers);
+    String path, {
+    required Object data,
+    required Map<String, String> headers,
+  }) => _request('PUT', path, data: data, headers: headers);
 
   Future<Map<String, dynamic>> _request(
-    String method, String path, {
+    String method,
+    String path, {
     Object? data,
     required Map<String, String> headers,
   }) async {
@@ -126,7 +136,10 @@ class IdentityApiClient implements AuthApiClient {
       details: List.unmodifiable([
         if (values?['details'] case final List details)
           for (final detail in details)
-            if (detail case {'field': final String field, 'code': final String code})
+            if (detail case {
+              'field': final String field,
+              'code': final String code,
+            })
               ApiFieldError(field: field, code: code),
       ]),
       requestId: values?['requestId'] is String
