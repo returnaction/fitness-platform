@@ -14,6 +14,7 @@ import 'package:fitness_app/features/challenges/my_tasks.dart';
 import 'package:fitness_app/features/challenges/my_tasks_controller.dart';
 import 'package:fitness_app/core/security/durable_secure_storage.dart';
 import 'package:fitness_app/features/video_proof/registration_preparation.dart';
+import 'package:fitness_app/features/video_proof/registration_requests.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -208,6 +209,42 @@ void main() {
 
   final unavailable = throwsA(isA<RegistrationPreparationException>());
   final stale = throwsA(isA<SessionChangedException>());
+  test('P27 blocks both commands until exactly Retry-After, then retries the same POST', () async {
+    final start = DateTime.utc(2026, 12, 14);
+    var now = start;
+    final requests = RegistrationRequests(api, now: () => now);
+    final pending = PreparedRegistration.fromProof(id, proof);
+    gateway.register = (_) => response(429, {
+      'error': {'code': 'registration_rate_limit_exceeded'},
+    }, retry: 17);
+    Future<RegisteredDevice> submit() =>
+        requests.register(token('boris'), pending);
+    await expectLater(submit(), throwsA(isA<IdentityApiException>()));
+    gateway.register = (_) => response(200, active);
+
+    for (final (millis, seconds) in [(0, 17), (1000, 16), (16999, 1)]) {
+      now = start.add(Duration(milliseconds: millis));
+      final blocked = throwsA(
+        isA<RegistrationPreparationException>().having(
+          (e) => e.message,
+          'remaining time',
+          'Try again in $seconds seconds.',
+        ),
+      );
+      await expectLater(submit(), blocked);
+      await expectLater(requests.fetch(token('boris')), blocked);
+      expect(gateway.requests, hasLength(1));
+    }
+
+    now = start.add(const Duration(seconds: 17));
+    expect((await submit()).deviceId, device);
+    expect(gateway.posts, hasLength(2));
+    for (final post in gateway.posts) {
+      expectPrivate(post.data, command);
+    }
+    expect(gateway.issuanceKeys, isEmpty);
+  });
+
   test('A01 A03 A04 C01 two consumers share the full command, then reuse the binding after restart', () async {
     final first = container.listen(deviceRegistrationsProvider, (_, _) {});
     final result = first.read().current.ensureRegistered();
@@ -311,6 +348,53 @@ void main() {
     ]);
     expect(generated, hasLength(1));
   });
+
+  for (final restart in [false, true]) {
+    test(
+      'P26 confirmation flush fails after a successful POST, restart=$restart',
+      () async {
+        final persisted = <String, String>{};
+        var failConfirmation = true;
+        Future<void> flush() async {
+          if (disk.record case {'deviceId': String _} when failConfirmation) {
+            failConfirmation = false;
+            throw PlatformException(code: 'disk');
+          }
+          persisted
+            ..clear()
+            ..addAll(disk.values);
+        }
+
+        container.dispose();
+        openApp(DurableSecureStorage(disk, flush: flush));
+        await expectLater(ensure(), unavailable);
+        expectPrivate(jsonDecode(persisted.values.single), command);
+        expectPrivate(disk.record, {
+          'registrationChallengeId': id,
+          'deviceId': device,
+        });
+
+        if (restart) {
+          container.dispose();
+          disk.values
+            ..clear()
+            ..addAll(persisted);
+          openApp(
+            DurableSecureStorage(disk, flush: flush, verifyFirstRead: true),
+          );
+        }
+        gateway.register = (_) => response(200, active);
+        expect(await ensure(), device);
+        expect(gateway.posts, hasLength(restart ? 2 : 1));
+        expectPrivate(gateway.posts.last.data, command);
+        expect(generated, hasLength(1));
+        expectPrivate(jsonDecode(persisted.values.single), {
+          'registrationChallengeId': id,
+          'deviceId': device,
+        });
+      },
+    );
+  }
 
   test('B09 uncommitted pending remains visible but cannot be sent until flush succeeds', () async {
     var failed = true;

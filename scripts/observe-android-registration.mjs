@@ -6,15 +6,11 @@ import { join } from 'node:path';
 import { buffer } from 'node:stream/consumers';
 import { setTimeout as wait } from 'node:timers/promises';
 
-const directory = process.argv[2];
-if (!directory) throw new Error('Supply a private temporary directory for the drop-next marker');
-const marker = join(directory, 'drop-next');
-const stand = join(directory, '..', 't0086');
 const devices = '/api/v1/video-proof/devices';
 const ids = new Map();
 
 // The stand replaces state.json before acknowledging a fresh SQL read.
-async function snapshot() {
+async function snapshot(stand) {
   const flag = join(stand, 'state');
   writeFileSync(flag, '', { flag: 'wx' });
   const deadline = Date.now() + 5000;
@@ -30,13 +26,14 @@ async function snapshot() {
   return state;
 }
 
-function consumeDropRequest(state) {
+function consumeDropRequest(marker, state, binding) {
   if (!existsSync(marker)) return false;
   const player = readFileSync(marker, 'utf8').trim();
-  renameSync(marker, marker + '.used');
   const row = state?.[player];
   if (['p12', 'p13', 'p14'].includes(player) && row?.devices === 1 && row.keys === 1 &&
-      row.consumed === 1 && row.matched === 1 && row.pending === 0 && row.attempts === 0) {
+      row.consumed === 1 && row.matched === 1 && row.pending === 0 && row.attempts === 0 &&
+      binding && row.active_bindings?.length === 1 && row.active_bindings[0] === binding) {
+    renameSync(marker, marker + '.used');
     return true;
   }
   console.error('Drop cancelled: expected registration not confirmed');
@@ -51,7 +48,7 @@ function label(kind, value) {
   return values.get(value);
 }
 
-function describe(path, status, body, result) {
+function describe(stand, path, status, body, result) {
   const data = result.length ? JSON.parse(result) : {};
   if (path === devices) {
     const proof = JSON.parse(body);
@@ -74,17 +71,21 @@ function describe(path, status, body, result) {
     }
     const outcome = status === 404 && data.error?.code === 'registration_challenge_not_found'
       ? 'registration_challenge_not_found' : label('D', data.deviceId);
-    if (status === 201 && data.deviceId) {
+    let binding;
+    if (status === 201 && data.status === 'ACTIVE' && data.deviceId && proof.registrationChallengeId) {
+      // Same digest as the stand's owner-scoped SQL join. Never log the digest or its inputs.
+      binding = createHash('sha256')
+        .update([proof.registrationChallengeId, data.deviceId, sha256].join(':')).digest('hex');
       // Private input for the read-only instrumentation check. Removed with the disposable stand.
       writeFileSync(join(stand, outcome + '.json'), JSON.stringify({
         registrationChallengeId: proof.registrationChallengeId, sha256,
         deviceSha256: createHash('sha256').update(data.deviceId).digest('hex'),
       }), { flag: 'wx', mode: 0o600 });
     }
-    return ['devices', status, challenge, key, command, outcome];
+    return { summary: ['devices', status, challenge, key, command, outcome], binding };
   }
   if (path === devices + '/registration-challenges') {
-    return ['issue', status, label('A', data.registrationChallengeId)];
+    return { summary: ['issue', status, label('A', data.registrationChallengeId)] };
   }
   const task = path.match(/^\/api\/v1\/video-proof\/tasks\/([^/]+)\/preparation$/);
   if (task) {
@@ -92,17 +93,23 @@ function describe(path, status, body, result) {
     const players = JSON.parse(readFileSync(join(stand, 'players.json'), 'utf8'));
     const targets = Object.values(players).flatMap(player => Object.entries(player.tasks));
     const target = targets.find(([, id]) => id === task[1]);
-    return ['prepare', status, label('T', task[1]), 'target', target?.[0] ?? '?',
-      preview ? 'matched PREVIEW' : 'no matched PREVIEW'];
+    return { summary: ['prepare', status, label('T', task[1]), 'target', target?.[0] ?? '?',
+      preview ? 'matched PREVIEW' : 'no matched PREVIEW'] };
   }
-  return ['other video request', status];
+  return { summary: ['other video request', status] };
 }
 
-createServer(async (req, res) => {
+export function createObserver(directory, gatewayPort = 8088) {
+  const marker = join(directory, 'drop-next');
+  const stand = join(directory, '..', 't0086');
+  return createServer((req, res) => forward(req, res, stand, marker, gatewayPort));
+}
+
+async function forward(req, res, stand, marker, gatewayPort) {
   if (!req.url.startsWith('/api/v1/')) return res.writeHead(404).end();
-  const headers = { ...req.headers, host: '127.0.0.1:8088', 'accept-encoding': 'identity' };
+  const headers = { ...req.headers, host: '127.0.0.1:' + gatewayPort, 'accept-encoding': 'identity' };
   const upstream = request({
-    hostname: '127.0.0.1', port: 8088, path: req.url, method: req.method, headers,
+    hostname: '127.0.0.1', port: gatewayPort, path: req.url, method: req.method, headers,
   });
   upstream.on('error', () => res.destroy());
   const observed = req.url.startsWith('/api/v1/video-proof/');
@@ -112,9 +119,9 @@ createServer(async (req, res) => {
     if (!observed) return reply.pipe(res.writeHead(status, reply.headers));
     try {
       const result = await buffer(reply);
-      let summary;
+      let summary, binding;
       try {
-        summary = describe(req.url, status, body, result);
+        ({ summary, binding } = describe(stand, req.url, status, body, result));
       } catch {
         // A malformed response must still reach the app.
         summary = ['unclassified', status];
@@ -122,7 +129,7 @@ createServer(async (req, res) => {
       let state;
       if (req.url === devices || req.url.endsWith('/preparation')) {
         try {
-          state = await snapshot();
+          state = await snapshot(stand);
         } catch {
           console.error('SQL snapshot unavailable');
         }
@@ -130,7 +137,7 @@ createServer(async (req, res) => {
       let drop = false;
       if (req.method === 'POST' && req.url === devices && status === 201) {
         try {
-          drop = consumeDropRequest(summary[0] === 'devices' && summary.at(-1) !== '?' ? state : null);
+          drop = consumeDropRequest(marker, state, binding);
         } catch {
           console.error('Drop cancelled: marker unavailable');
         }
@@ -150,4 +157,10 @@ createServer(async (req, res) => {
   } catch {
     upstream.destroy();
   }
-}).listen(18088, '127.0.0.1', () => console.log('Observing loopback Gateway'));
+}
+
+if (import.meta.main) {
+  const directory = process.argv[2];
+  if (!directory) throw new Error('Supply a private temporary directory for the drop-next marker');
+  createObserver(directory).listen(18088, '127.0.0.1', () => console.log('Observing loopback Gateway'));
+}

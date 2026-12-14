@@ -7,9 +7,10 @@ import 'registration_store.dart';
 
 /// Один ключ повтора на выдачу и общий Retry-After для обеих команд сессии.
 class RegistrationRequests {
-  RegistrationRequests(this._api);
+  RegistrationRequests(this._api, {this._now = DateTime.now});
 
   final IdentityApiClient _api;
+  final DateTime Function() _now;
   String? _key;
   DateTime? _retryAt;
 
@@ -55,7 +56,7 @@ class RegistrationRequests {
     String? idempotencyKey,
     Object? data,
   }) async {
-    final wait = _retryAt?.difference(DateTime.now());
+    final wait = _retryAt?.difference(_now());
     if (wait != null && wait > Duration.zero) {
       final seconds = (wait.inMicroseconds / Duration.microsecondsPerSecond)
           .ceil();
@@ -77,7 +78,7 @@ class RegistrationRequests {
     } on IdentityApiException catch (error) {
       final seconds = error.retryAfterSeconds;
       if (error.statusCode == 429 && seconds != null && seconds > 0) {
-        _retryAt = DateTime.now().add(Duration(seconds: seconds));
+        _retryAt = _now().add(Duration(seconds: seconds));
       }
       rethrow;
     }

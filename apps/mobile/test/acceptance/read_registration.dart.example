@@ -2,10 +2,13 @@
 // with applicationId io.github.returnaction.fitness.mobile.t0086 in a copy:
 // Copy this template to test/acceptance/read_registration.dart in that copy.
 // flutter pub add --dev crypto:3.0.8
-// flutter build apk --debug --dart-define=API_BASE_URL=http://127.0.0.1:8088 -t test/acceptance/read_registration.dart
+// flutter build apk --debug --dart-define=API_BASE_URL=http://127.0.0.1:8088 --dart-define=T0086_SCENARIO=P09 -t test/acceptance/read_registration.dart
 // Install with adb -s <id> install -r on that same package. Before launching, stream
 // JSON via adb -s <id> shell -T run-as <test package> into files/t0086-expected.json.
-// Map test account UUIDs to {registrationChallengeId, deviceSha256}, where
+// Supply {"accounts":{alias: UUID}, "bindings":{UUID: {registrationChallengeId, deviceSha256}}}.
+// Copy only alias and id from players.json, never passwords. Use the scenario's exact roster.
+// P09: boris, anna. P14: also p12, p13, p14. STRICT: p15, strict. P11: boris.
+// Use bindings from the observer, where
 // deviceSha256 is lowercase hex of SHA-256 over the UTF-8 deviceId.
 // Remove the fixture and restore the original test APK with install -r.
 import 'dart:convert';
@@ -16,35 +19,40 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fitness_app/features/video_proof/registration_store.dart';
 
+import 'registration_roster.dart';
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final container = ProviderContainer();
-  bool pass = false;
+  var matched = 0;
+  var requiredCount = 0;
   String stage = 'fixture';
   try {
     final path = File(
       '/data/data/io.github.returnaction.fitness.mobile.t0086/files/t0086-expected.json',
     );
-    final expectations = jsonDecode(await path.readAsString()) as Map;
+    final fixture = jsonDecode(await path.readAsString()) as Map;
+    const scenario = String.fromEnvironment('T0086_SCENARIO');
+    final owners = registrationOwners(scenario, fixture);
+    requiredCount = owners.length;
     final store = RegistrationStore(
       container.read(registrationStorageProvider),
     );
-    var count = 0;
-    for (final entry in expectations.entries) {
+    for (final owner in owners) {
+      final expected = fixture['bindings'][owner];
       stage = 'store';
-      final result = await store.read(entry.key as String);
+      final result = await store.read(owner);
       stage = 'check';
       if (result is RegisteredDevice &&
           sha256.convert(utf8.encode(result.deviceId)).toString() ==
-              entry.value['deviceSha256'] &&
+              expected['deviceSha256'] &&
           result.registrationChallengeId ==
-              entry.value['registrationChallengeId']) {
-        count++;
+              expected['registrationChallengeId']) {
+        matched++;
       }
     }
-    pass = count > 0 && count == expectations.length;
   } catch (_) {
-    pass = false;
+    // Report only the stage. Exceptions can contain private fixture values.
   } finally {
     container.dispose();
   }
@@ -52,7 +60,11 @@ Future<void> main() async {
     MaterialApp(
       home: Scaffold(
         body: Center(
-          child: Text(pass ? 'Bindings PASS' : 'Bindings FAIL $stage'),
+          child: Text(
+            requiredCount > 0 && matched == requiredCount
+                ? 'Bindings PASS $matched/$requiredCount'
+                : 'Bindings FAIL $stage',
+          ),
         ),
       ),
     ),

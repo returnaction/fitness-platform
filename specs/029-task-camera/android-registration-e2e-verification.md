@@ -1,5 +1,57 @@
 # T008.6 · Регистрация Android через Gateway
 
+## Исправления после независимого ревью
+
+**Задача.** 029-task-camera / T008.6, ветка `53-challenge-drafts-spec`. До исправлений
+`d601145ab4bcaff1991acedda6291ea6da3036b3`. **Открыта.** P11 отложен до появления
+второго физического Android. По решению владельца разработка может продолжаться без него.
+T009 здесь не начинали. T006, T008, T013 и 029 остаются открытыми.
+
+**Изменения.** Исходная реализация [874f34c](https://github.com/returnaction/fitness-platform/commit/874f34c27eab6bd18f3a278635a4bc50e488eb6b).
+В `scripts/observe-android-registration.mjs` и `services/video-proof-service/src/test/resources/acceptance/android_registration.py`
+потерю 201 связали с конкретной регистрацией в PostgreSQL. Исправили завершение стенда при сбоях.
+В `apps/mobile` обновили `RegisteredKeyTest.kt`, шаблон `test/acceptance/read_registration.dart.example`
+и проверку состава игроков. В `registration_requests.dart` время можно задавать в тесте.
+В приложении по-прежнему используется `DateTime.now`. API, схему БД и настройки доверия не меняли.
+
+**Проверки.** 14 декабря 2026, Windows, отдельные копии.
+
+- В `apps/mobile` прошли `flutter test --no-pub -r expanded` (294) и `flutter analyze --no-pub`.
+  P26 проверен при сбое подтверждения записи после успешного POST с перезапуском и без него.
+  P27 блокирует обе команды в 0, 1 и 16,999 с. В 17 с отправляется исходный POST. При подмене
+  17 с на 1 с в отдельной копии новый тест упал. Проверены неполные и перепутанные наборы игроков.
+- В копии с `.t0086`, шаблоном P09 и тестовой зависимостью crypto прошёл `dart analyze test/acceptance`.
+  Gradle offline `:app:testDebugUnitTest --rerun :app:assembleDebug :app:assembleDebugAndroidTest`
+  дал 6 успешных JVM-тестов и обе сборки. Остаются предупреждения инструментов сборки о версии SDK.
+- `node --test scripts/observe-android-registration.test.mjs` на Node 26.14.0 с тестовым HTTP-сервером
+  и подменой SQL проверил 18 отказов от обрыва, 3 обрыва и 3 доставленных повтора.
+  `python -B -X utf8 -m unittest discover -s services/video-proof-service/src/test/resources/acceptance -p test_android_registration.py`
+  на Python 3.14 прошёл 3 проверки остановки с подменой процессов.
+- Отдельный эксперимент с PostgreSQL 17.5 на loopback, `psql -f` для `001-create-video-proof.sql`,
+  синтетическими записями трёх игроков, настоящим `snapshot()`, наблюдателем и тестовым HTTP-сервером.
+  Чужой маркер, отзыв и несовпадение владельца сохранили ответ. Точное совпадение оборвало соединение.
+  `remove_consumed()` удалил только выдачу P14. Кластер остановлен и удалён.
+- Семь сервисов и физический Android повторно не запускали. На одном телефоне при следующем
+  прогоне повторить P12–P14 с новым наблюдателем и проверки ключей и привязок обновлёнными помощниками.
+  Предыдущие результаты Samsung ниже относятся к исходному прогону.
+
+**Ревью.** Fast, основной агент самостоятельно перепроверил исправления. Ранее одинаковые счётчики
+могли скрыть чужую регистрацию, проверка времени пропускала слишком короткую паузу, а неполный
+эталон мог дать PASS. Для целевого запуска проверки ключа пропуск недопустим. При сбое одного
+процесса остальные сервисы, журналы и PostgreSQL теперь обрабатываются независимо.
+Для P11 всё ещё нужны два телефона одного игрока с разными активными ключами и deviceId.
+После регистрации на втором повторить подготовку по очереди на обоих без новой выдачи и POST devices.
+
+### Сверка исходного журнала
+
+В таблице ниже P01–P09 дают 9/2/2, первый отказ AVD 1/1/1, P12–P14 дают 6/4/7,
+общий прогон P15–P18 даёт 5/2/2, STRICT даёт 1/1/1. Итого **22/10/13**.
+P28 повторно использует P06. В исходном итоге **23/10/13** один GET не привязан к сценарию.
+Его причину установить не удалось. При следующем прогоне фиксировать временные границы
+и числа запросов каждого сценария отдельно для каждого стенда. Общие шаги учитывать один раз.
+
+## Исходный прогон на Samsung
+
 14 декабря 2026, время московское (UTC+3). Начало проверки в 18:40.
 Critical, ветка `53-challenge-drafts-spec`, исходный SHA `0d83ee423867cb35635db1249baf7f8e9e07eecd`.
 Рабочее дерево было чистым. Владелец принял [T008.5](mobile-registration-verification.md) с исправлениями.
@@ -86,7 +138,7 @@ Identity 2, Exercise Catalog 4, Challenge 8, Video Proof 1. SHA-256 всех с�
 registrationStorageProvider. Для обоих совпали UUID выдачи и SHA-256 от UTF-8 deviceId.
 Первая вспомогательная сборка с Directory.systemTemp вернула FAIL без детализации.
 После передачи эталона через files/ пакета и проверки целостности файла получили PASS для двух записей.
-В итоговом шаблоне число берётся из размера эталона. На экран выводится общий результат Bindings PASS или FAIL с этапом.
+В шаблоне исходного прогона число брали из размера эталона. На экран выводился общий результат Bindings PASS или FAIL с этапом.
 Пользовательский APK не использовался. Вспомогательный APK устанавливался поверх тестового
 через install -r, затем таким же способом вернули обычную точку входа.
 В 19:08 проверка пяти привязок подтвердила D1, D2, D3, D4 и D6. Для P14 на устройстве
@@ -205,7 +257,7 @@ production не меняли. Повторяющейся ошибки в пра�
 ## Как воспроизвести
 
 1. Нужны Java из [правил проекта](../../AGENTS.md), Flutter и Android SDK,
-   Python, OpenSSL, Node.js (прогон на 26.14.0), локальные утилиты PostgreSQL
+   Python 3.11+, OpenSSL, Node.js 26.14.0, локальные утилиты PostgreSQL
    `initdb`, `pg_ctl`, `createdb`, `psql` в PATH. Из корня дождаться успешного завершения
    `.\mvnw.cmd -pl services/identity-service,services/accounts-service,services/coins-service,services/exercise-catalog-service,services/challenge-service,services/video-proof-service,services/gateway-service -am -DskipTests package`.
    Не запускать сборки в тех же target параллельно со стендом.
@@ -243,7 +295,12 @@ python -B -X utf8 services/video-proof-service/src/test/resources/acceptance/and
    соответствующего нового игрока. Перед Start task записать его псевдоним в маркер, например
    `'p12' | Set-Content "$observer/drop-next" -Encoding ascii`. Не выполнять другие регистрации
    параллельно. Проверить SQL и DROPPED в журнале. Засчитывать обрыв только при
-   devices=keys=consumed=matched=1 и pending=attempts=0 у выбранного игрока. В строке SQL после
+   devices=keys=consumed=matched=1 и pending=attempts=0 у выбранного игрока.
+   Для ответа ACTIVE наблюдатель сравнивает SHA-256 строки
+   `registrationChallengeId:deviceId:hex(SHA-256(SPKI))` с результатом соединения погашенной
+   выдачи и активного устройства этого игрока. В журнал хеш не попадает. Только при совпадении
+   маркер переходит в `drop-next.used`. Если запрос прошёл без обрыва, не засчитывать сценарий,
+   убрать оставшийся маркер перед следующей регистрацией и выяснить причину. В строке SQL после
    имени игрока указаны устройства, уникальные ключи, погашенные значения, совпадения владельца и устройства,
    непогашенные, истёкшие, попытки, статусы и режимы. Метки POST сравнивают тела команд без заголовков.
    Для обновления данных создать `$stand/state`, дождаться исчезновения флага и прочитать state.json.
@@ -253,18 +310,32 @@ python -B -X utf8 services/video-proof-service/src/test/resources/acceptance/and
    и нажать Start task. Фикстура проверяет восстановление после очистки. Планировщик она не проверяет.
 6. После каждого нового 201 в папке стенда есть приватный D*.json с идентификатором выдачи
    и SHA-256 открытого ключа и deviceId. Для [RegisteredKeyTest](../../apps/mobile/android/app/src/androidTest/kotlin/io/github/returnaction/fitness/mobile/RegisteredKeyTest.kt)
-   передать через `adb -s $deviceId shell am instrument -w` аргументы `-e class io.github.returnaction.fitness.mobile.RegisteredKeyTest`,
+   передать через `adb -s $deviceId shell am instrument -w -r` аргументы `-e class io.github.returnaction.fitness.mobile.RegisteredKeyTest`,
    `-e account` с id игрока, `-e registrationId` с registrationChallengeId, `-e spkiSha256` с sha256,
    `-e expectedKey registered` и компонент `io.github.returnaction.fitness.mobile.t0086.test/androidx.test.runner.AndroidJUnitRunner`.
+   Проверить запуск ровно одного `checkRegistration` с итоговым `INSTRUMENTATION_STATUS_CODE: 0`.
+   Пропуск, отсутствие результата и ошибка не засчитываются. Сначала подтвердить наличие ключа.
    После переустановки до новой регистрации проверить прежнюю пару с `-e expectedKey absent`.
    Instrumentation может завершить процесс приложения. Запускать между сценариями, где допустим перезапуск.
 7. Для проверки хранилища в копии приложения использовать [шаблон](../../apps/mobile/test/acceptance/read_registration.dart.example).
-   Команды сборки и формат эталона приведены в начале файла. Для каждого игрока использовать id из
-   players.json и поля registrationChallengeId, deviceSha256 соответствующего D*.json.
-   Сверить число ожидаемых игроков перед запуском. После P14 использовать результат замены.
+   Задать при сборке `--dart-define=T0086_SCENARIO=P09` или другое имя из таблицы.
+   В поле `accounts` передать только пары псевдоним → id нужных игроков из players.json.
+   В `bindings` передать для каждого id только registrationChallengeId и deviceSha256 из D*.json.
+   Пароли и полный players.json на телефон не копировать. После P14 использовать результат замены.
+   Удалить эталон из files/ и восстановить тестовый APK сразу после проверки.
+
+   | Сценарий | Обязательные игроки | Ожидается |
+   |---|---|---|
+   | P09 | boris, anna | Bindings PASS 2/2 |
+   | P14 | boris, anna, p12, p13, p14 | Bindings PASS 5/5 |
+   | STRICT | p15, strict | Bindings PASS 2/2 |
+   | P11 | boris на каждом телефоне отдельно | Bindings PASS 1/1 на каждом |
+
 8. После LOCAL создать `$stand/strict`, дождаться STRICT ready и войти новым игроком strict.
    После прогона остановить наблюдатель, создать `$stand/stop` для остановки сервисов и удаления
-   временного кластера. Удалить созданные этим запуском файл подписанта, каталог наблюдателя и
+   временного кластера. Если pg_ctl не подтвердил остановку, каталог стенда сохраняется.
+   Не публиковать его содержимое. Проверить остановку именно этого кластера и удалить его каталог
+   вместе с временными ключами и учётными данными. Удалить созданные этим запуском файл подписанта, каталог наблюдателя и
    тестовые пакеты, восстановить USB reverse и параметры экрана. Повторный запуск создаёт новые БД.
 
 ### Отдельный LOCAL для эмулятора

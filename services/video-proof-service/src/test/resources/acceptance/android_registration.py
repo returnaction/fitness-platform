@@ -10,6 +10,7 @@ import subprocess
 import time
 import urllib.request
 import uuid
+from contextlib import ExitStack
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -138,7 +139,11 @@ def snapshot():
             count(c.consumed_at) AS consumed,
             count(*) - count(c.consumed_at) AS pending,
             count(*) FILTER (WHERE c.expires_at <= now()) AS expired,
-            count(d.id) AS matched
+            count(d.id) AS matched,
+            array_agg(encode(sha256(convert_to(
+                c.id::text || ':' || d.id::text || ':' || encode(d.key_fingerprint, 'hex'),
+                'UTF8')), 'hex')) FILTER (WHERE d.status='ACTIVE' AND c.consumed_at IS NOT NULL)
+                AS active_bindings
           FROM device_registration_challenges c
           LEFT JOIN trusted_capture_devices d ON d.id=c.device_id AND d.user_id=c.user_id
           WHERE c.user_id=o.id) summary
@@ -209,8 +214,7 @@ def stand():
             if action == "p14":
                 remove_consumed()
             if action == "strict":
-                video.terminate()
-                video.wait(timeout=20)
+                stop_service(video)
                 video_env.update(VIDEO_PROOF_ATTESTATION_MODE="STRICT", VIDEO_PROOF_ATTESTATION_LOCAL_ROOT="",
                                  VIDEO_PROOF_ATTESTATION_REVOCATION_ENABLED="true")
                 video = start("video-proof-service", video_env)
@@ -220,18 +224,38 @@ def stand():
         time.sleep(0.25)
 
 
+def stop_service(process):
+    if process.poll() is not None:
+        return
+    process.terminate()
+    try:
+        process.wait(timeout=20)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait(timeout=20)
+
+
+def remove_stand():
+    # Keep the cluster intact if pg_ctl cannot confirm shutdown.
+    if (work / "pg/postmaster.pid").exists():
+        run("pg_ctl", "-D", work / "pg", "-m", "fast", "-w", "stop")
+    shutil.rmtree(work)
+
+
+def cleanup():
+    # LIFO: stop each child before closing its log. Continue even if a child fails.
+    with ExitStack() as stack:
+        stack.callback(remove_stand)
+        for process, log in fixture["PROCESSES"]:
+            stack.callback(log.close)
+            stack.callback(stop_service, process)
+
+
 if __name__ == "__main__":
     if not __debug__:
         raise RuntimeError("Assertions must be enabled")
-    work.mkdir()
+    work.mkdir(mode=0o700)
     try:
         stand()
     finally:
-        for process, log in reversed(fixture["PROCESSES"]):
-            if process.poll() is None:
-                process.terminate()
-                process.wait(timeout=20)
-            log.close()
-        if (work / "pg/postmaster.pid").exists():
-            run("pg_ctl", "-D", work / "pg", "-m", "fast", "-w", "stop")
-        shutil.rmtree(work)
+        cleanup()
