@@ -36,33 +36,25 @@ public class PublicationTransactionService {
     private final Clock clock;
     private final ChallengeCreationOperationRepository operations;
 
-    /**
-     * Результат попытки записать заявку. Содержит сохранённую операцию и признак того, вставил ли её
-     * именно этот запрос.
-     */
-    public record Registration(ChallengeCreationOperationEntity operation, boolean createdByThisRequest) {
+    /** Новая заявка требует только ID. При повторе возвращаем найденную операцию. */
+    public record Registration(UUID operationId, Optional<ChallengeCreationOperationEntity> existing) {
     }
 
-    /**
-     * Сохраняет заявку до первого обращения к Coins.
-     *
-     * <ol>
-     *   <li>Выделяет ID операции и будущего челленджа и пробует вставить программу со снимками.</li>
-     *   <li>Читает запись по автору и ключу. Если параллельный запрос уже занял ключ, сравнивает
-     *       отпечатки программ.</li>
-     *   <li>Возвращает сохранённую запись и сообщает, кто выиграл вставку. Разные программы с одним
-     *       ключом дают конфликт.</li>
-     * </ol>
-     */
+    /** Проверяет отпечаток программы, только если другой запрос уже занял ключ. */
     @Transactional
     public Registration savePublicationRequest(UUID author, UUID idempotencyKey, byte[] fingerprint,
                                                PublicationPayload payload) {
-        int inserted = operations.insertPending(UUID.randomUUID(), author, idempotencyKey, fingerprint,
+        UUID operationId = UUID.randomUUID();
+        int inserted = operations.insertPending(operationId, author, idempotencyKey, fingerprint,
             UUID.randomUUID(), mapper.writeValueAsString(payload));
-        ChallengeCreationOperationEntity operation =
+        if (inserted == 1) {
+            return new Registration(operationId, Optional.empty());
+        }
+
+        ChallengeCreationOperationEntity existing =
             operations.findByCreatorAndKey(author, idempotencyKey).orElseThrow();
-        PublicationRequestFingerprint.requireMatch(operation.getRequestFingerprint(), fingerprint);
-        return new Registration(operation, inserted == 1);
+        PublicationRequestFingerprint.requireMatch(existing.getRequestFingerprint(), fingerprint);
+        return new Registration(existing.getId(), Optional.of(existing));
     }
 
     /**

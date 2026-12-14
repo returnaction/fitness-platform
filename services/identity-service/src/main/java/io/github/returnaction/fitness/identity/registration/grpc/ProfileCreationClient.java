@@ -39,14 +39,15 @@ public final class ProfileCreationClient {
     }
 
     public void createProfileIfAbsent(UUID requestId, UUID operationId, UUID userId) {
+        String expectedUserId = userId.toString();
         var response = ProfileCreationServiceGrpc.newBlockingStub(channel)
             .withDeadlineAfter(3, TimeUnit.SECONDS)
             .createProfileIfAbsent(CreateProfileIfAbsentRequest.newBuilder()
                 .setRequestId(requestId.toString())
                 .setRegistrationOperationId(operationId.toString())
-                .setUserId(userId.toString())
+                .setUserId(expectedUserId)
                 .build());
-        if (!response.getUserId().equals(userId.toString())
+        if (!expectedUserId.equals(response.getUserId())
             || response.getStatus() != CreationStatus.CREATION_STATUS_READY) {
             throw new IllegalStateException("Invalid Accounts creation response");
         }

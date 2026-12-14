@@ -28,9 +28,6 @@ public class RegistrationLeaseRepository {
     }
 
     private List<RegistrationLease> claimStage(UUID owner, int limit, int leaseSeconds, boolean walletStage) {
-        if (owner == null || limit < 1 || leaseSeconds < 1) {
-            throw new IllegalArgumentException("Invalid lease configuration");
-        }
         var rows = entityManager.createNativeQuery("""
                 WITH candidates AS (
                     SELECT id FROM registration_operations

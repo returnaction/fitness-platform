@@ -170,7 +170,7 @@ class ChallengeServiceApplicationTest extends ChallengeHttpTestSupport {
                 try {
                     PublicationTransactionService.Registration prepared =
                         transactions.savePublicationRequest(creator, key, fingerprints.calculate(payload.program()), payload);
-                    assertThat(prepared.createdByThisRequest()).isTrue();
+                    assertThat(prepared.existing()).isEmpty();
                     return true;
                 } catch (io.github.returnaction.fitness.challenge.publication.exception.IdempotencyKeyConflictException conflict) {
                     return false;
@@ -202,8 +202,9 @@ class ChallengeServiceApplicationTest extends ChallengeHttpTestSupport {
     @Autowired private ChallengeCreationOperationRepository operations;
 
     private ChallengeCreationOperationEntity prepare(Instant start) {
-        return transactions.savePublicationRequest(UUID.randomUUID(), UUID.randomUUID(), new byte[32],
-            samplePayload(start)).operation();
+        var registration = transactions.savePublicationRequest(UUID.randomUUID(), UUID.randomUUID(), new byte[32],
+            samplePayload(start));
+        return operations.findById(registration.operationId()).orElseThrow();
     }
 
     @ParameterizedTest

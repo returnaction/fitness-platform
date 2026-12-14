@@ -9,12 +9,12 @@ public record RefreshTokenState(byte[] hash,
                                 Instant expiresAt) {
 
     public RefreshTokenState {
-        hash = hash == null ? null : hash.clone();
+        hash = hash.clone();
     }
 
     @Override
     public byte[] hash() {
-        return hash == null ? null : hash.clone();
+        return hash.clone();
     }
 
     @Override

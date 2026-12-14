@@ -43,7 +43,7 @@ public final class AccessTokenSigner {
     public String sign(UUID userId, UUID sessionId, Instant sessionExpiresAt, List<RoleCode> roles) {
         Objects.requireNonNull(userId);
         Objects.requireNonNull(sessionId);
-        if (roles == null || roles.isEmpty() || roles.stream().anyMatch(Objects::isNull)) {
+        if (roles.isEmpty()) {
             throw new IllegalStateException("Access token requires assigned roles");
         }
         Instant now = clock.instant().truncatedTo(ChronoUnit.SECONDS);

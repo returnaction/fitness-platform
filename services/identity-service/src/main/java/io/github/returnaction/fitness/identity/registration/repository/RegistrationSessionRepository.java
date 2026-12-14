@@ -14,15 +14,14 @@ public class RegistrationSessionRepository {
     private final EntityManager entityManager;
 
     public RegistrationCredentials lockRegistration(UUID operationId) {
-        var userIds = entityManager.createNativeQuery("SELECT user_id FROM registration_operations WHERE id=:id")
-                .setParameter("id", operationId)
-                .getResultList();
-        if (userIds.isEmpty())
-            throw new IllegalArgumentException("Registration is unavailable");
-        // Единый порядок: пользователь, затем операция регистрации.
-        var users = entityManager.createNativeQuery("SELECT id FROM users WHERE id=:id FOR UPDATE")
-                .setParameter("id", userIds.getFirst())
-                .getResultList();
+        // Сначала блокируем только пользователя, затем отдельным запросом саму операцию.
+        var users = entityManager.createNativeQuery("""
+                SELECT u.id
+                FROM users u
+                JOIN registration_operations o ON o.user_id = u.id
+                WHERE o.id = :operationId
+                FOR UPDATE OF u
+                """).setParameter("operationId", operationId).getResultList();
         if (users.isEmpty())
             throw new IllegalArgumentException("Registration is unavailable");
         var rows = entityManager.createNativeQuery("""
