@@ -4,11 +4,11 @@ spring:
       - optional:file:./.env[.properties]
       - optional:file:./services/exercise-catalog-service/.env[.properties]
 
+server:
+  address: 127.0.0.1
+
 logging:
   level:
     io.github.returnaction.fitness.exercisecatalog: DEBUG
     # HikariCP выводит фактические minimumIdle и maximumPoolSize; пароль маскируется.
     com.zaxxer.hikari.HikariConfig: DEBUG
-
-server:
-  address: 127.0.0.1

@@ -1,11 +1,11 @@
-server:
-  address: 127.0.0.1
-
 spring:
   config:
     import:
       - optional:file:./.env[.properties]
       - optional:file:./services/identity-service/.env[.properties]
+
+server:
+  address: 127.0.0.1
 
 logging:
   level:

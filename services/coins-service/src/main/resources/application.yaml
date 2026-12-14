@@ -1,11 +1,12 @@
 spring:
   application:
     name: coins-service
+  profiles:
+    default: local
   autoconfigure:
     exclude:
       - org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
-  profiles:
-    default: local
+
   datasource:
     url: ${DATABASE_URL}
     username: ${DATABASE_USERNAME}
@@ -22,6 +23,10 @@ spring:
     open-in-view: false
   liquibase:
     change-log: classpath:db/changelog/db.changelog-master.yaml
+
+server:
+  port: ${SERVER_PORT}
+
 management:
   endpoints:
     web:
@@ -32,8 +37,7 @@ management:
       probes:
         enabled: true
       show-details: never
-server:
-  port: ${SERVER_PORT}
+
 coins:
   daily-reward:
     amount: 10 #todo сделать переменую и закинуть ее

@@ -1,4 +1,13 @@
 spring:
+  application:
+    name: gateway-service
+  profiles:
+    default: local
+  autoconfigure:
+    exclude: org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
+  threads:
+    virtual:
+      enabled: true
   servlet:
     encoding:
       enabled: false
@@ -12,22 +21,13 @@ spring:
             enabled: false
   jackson:
     property-naming-strategy: LOWER_CAMEL_CASE
-  application:
-    name: gateway-service
-  profiles:
-    default: local
-  threads:
-    virtual:
-      enabled: true
-  autoconfigure:
-    exclude: org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
 
 server:
-  tomcat:
-    max-swallow-size: 0B
   port: ${SERVER_PORT}
   address: ${GATEWAY_ADDRESS}
   forward-headers-strategy: none
+  tomcat:
+    max-swallow-size: 0B
 
 management:
   endpoints:
@@ -42,6 +42,10 @@ management:
       group:
         readiness:
           include: readinessState,jwks
+
+logging:
+  pattern:
+    level: '%5p [request_id=%X{request_id}]'
 
 gateway:
   request:
@@ -75,7 +79,3 @@ gateway:
       certificate: ${GATEWAY_CERTIFICATE}
       private-key: ${GATEWAY_PRIVATE_KEY}
       shutdown-timeout: ${SESSION_SHUTDOWN_TIMEOUT}
-
-logging:
-  pattern:
-    level: '%5p [request_id=%X{request_id}]'

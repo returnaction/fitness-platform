@@ -161,6 +161,11 @@ server does not make separate servers fault tolerant.
   for `SecurityConfiguration`, the authentication filter, `SecurityExceptionHandler`
   and `ApiExceptionHandler`. Keep the same structure, names and error flow for
   equivalent behavior. Keep routes explicit as in `GatewayRouteCatalog`.
+- Apply the [configuration order](docs/engineering-standards.md#порядок-настроек)
+  in every service and profile. Use `spring`, `server`, `management`, `logging`,
+  then service settings. Omit unused blocks. Leave one blank line between
+  top-level blocks and none between `datasource`, `jpa` and `liquibase`.
+  Check the order inside `spring` and match the service env sections to YAML.
 - Follow the [service port map](services/README.md#порты-сервисов).
   Use one HTTP port for API and Actuator. Keep local-only probes off public routes.
   Match outgoing gRPC ports to their destination and leave reserved ports unused.

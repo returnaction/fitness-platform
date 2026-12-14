@@ -2,5 +2,6 @@ spring:
   config:
     import:
       - classpath:test-environment.properties
+
 server:
   port: 0

@@ -22,8 +22,10 @@ spring:
     open-in-view: false
   liquibase:
     change-log: classpath:/db/changelog/db.changelog-master.yaml
+
 server:
   port: ${SERVER_PORT}
+
 management:
   endpoints:
     web:
@@ -36,6 +38,8 @@ management:
       show-details: never
 
 video-proof:
+  max-duration-seconds: ${VIDEO_PROOF_MAX_DURATION_SECONDS}
+
   challenge-grpc:
     host: ${VIDEO_PROOF_CHALLENGE_GRPC_HOST}
     port: ${VIDEO_PROOF_CHALLENGE_GRPC_PORT}
@@ -43,5 +47,3 @@ video-proof:
     private-key: ${VIDEO_PROOF_CHALLENGE_GRPC_PRIVATE_KEY}
     trust-certificate: ${VIDEO_PROOF_CHALLENGE_GRPC_TRUST_CERTIFICATE}
     deadline-seconds: ${VIDEO_PROOF_CHALLENGE_GRPC_DEADLINE_SECONDS}
-
-  max-duration-seconds: ${VIDEO_PROOF_MAX_DURATION_SECONDS}

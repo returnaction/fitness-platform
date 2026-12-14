@@ -1,13 +1,14 @@
 spring:
   application:
     name: identity-service
-  jackson:
-    property-naming-strategy: LOWER_CAMEL_CASE
+  profiles:
+    default: local
   autoconfigure:
     exclude:
       - org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
-  profiles:
-    default: local
+  jackson:
+    property-naming-strategy: LOWER_CAMEL_CASE
+
   datasource:
     url: ${DATABASE_URL}
     username: ${DATABASE_USERNAME}
@@ -27,6 +28,23 @@ spring:
   liquibase:
     change-log: classpath:db/changelog/db.changelog-master.yaml
 
+server:
+  port: ${SERVER_PORT}
+  forward-headers-strategy: none
+  ssl:
+    enabled: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+
 identity:
   session-grpc:
     address: ${IDENTITY_SESSION_GRPC_ADDRESS}
@@ -41,18 +59,18 @@ identity:
     key-id: ${IDENTITY_JWT_KEY_ID}
     issuer: ${IDENTITY_JWT_ISSUER}
     audience: ${IDENTITY_JWT_AUDIENCE}
-  coins-grpc:
-    host: ${IDENTITY_COINS_GRPC_HOST}
-    port: ${IDENTITY_COINS_GRPC_PORT}
-    certificate: ${IDENTITY_COINS_GRPC_CERTIFICATE}
-    private-key: ${IDENTITY_COINS_GRPC_PRIVATE_KEY}
-    trust-certificate: ${IDENTITY_COINS_GRPC_TRUST_CERTIFICATE}
   accounts-grpc:
     host: ${IDENTITY_ACCOUNTS_GRPC_HOST}
     port: ${IDENTITY_ACCOUNTS_GRPC_PORT}
     certificate: ${IDENTITY_ACCOUNTS_GRPC_CERTIFICATE}
     private-key: ${IDENTITY_ACCOUNTS_GRPC_PRIVATE_KEY}
     trust-certificate: ${IDENTITY_ACCOUNTS_GRPC_TRUST_CERTIFICATE}
+  coins-grpc:
+    host: ${IDENTITY_COINS_GRPC_HOST}
+    port: ${IDENTITY_COINS_GRPC_PORT}
+    certificate: ${IDENTITY_COINS_GRPC_CERTIFICATE}
+    private-key: ${IDENTITY_COINS_GRPC_PRIVATE_KEY}
+    trust-certificate: ${IDENTITY_COINS_GRPC_TRUST_CERTIFICATE}
   registration:
     response-wait-ms: ${IDENTITY_REGISTRATION_RESPONSE_WAIT_MS}
     response-poll-ms: ${IDENTITY_REGISTRATION_RESPONSE_POLL_MS}
@@ -71,20 +89,3 @@ identity:
         parallelism: 1
         memory-kib: 19456
         iterations: 2
-
-management:
-  endpoints:
-    web:
-      exposure:
-        include: health,info,prometheus
-  endpoint:
-    health:
-      probes:
-        enabled: true
-      show-details: never
-
-server:
-  port: ${SERVER_PORT}
-  forward-headers-strategy: none
-  ssl:
-    enabled: false
