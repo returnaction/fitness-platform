@@ -70,7 +70,19 @@ For every new or revised specification, describe each new database table and eac
 
 ### Active specification
 
-Specification 029 — Task Camera remains in progress. No further development step is authorized.
+On `53-challenge-drafts-spec-simplification`, specification 030 is active.
+The agreed scope is safe simplification and SQL measurements. Keep all seven
+disputed behaviours unchanged. Do not merge into the source branch without
+separate approval.
+
+- [Specification](specs/030-service-simplification/spec.md)
+- [Implementation plan](specs/030-service-simplification/plan.md)
+- [Tasks](specs/030-service-simplification/tasks.md)
+
+### Specification 029 on the source branch
+
+Task Camera continues separately on `53-challenge-drafts-spec`. Its progress
+below is the snapshot at branch creation. Do not advance 029 in this branch.
 
 - [Specification](specs/029-task-camera/spec.md)
 - [Implementation plan](specs/029-task-camera/plan.md)
@@ -83,7 +95,7 @@ T004 and T005 were accepted through 426783d and T006.1 through e91c6e1.
 [T007.2](specs/029-task-camera/proof-authorization-verification.md) implements BeginProofUpload
 in Challenge, including challenge_proof_authorizations and its checks from T013.
 T007 is verified locally and awaits user review of T007.2. T006 and T013 remain open.
-Do not start T008 or other work without explicit user approval.
+Do not start 029 T008 in this branch.
 
 [Completed specification 028 and Android verification](specs/028-my-tasks/verification.md).
 
