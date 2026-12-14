@@ -1,3 +1,9 @@
 [agents]
-# Three parallel review roles, in addition to the primary session.
-max_concurrent_threads_per_session = 3
+  # Three parallel review roles, in addition to the primary session.
+  max_concurrent_threads_per_session = 3
+
+  [mcp_servers.idea]
+    url = "http://127.0.0.1:64342/stream"
+
+    [mcp_servers.idea.env_http_headers]
+      IJ_MCP_LAUNCH_ORIGIN = "IJ_MCP_LAUNCH_ORIGIN"
