@@ -55,14 +55,6 @@ public class CatalogAuthenticationFilter extends OncePerRequestFilter {
             SecurityContextHolder.clearContext();
             securityExceptionHandler.commence(request, response, exception);
             return;
-        } catch (ParseException | IllegalArgumentException exception) {
-            SecurityContextHolder.clearContext();
-            securityExceptionHandler.commence(
-                request,
-                response,
-                new BadCredentialsException("Invalid authentication context.")
-            );
-            return;
         }
 
         // Создаём контекст пользователя для текущего запроса.
@@ -79,32 +71,29 @@ public class CatalogAuthenticationFilter extends OncePerRequestFilter {
         }
     }
 
-    private UsernamePasswordAuthenticationToken readAuthentication(HttpServletRequest request) throws ParseException {
-
+    /** Извлекает пользователя и роли из Bearer-токена. Ошибки разбора приводят к ответу 401. */
+    private UsernamePasswordAuthenticationToken readAuthentication(HttpServletRequest request) {
         String authorization = request.getHeader("Authorization");
-
         if (authorization == null || !authorization.regionMatches(true, 0, "Bearer ", 0, 7)
             || authorization.length() <= 7) {
             throw new BadCredentialsException("Invalid authentication context.");
         }
 
-        String token = authorization.substring(7);
-        var claims = SignedJWT.parse(token).getJWTClaimsSet();
+        try {
+            JWTClaimsSet claims = SignedJWT.parse(authorization.substring(7)).getJWTClaimsSet();
+            String subject = claims.getSubject();
+            if (subject == null) {
+                throw new BadCredentialsException("Invalid authentication context.");
+            }
 
-        String subject = claims.getSubject();
-        if (subject == null) {
-            throw new BadCredentialsException("Invalid authentication context.");
+            UUID userId = UUID.fromString(subject);
+            if (!userId.toString().equalsIgnoreCase(subject)) {
+                throw new BadCredentialsException("Invalid authentication context.");
+            }
+            return new UsernamePasswordAuthenticationToken(userId, null, readAuthorities(claims));
+        } catch (ParseException | IllegalArgumentException exception) {
+            throw new BadCredentialsException("Invalid authentication context.", exception);
         }
-
-        UUID userId = UUID.fromString(subject);
-
-        if (!userId.toString().equalsIgnoreCase(subject)) {
-            throw new BadCredentialsException("Invalid authentication context.");
-        }
-
-        var authorities = readAuthorities(claims);
-
-        return new UsernamePasswordAuthenticationToken(userId, null, authorities);
     }
 
     private List<GrantedAuthority> readAuthorities(JWTClaimsSet claims) {

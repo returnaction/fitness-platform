@@ -72,9 +72,30 @@ class ExerciseCatalogServiceApplicationTest {
     }
 
     @Test
+    void rejectsUnsupportedMethodOnHealthEndpoint() throws Exception {
+        HttpRequest post = request("/actuator/health").POST(HttpRequest.BodyPublishers.noBody()).build();
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            HttpResponse<String> response = client.send(post, HttpResponse.BodyHandlers.ofString());
+            assertError(response, 405, "method_not_allowed");
+            assertThat(response.headers().firstValue("Allow")).contains("GET");
+        }
+    }
+
+    @Test
+    void rejectsMalformedContentTypeOnHealthEndpoint() throws Exception {
+        HttpRequest get = request("/actuator/health")
+            .header("Content-Type", "invalid")
+            .method("GET", HttpRequest.BodyPublishers.ofString("test"))
+            .build();
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            assertError(client.send(get, HttpResponse.BodyHandlers.ofString()), 415, "unsupported_media_type");
+        }
+    }
+
+    @Test
     void rejectsMissingAndMalformedBearerBeforeReadingCatalog() throws Exception {
         try (var client = HttpClient.newHttpClient()) {
-            for (String authorization : List.of("", "Bearer malformed")) {
+            for (String authorization : List.of("", "Bearer malformed", bearer("invalid"), bearer("1-1-1-1-1"))) {
                 var request = request(CATALOG);
                 if (!authorization.isEmpty()) {
                     request.header("Authorization", authorization);
@@ -145,8 +166,12 @@ class ExerciseCatalogServiceApplicationTest {
     }
 
     private String bearer() throws Exception {
-        var claims = new JWTClaimsSet.Builder().subject(UUID.randomUUID().toString()).build();
-        var jwt = new SignedJWT(new JWSHeader(JWSAlgorithm.HS256), claims);
+        return bearer(UUID.randomUUID().toString());
+    }
+
+    private String bearer(String subject) throws Exception {
+        JWTClaimsSet claims = new JWTClaimsSet.Builder().subject(subject).build();
+        SignedJWT jwt = new SignedJWT(new JWSHeader(JWSAlgorithm.HS256), claims);
         jwt.sign(new MACSigner(new byte[32]));
         return "Bearer " + jwt.serialize();
     }

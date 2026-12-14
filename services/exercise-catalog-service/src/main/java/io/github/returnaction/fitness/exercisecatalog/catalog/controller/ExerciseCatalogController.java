@@ -4,7 +4,6 @@ import io.github.returnaction.fitness.exercisecatalog.catalog.dto.ExerciseCatalo
 import io.github.returnaction.fitness.exercisecatalog.catalog.service.ExerciseCatalogService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -16,9 +15,9 @@ public class ExerciseCatalogController {
 
     private final ExerciseCatalogService exerciseCatalogService;
 
+    /** Возвращает активный каталог с упражнениями и вариантами выполнения. */
     @GetMapping(produces = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<ExerciseCatalogResponse> getExerciseCatalog() {
-
-        return ResponseEntity.ok().body(exerciseCatalogService.getExercises());
+    public ExerciseCatalogResponse getExerciseCatalog() {
+        return exerciseCatalogService.getExercises();
     }
 }
