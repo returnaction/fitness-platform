@@ -1,6 +1,6 @@
 # Fitness Platform
 
-[Локальный запуск на Windows](LOCAL-SETUP.md)
+[Локальный запуск на Windows](LOCAL-SETUP.md) · [Шпаргалка по работе с агентами](docs/agents/README.md#шпаргалка-по-работе-с-агентами)
 
 The fitness platform consists of a Flutter mobile application and Java /
 Spring Boot services. Its architecture and agreed product rules are documented
