@@ -1,0 +1,6 @@
+interface:
+  display_name: "Выполнить задачу спецификации"
+  short_description: "Одна задача Fitness Platform с проверкой и отчётом"
+  default_prompt: "$implement-spec-task <номер спецификации> <ID задачи> [Fast|Standard|Critical]"
+policy:
+  allow_implicit_invocation: false
