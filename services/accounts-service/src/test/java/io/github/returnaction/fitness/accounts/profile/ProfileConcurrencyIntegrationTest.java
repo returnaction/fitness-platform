@@ -8,6 +8,7 @@ import io.github.returnaction.fitness.accounts.profile.exception.NicknameAlready
 import io.github.returnaction.fitness.accounts.profile.exception.ProfileVersionConflictException;
 import io.github.returnaction.fitness.accounts.profile.grpc.SecureGrpcServer;
 import io.github.returnaction.fitness.accounts.profile.repository.ProfileRepository;
+import io.github.returnaction.fitness.accounts.profile.service.ProfileCreationService;
 import io.github.returnaction.fitness.accounts.profile.service.ProfileService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -48,6 +49,8 @@ class ProfileConcurrencyIntegrationTest {
         registry.add("spring.datasource.password", POSTGRES::getPassword);
     }
 
+    @Autowired
+    ProfileCreationService creationService;
     @Autowired
     ProfileService service;
     @Autowired
@@ -175,9 +178,9 @@ class ProfileConcurrencyIntegrationTest {
     }
 
     private UserProfileEntity createProfile() {
-        var saved = repository.saveAndFlush(new UserProfileEntity(UUID.randomUUID(), UUID.randomUUID(), newNickname()));
-        // Read database timestamp precision before comparing unchanged rows.
-        return repository.findById(saved.getUserId()).orElseThrow();
+        UUID id = UUID.randomUUID();
+        creationService.createIfAbsent(id);
+        return repository.findById(id).orElseThrow();
     }
 
     private String newNickname() {

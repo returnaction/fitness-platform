@@ -5,7 +5,7 @@ info:
   description: 'Контракт реализованного и проверенного серверного API Spec 014. Владелец профиля — Accounts. Gateway проверяет
     JWT и CheckSession по gRPC mTLS. UUID владельца только из sub, не из тела/клиентских заголовков; роль
     не требуется. Локально Accounts доверяет Gateway без повторной проверки подписи: это не подтверждает
-    личность HTTP caller. Query string запрещён. Строгие типы без coercion. Strip для nickname/firstName/lastName/bio
+    личность HTTP caller. Gateway отклоняет запросы с query string. Строгие типы без coercion. Strip для nickname/firstName/lastName/bio
     до валидации; U+0000 — 422/invalid_format. Общие транспортные ошибки Gateway сохраняются (../gateway-v1.md).
     details всегда присутствует, при отсутствии деталей — [].'
 servers:
@@ -298,7 +298,7 @@ components:
   responses:
     InvalidRequest:
       description: Некорректный JSON, пустое тело PUT, отсутствующее/неизвестное поле, неверный тип, enum
-        или query string.
+        или query string (отклоняет Gateway).
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'

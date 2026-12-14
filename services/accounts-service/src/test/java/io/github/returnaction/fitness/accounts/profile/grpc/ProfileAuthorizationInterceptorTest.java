@@ -21,10 +21,11 @@ import javax.net.ssl.SSLSession;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
-class IdentityAuthorizationInterceptorTest {
+class ProfileAuthorizationInterceptorTest {
 
     private static final int URI_SAN_TYPE = 6;
-    private final IdentityAuthorizationInterceptor interceptor = new IdentityAuthorizationInterceptor();
+    private final ProfileAuthorizationInterceptor interceptor = new ProfileAuthorizationInterceptor(
+        "spiffe://fitness.local/identity-service", Status.PERMISSION_DENIED);
 
     @Test
     void rejectsMissingTls() {

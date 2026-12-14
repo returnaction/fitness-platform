@@ -5,7 +5,6 @@ import io.github.returnaction.fitness.accounts.profile.dto.UpdateProfileRequest;
 import io.github.returnaction.fitness.accounts.profile.service.ProfileService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -30,10 +29,9 @@ public class ProfileController {
      * Заголовок Cache-Control: no-store устанавливает ProfileRequestInterceptor.
      */
     @GetMapping(produces = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<ProfileResponse> getOwnProfile(@AuthenticationPrincipal UUID userId) {
+    public ProfileResponse getOwnProfile(@AuthenticationPrincipal UUID userId) {
 
-        return ResponseEntity.ok()
-            .body(profileService.getOwnProfile(userId));
+        return profileService.getOwnProfile(userId);
     }
 
     /**
@@ -44,10 +42,9 @@ public class ProfileController {
      * Контроллер возвращает обновлённый профиль в JSON с HTTP 200.
      */
     @PutMapping(consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<ProfileResponse> updateOwnProfile(@AuthenticationPrincipal UUID userId,
-                                                            @RequestBody UpdateProfileRequest request) {
+    public ProfileResponse updateOwnProfile(@AuthenticationPrincipal UUID userId,
+                                            @RequestBody UpdateProfileRequest request) {
 
-        return ResponseEntity.ok()
-            .body(profileService.updateOwnProfile(userId, request));
+        return profileService.updateOwnProfile(userId, request);
     }
 }

@@ -4,7 +4,8 @@ import io.github.returnaction.fitness.accounts.profile.entity.ProfileVisibility;
 
 import java.time.LocalDate;
 
-public interface UpdateProfileProjection {
+/** Поля собственного профиля для чтения и результата UPDATE RETURNING. */
+public interface ProfileProjection {
 
     String getNickname();
     String getFirstName();

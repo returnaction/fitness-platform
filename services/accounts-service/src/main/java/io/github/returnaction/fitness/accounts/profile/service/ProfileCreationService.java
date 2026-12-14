@@ -4,7 +4,6 @@ import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import io.github.returnaction.fitness.accounts.profile.exception.ProfileCreationExhaustedException;
 import io.github.returnaction.fitness.accounts.profile.helpers.NicknameGenerator;
 import io.github.returnaction.fitness.accounts.profile.repository.ProfileRepository;
-import java.util.Objects;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -22,16 +21,12 @@ public class ProfileCreationService {
 
     @Transactional
     public void createIfAbsent(UUID userId) {
-        Objects.requireNonNull(userId, "userId");
         for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
             UUID publicProfileId = nextPublicProfileId(userId);
             String nickname = nicknameGenerator.generate();
 
-            if (profileRepository.insertIfAbsent(userId, publicProfileId, nickname) == 1) {
-                return;
-            }
-
-            if (profileRepository.existsById(userId)) {
+            if (profileRepository.insertIfAbsent(userId, publicProfileId, nickname) == 1
+                    || profileRepository.existsById(userId)) {
                 return;
             }
         }

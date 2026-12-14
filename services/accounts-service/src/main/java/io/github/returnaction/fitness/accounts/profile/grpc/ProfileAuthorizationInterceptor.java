@@ -15,7 +15,7 @@ import javax.net.ssl.SSLPeerUnverifiedException;
 import javax.net.ssl.SSLSession;
 
 /** Назначает право на конкретный RPC по URI SAN удостоверения, проверенного mTLS. */
-class ProfileAuthorizationInterceptor implements ServerInterceptor {
+final class ProfileAuthorizationInterceptor implements ServerInterceptor {
     private final String permittedUri;
     private final Status unauthenticated;
 

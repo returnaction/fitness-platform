@@ -223,7 +223,8 @@ class MutualTlsIntegrationTest {
                         .clientAuth(ClientAuth.REQUIRE)
                         .build())
                 .addService(ServerInterceptors.intercept(new ProfileCreationGrpcService(creation),
-                        new IdentityAuthorizationInterceptor()))
+                        new ProfileAuthorizationInterceptor(
+                            "spiffe://fitness.local/identity-service", Status.PERMISSION_DENIED)))
                 .build()
                 .start();
         ManagedChannel identity = channel(server.getPort(), ca, identityKey, identityCert);

@@ -11,6 +11,7 @@ import io.github.returnaction.fitness.contracts.accounts.profile.creation.v1.Cre
 import io.grpc.ManagedChannel;
 import io.grpc.Server;
 import io.grpc.ServerInterceptors;
+import io.grpc.Status;
 import io.grpc.netty.shaded.io.grpc.netty.GrpcSslContexts;
 import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder;
 import io.grpc.netty.shaded.io.grpc.netty.NettyServerBuilder;
@@ -39,7 +40,8 @@ class LocalStepCaSmokeTest {
                         .clientAuth(ClientAuth.REQUIRE)
                         .build())
                 .addService(ServerInterceptors.intercept(new ProfileCreationGrpcService(creation),
-                        new IdentityAuthorizationInterceptor()))
+                        new ProfileAuthorizationInterceptor(
+                            "spiffe://fitness.local/identity-service", Status.PERMISSION_DENIED)))
                 .build()
                 .start();
         ManagedChannel channel = NettyChannelBuilder.forAddress("localhost", server.getPort())

@@ -226,20 +226,20 @@ class ProfileCreationIntegrationTest {
 
     @Test
     void retriesWhenGeneratedNicknameIsAlreadyTaken() {
-        UUID existing = UUID.randomUUID();
-        profileRepository.saveAndFlush(new UserProfileEntity(existing, UUID.randomUUID(), "Player_000000000001"));
-        doReturn("Player_000000000001", "Player_000000000002").when(nicknameGenerator).generate();
+        doReturn("Player_000000000001", "Player_000000000001", "Player_000000000002")
+            .when(nicknameGenerator).generate();
+        service.createIfAbsent(UUID.randomUUID());
         UUID userId = UUID.randomUUID();
         service.createIfAbsent(userId);
         assertThat(profile(userId).getNickname()).isEqualTo("Player_000000000002");
     }
 
     @Test
-    void databaseRejectsCaseInsensitiveDuplicateNickname() {
-        profileRepository.saveAndFlush(new UserProfileEntity(UUID.randomUUID(), UUID.randomUUID(), "UniqueNick"));
+    void databaseRejectsCaseInsensitiveDuplicateNickname(@Autowired JdbcTemplate jdbc) {
+        String insert = "INSERT INTO user_profiles (user_id, public_profile_id, nickname) VALUES (?, ?, ?)";
+        jdbc.update(insert, UUID.randomUUID(), UUID.randomUUID(), "UniqueNick");
 
-        assertThatThrownBy(() -> profileRepository
-                .saveAndFlush(new UserProfileEntity(UUID.randomUUID(), UUID.randomUUID(), "uniquenick")))
+        assertThatThrownBy(() -> jdbc.update(insert, UUID.randomUUID(), UUID.randomUUID(), "uniquenick"))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .satisfies(error -> assertThat(error.getCause().getMessage()).doesNotContain("uniquenick"));
     }

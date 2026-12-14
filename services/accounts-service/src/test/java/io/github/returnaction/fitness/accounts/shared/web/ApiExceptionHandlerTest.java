@@ -12,17 +12,12 @@ import io.github.returnaction.fitness.accounts.profile.exception.NicknameAlready
 import io.github.returnaction.fitness.accounts.profile.exception.ProfileVersionConflictException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.core.MethodParameter;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.validation.BeanPropertyBindingResult;
-import org.springframework.validation.FieldError;
-import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 class ApiExceptionHandlerTest {
@@ -55,31 +50,11 @@ class ApiExceptionHandlerTest {
     }
 
     @Test
-    void wrongArgumentTypeReturns400() throws Exception {
-        mvc.perform(get("/test/number").param("value", "not-a-number"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.code").value("invalid_request"));
-    }
-
-    @Test
     void unsupportedContentTypeReturns415() throws Exception {
         mvc.perform(post("/test/body").contentType(MediaType.TEXT_PLAIN).content("private"))
                 .andExpect(status().isUnsupportedMediaType())
                 .andExpect(jsonPath("$.error.code").value("unsupported_media_type"))
                 .andExpect(jsonPath("$.error.details").isEmpty());
-    }
-
-    @Test
-    void validationReturns422WithStableCodesAndNoRejectedValues() throws Exception {
-        mvc.perform(get("/test/validation").header("X-Request-Id", REQUEST_ID))
-                .andExpect(status().isUnprocessableContent())
-                .andExpect(jsonPath("$.error.code").value("validation_error"))
-                .andExpect(jsonPath("$.error.requestId").value(REQUEST_ID))
-                .andExpect(jsonPath("$.error.details[0].field").value("nickname"))
-                .andExpect(jsonPath("$.error.details[0].code").value("required"))
-                .andExpect(jsonPath("$.error.details[1].code").value("invalid_length"))
-                .andExpect(result -> assertThat(result.getResponse().getContentAsString())
-                        .doesNotContain("private-value", "private-message", "rejectedValue"));
     }
 
     @Test
@@ -146,22 +121,6 @@ class ApiExceptionHandlerTest {
         @PostMapping(value = "/test/body", consumes = "application/json", produces = "application/json")
         Payload body(@RequestBody Payload payload) {
             return payload;
-        }
-
-        @GetMapping("/test/number")
-        int number(@RequestParam("value") int value) {
-            return value;
-        }
-
-        @GetMapping("/test/validation")
-        void validation() throws Exception {
-            var binding = new BeanPropertyBindingResult(new Payload("private-value"), "payload");
-            binding.addError(new FieldError("payload", "nickname", "private-value", false, new String[]{"NotNull"},
-                    null, "private-message"));
-            binding.addError(new FieldError("payload", "firstName", "private-value", false, new String[]{"Size"}, null,
-                    "private-message"));
-            var method = TestController.class.getDeclaredMethod("body", Payload.class);
-            throw new MethodArgumentNotValidException(new MethodParameter(method, 0), binding);
         }
 
         @GetMapping("/test/failure")

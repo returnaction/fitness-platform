@@ -41,7 +41,8 @@ public final class SecureGrpcServer implements SmartLifecycle {
             .sslContext(tls)
             // Полный состав челленджа передаётся одним сообщением и может превышать стандартные 4 МиБ.
             .maxInboundMessageSize(Integer.MAX_VALUE)
-            .addService(ServerInterceptors.intercept(service, new IdentityAuthorizationInterceptor()))
+            .addService(ServerInterceptors.intercept(service, new ProfileAuthorizationInterceptor(
+                "spiffe://fitness.local/identity-service", Status.PERMISSION_DENIED)))
             .addService(ServerInterceptors.intercept(publicProfiles, new ProfileAuthorizationInterceptor(
                 "spiffe://fitness.local/challenge-service", Status.UNAUTHENTICATED)))
             .build();

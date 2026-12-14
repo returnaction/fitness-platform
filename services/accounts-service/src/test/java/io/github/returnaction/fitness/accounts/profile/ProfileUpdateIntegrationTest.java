@@ -10,6 +10,7 @@ import io.github.returnaction.fitness.accounts.profile.exception.ProfileUnavaila
 import io.github.returnaction.fitness.accounts.profile.exception.ProfileVersionConflictException;
 import io.github.returnaction.fitness.accounts.profile.grpc.SecureGrpcServer;
 import io.github.returnaction.fitness.accounts.profile.repository.ProfileRepository;
+import io.github.returnaction.fitness.accounts.profile.service.ProfileCreationService;
 import io.github.returnaction.fitness.accounts.profile.service.ProfileService;
 import java.time.LocalDate;
 import java.util.UUID;
@@ -67,13 +68,17 @@ class ProfileUpdateIntegrationTest {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper mapper;
     @Autowired HikariDataSource dataSource;
-    @Autowired ProfileService service;
+    @Autowired
+    ProfileCreationService creationService;
+    @Autowired
+    ProfileService service;
     @Autowired ProfileRepository repository;
     @MockitoBean SecureGrpcServer grpcServer;
 
     private UserProfileEntity createProfile() {
         UUID id = UUID.randomUUID();
-        return repository.saveAndFlush(new UserProfileEntity(id, UUID.randomUUID(), "p_" + id.toString().substring(0, 20)));
+        creationService.createIfAbsent(id);
+        return repository.findById(id).orElseThrow();
     }
 
     private UpdateProfileRequest request(String nickname, long version) {
@@ -174,6 +179,7 @@ class ProfileUpdateIntegrationTest {
         String requestId = UUID.randomUUID().toString();
         var result = mvc.perform(put(PATH).header("Authorization", bearer(owner.getUserId()))
                 .header("X-Request-Id", requestId).header("X-User-Id", other.getUserId().toString())
+                .queryParam("userId", other.getUserId().toString())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(mapper.writeValueAsString(request(owner.getNickname(), 1))))
             .andExpect(status().isOk())
@@ -231,9 +237,6 @@ class ProfileUpdateIntegrationTest {
         mvc.perform(put(PATH).header("Authorization", bearer(owner.getUserId()))
                 .contentType(MediaType.TEXT_PLAIN).content(valid))
             .andExpect(status().isUnsupportedMediaType());
-        mvc.perform(put(PATH).header("Authorization", bearer(owner.getUserId()))
-                .queryParam("userId", UUID.randomUUID().toString()).contentType(MediaType.APPLICATION_JSON).content(valid))
-            .andExpect(status().isBadRequest());
         assertThat(service.getOwnProfile(owner.getUserId())).isEqualTo(before);
     }
 

@@ -4,12 +4,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
-/**
- * Подключает ProfileRequestInterceptor к запросам /api/v1/accounts/me.
- *
- * <p>Перед вызовом контроллера interceptor запрещает query-параметры
- * и устанавливает Cache-Control: no-store для GET и PUT.
- */
+/** Применяет запрет кеширования только к собственному профилю. */
 @Configuration
 public class ProfileWebConfiguration implements WebMvcConfigurer {
 

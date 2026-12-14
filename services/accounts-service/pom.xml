@@ -91,11 +91,6 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-webmvc</artifactId>
         </dependency>
-      <!-- Spring Validation: проверка входящих данных (аннотации @Valid, @NotNull и т.д.) -->
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-validation</artifactId>
-        </dependency>
       <!-- Spring Security: аутентификация (вход) и авторизация (права доступа) -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

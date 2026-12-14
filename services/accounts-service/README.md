@@ -22,9 +22,11 @@ Jackson 3 допускает также массивы и другие пред�
 поля dateOfBirth используется отдельный десериализатор. Диапазон дат проверяется
 позже бизнес-валидатором, а не десериализатором.
 
-`ProfileRequestInterceptor` запрещает query string на точных GET/PUT
-`/api/v1/accounts/me` и устанавливает no-store. Он выполняется в MVC после
-Security. Ошибки MVC и отказы Security используют ApiExceptionHandler;
+Gateway отклоняет query string на GET и PUT `/api/v1/accounts/me` до передачи
+запроса в Accounts. При прямом вызове Accounts игнорирует параметры запроса
+и определяет владельца только по контексту аутентификации.
+`ProfileRequestInterceptor` устанавливает no-store в MVC после Security.
+Ошибки MVC и отказы Security используют ApiExceptionHandler.
 SecurityExceptionHandler передаёт исключения в HandlerExceptionResolver.
 
 GET и PUT реализованы в ProfileController. ProfileHttpContractTest использует
@@ -96,11 +98,11 @@ Unit-тесты используют фиксированные часы. Profil
 
 ## Обновление профиля — Spec 014 T007
 
-ProfileService сохраняет GET и подготавливает запрос обновления вне транзакции.
+ProfileService нормализует и проверяет данные до открытия транзакции.
 ProfileUpdateService выполняет native UPDATE RETURNING через ProfileRepository
-в @Transactional(timeout = 2)-транзакции. Результат читается через отдельную
-UpdateProfileProjection; ноль строк различается как отсутствующий профиль либо
-конфликт версии. ProfileVersionConflictException имеет HTTP-обработчик 409.
+в @Transactional(timeout = 2)-транзакции. GET и результат UPDATE используют общую
+ProfileProjection. Если UPDATE не изменил ни одной строки, сервис различает
+отсутствие профиля и конфликт версии. ProfileVersionConflictException имеет HTTP-обработчик 409.
 Работа JPA-запроса и rollback подтверждены ProfileUpdateIntegrationTest.
 
 Конфликт индекса user_profiles_nickname_unique с SQLSTATE 23505 переводится

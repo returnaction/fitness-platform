@@ -56,17 +56,4 @@ public class UserProfileEntity {
 
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
-
-    public UserProfileEntity(UUID userId, UUID publicProfileId, String nickname) {
-        Instant now = Instant.now();
-        this.userId = userId;
-        this.publicProfileId = publicProfileId;
-        this.nickname = nickname;
-        timezone = "UTC";
-        visibility = ProfileVisibility.PRIVATE;
-        version = 1;
-        createdAt = now;
-        updatedAt = now;
-    }
-
 }

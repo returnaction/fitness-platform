@@ -2,7 +2,6 @@ package io.github.returnaction.fitness.accounts.profile.dto;
 
 import static org.mockito.Mockito.when;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -16,9 +15,6 @@ import io.github.returnaction.fitness.accounts.profile.grpc.SecureGrpcServer;
 import io.github.returnaction.fitness.accounts.profile.service.ProfileCreationService;
 import java.time.LocalDate;
 import io.github.returnaction.fitness.accounts.profile.repository.ProfileRepository;
-import io.github.returnaction.fitness.accounts.profile.entity.UserProfileEntity;
-import java.util.Optional;
-import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -213,24 +209,6 @@ class ProfileHttpContractTest {
                     .andExpect(jsonPath("$.visibility").value(visibility))
                     .andExpect(jsonPath("$.dateOfBirth").value("2000-02-29"));
         }
-    }
-
-    @Test
-    void queryStringsAreRejectedForBothMethods() throws Exception {
-        for (String query : List.of("foo=bar", "version=1", "")) {
-            mvc.perform(get(PATH).with(request -> {
-                request.setQueryString(query);
-                return request;
-            })).andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value("invalid_request"));
-            mvc.perform(put(PATH).contentType(MediaType.APPLICATION_JSON).content(json(fields())).with(request -> {
-                request.setQueryString(query);
-                return request;
-            })).andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value("invalid_request"));
-        }
-        when(repository.findById(null)).thenReturn(Optional.of(
-            new UserProfileEntity(UUID.randomUUID(), UUID.randomUUID(), "Player_1")));
-        mvc.perform(get(PATH)).andExpect(status().isOk());
-        mvc.perform(get("/actuator/health?foo=bar")).andExpect(status().isOk());
     }
 
     @Test

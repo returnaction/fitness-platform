@@ -115,6 +115,7 @@ class ProfileReadIntegrationTest {
             var result = mvc
                     .perform(get(PATH).header("Authorization", bearer(id))
                             .header("X-User-Id", other.toString())
+                            .queryParam("userId", other.toString())
                             .content("{\"userId\":\"" + other + "\"}"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.nickname").value(nickname))
@@ -126,9 +127,6 @@ class ProfileReadIntegrationTest {
                 assertThat(json.get(field).isNull()).isTrue();
             }
         }
-        mvc.perform(get(PATH).header("Authorization", bearer(owner)).queryParam("userId", other.toString()))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.error.code").value("invalid_request"));
         mvc.perform(get(PATH)).andExpect(status().isUnauthorized());
     }
 

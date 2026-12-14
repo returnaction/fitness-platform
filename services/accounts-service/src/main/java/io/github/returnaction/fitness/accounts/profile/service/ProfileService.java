@@ -2,7 +2,6 @@ package io.github.returnaction.fitness.accounts.profile.service;
 
 import io.github.returnaction.fitness.accounts.profile.dto.ProfileResponse;
 import io.github.returnaction.fitness.accounts.profile.dto.UpdateProfileRequest;
-import io.github.returnaction.fitness.accounts.profile.entity.UserProfileEntity;
 import io.github.returnaction.fitness.accounts.profile.exception.NicknameAlreadyTakenException;
 import io.github.returnaction.fitness.accounts.profile.exception.ProfileUnavailableException;
 import io.github.returnaction.fitness.accounts.profile.helpers.ProfileUpdateNormalizer;
@@ -18,6 +17,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.CannotCreateTransactionException;
 
 import java.util.UUID;
+import java.util.function.Supplier;
 
 @Service
 @RequiredArgsConstructor
@@ -30,19 +30,9 @@ public class ProfileService {
 
     /// Получить свой профиль
     public ProfileResponse getOwnProfile(UUID userId) {
-
-        UserProfileEntity profile = findProfile(userId);
-
-        return new ProfileResponse(
-            profile.getNickname(),
-            profile.getFirstName(),
-            profile.getLastName(),
-            profile.getBio(),
-            profile.getDateOfBirth(),
-            profile.getTimezone(),
-            profile.getVisibility(),
-            profile.getVersion()
-        );
+        return executeProfileOperation(() -> profileRepository.findProjectedByUserId(userId)
+            .map(ProfileResponse::from)
+            .orElseThrow(ProfileUnavailableException::new));
     }
 
     /// Обновить свой профиль
@@ -52,25 +42,19 @@ public class ProfileService {
         profileUpdateValidator.validate(normalized);
 
         try {
-            return profileUpdateService.update(userId, normalized);
+            return executeProfileOperation(() -> profileUpdateService.update(userId, normalized));
         } catch (DataIntegrityViolationException exception) {
             if (isNicknameConflict(exception)) {
                 throw new NicknameAlreadyTakenException(exception);
             }
 
             throw exception;
-
-        } catch (DataAccessResourceFailureException
-                 | TransientDataAccessResourceException
-                 | QueryTimeoutException
-                 | CannotCreateTransactionException exception) {
-            throw new ProfileUnavailableException(exception);
         }
     }
 
-    private UserProfileEntity findProfile(UUID userId) {
+    private ProfileResponse executeProfileOperation(Supplier<ProfileResponse> operation) {
         try {
-            return profileRepository.findById(userId).orElseThrow(ProfileUnavailableException::new);
+            return operation.get();
         } catch (DataAccessResourceFailureException
                  | TransientDataAccessResourceException
                  | QueryTimeoutException

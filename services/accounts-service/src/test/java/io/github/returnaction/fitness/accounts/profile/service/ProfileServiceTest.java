@@ -6,7 +6,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
-import io.github.returnaction.fitness.accounts.profile.entity.UserProfileEntity;
+import io.github.returnaction.fitness.accounts.profile.repository.projection.ProfileProjection;
 import io.github.returnaction.fitness.accounts.profile.exception.ProfileUnavailableException;
 import io.github.returnaction.fitness.accounts.profile.repository.ProfileRepository;
 import java.util.Optional;
@@ -43,21 +43,23 @@ class ProfileServiceTest {
 
     @Test
     void readsOnlyRequestedOwnerWithoutWrites() {
-        when(repository.findById(userId))
-                .thenReturn(Optional.of(new UserProfileEntity(userId, UUID.randomUUID(), "Player_1")));
+        ProfileProjection profile = mock(ProfileProjection.class);
+        when(profile.getNickname()).thenReturn("Player_1");
+        when(profile.getVersion()).thenReturn(1L);
+        when(repository.findProjectedByUserId(userId)).thenReturn(Optional.of(profile));
         var response = service.getOwnProfile(userId);
         assertThat(response.nickname()).isEqualTo("Player_1");
         assertThat(response.version()).isEqualTo(1L);
-        verify(repository).findById(userId);
+        verify(repository).findProjectedByUserId(userId);
         verifyNoMoreInteractions(repository);
     }
 
     @Test
     void missingProfileIsUnavailableWithoutCreatingIt() {
-        when(repository.findById(userId)).thenReturn(Optional.empty());
+        when(repository.findProjectedByUserId(userId)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.getOwnProfile(userId)).isInstanceOf(ProfileUnavailableException.class)
                 .hasNoCause();
-        verify(repository).findById(userId);
+        verify(repository).findProjectedByUserId(userId);
         verifyNoMoreInteractions(repository);
     }
 
@@ -71,17 +73,17 @@ class ProfileServiceTest {
     @ParameterizedTest
     @MethodSource("unavailableFailures")
     void preservesCauseOfUnavailableReadWithoutRetryOrWrite(RuntimeException cause) {
-        when(repository.findById(userId)).thenThrow(cause);
+        when(repository.findProjectedByUserId(userId)).thenThrow(cause);
         assertThatThrownBy(() -> service.getOwnProfile(userId)).isInstanceOf(ProfileUnavailableException.class)
                 .hasCauseReference(cause);
-        verify(repository).findById(userId);
+        verify(repository).findProjectedByUserId(userId);
         verifyNoMoreInteractions(repository);
     }
 
     @Test
     void programmingAndSqlErrorsAreNotDisguisedAsTemporaryUnavailability() {
         var cause = new InvalidDataAccessResourceUsageException("bad SQL");
-        when(repository.findById(userId)).thenThrow(cause);
+        when(repository.findProjectedByUserId(userId)).thenThrow(cause);
         assertThatThrownBy(() -> service.getOwnProfile(userId)).isSameAs(cause);
     }
 

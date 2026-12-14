@@ -1,7 +1,7 @@
 package io.github.returnaction.fitness.accounts.profile.repository;
 
 import io.github.returnaction.fitness.accounts.profile.entity.UserProfileEntity;
-import io.github.returnaction.fitness.accounts.profile.repository.projection.UpdateProfileProjection;
+import io.github.returnaction.fitness.accounts.profile.repository.projection.ProfileProjection;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -14,6 +14,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface ProfileRepository extends JpaRepository<UserProfileEntity, UUID> {
+
+    Optional<ProfileProjection> findProjectedByUserId(UUID userId);
 
     /** Читает публичные поля всего состава одним запросом с массивом UUID. */
     @Query(value = """
@@ -54,7 +56,7 @@ public interface ProfileRepository extends JpaRepository<UserProfileEntity, UUID
                   visibility,
                   version
         """, nativeQuery = true)
-    Optional<UpdateProfileProjection> updateProfile(@Param("userId") UUID userId,
+    Optional<ProfileProjection> updateProfile(@Param("userId") UUID userId,
                                                     @Param("expectedVersion") long expectedVersion,
                                                     @Param("nickname") String nickname,
                                                     @Param("firstName") String firstName,

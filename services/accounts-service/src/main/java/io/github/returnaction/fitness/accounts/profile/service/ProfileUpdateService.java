@@ -5,7 +5,7 @@ import io.github.returnaction.fitness.accounts.profile.dto.UpdateProfileRequest;
 import io.github.returnaction.fitness.accounts.profile.exception.ProfileUnavailableException;
 import io.github.returnaction.fitness.accounts.profile.exception.ProfileVersionConflictException;
 import io.github.returnaction.fitness.accounts.profile.repository.ProfileRepository;
-import io.github.returnaction.fitness.accounts.profile.repository.projection.UpdateProfileProjection;
+import io.github.returnaction.fitness.accounts.profile.repository.projection.ProfileProjection;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,7 +22,7 @@ public class ProfileUpdateService {
     @Transactional(timeout = 2)
     public ProfileResponse update(UUID userId, UpdateProfileRequest request) {
 
-        Optional<UpdateProfileProjection> result = profileRepository.updateProfile(
+        Optional<ProfileProjection> result = profileRepository.updateProfile(
             userId,
             request.version(),
             request.nickname(),
@@ -42,18 +42,6 @@ public class ProfileUpdateService {
             throw new ProfileVersionConflictException();
         }
 
-        UpdateProfileProjection profile = result.get();
-
-        return new ProfileResponse(
-            profile.getNickname(),
-            profile.getFirstName(),
-            profile.getLastName(),
-            profile.getBio(),
-            profile.getDateOfBirth(),
-            profile.getTimezone(),
-            profile.getVisibility(),
-            profile.getVersion()
-        );
+        return ProfileResponse.from(result.get());
     }
-
 }
