@@ -24,6 +24,7 @@ internal class TaskCapture(
     private val taskDeadlineMs: Long,
     private val profile: CaptureProfile,
     private val initialPromptTimeoutSeconds: Int,
+    private val rotationDegrees: Int,
     private val onStarted: () -> Unit,
     private val onPartReady: (Int) -> Unit,
     private val onFailure: (String) -> Unit,
@@ -73,6 +74,7 @@ internal class TaskCapture(
         val muxer = FragmentMuxer(
             size.width, size.height, settings["fragmentDurationSeconds"] as Int,
             (settings["maxMediaPartSizeBytes"] as Number).toInt(),
+            rotationDegrees,
         ) { number, duration, bytes ->
             store.append(number, duration, bytes)
             main.post { onPartReady(number) }

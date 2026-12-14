@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart' show CancelToken;
 import 'package:fitness_app/core/network/identity_api_client.dart';
 import 'package:fitness_app/core/network/identity_api_error.dart';
 import 'package:fitness_app/features/auth/auth_repository.dart';
@@ -93,6 +94,7 @@ class _Api extends Fake implements IdentityApiClient {
   Future<_Response> Function()? start;
   Future<_Response> Function()? complete;
   Future<_Response> Function(Map)? commitment;
+  CancelToken? currentPost;
   Future<_Response> Function()? finalPrompt;
   bool offline = false;
   String? abortError;
@@ -119,6 +121,7 @@ class _Api extends Fake implements IdentityApiClient {
     String path, {
     Object? data,
     Map<String, String>? headers,
+    CancelToken? cancelToken,
   }) async {
     expectSync(headers!['Authorization'], 'Bearer fixture');
     if (path == _path) {
@@ -148,6 +151,7 @@ class _Api extends Fake implements IdentityApiClient {
     }
     if (path == '$_path/$_attempt/commitments') {
       calls.add('part${(data as Map)['partNumber']}');
+      currentPost = cancelToken;
       return commitment!(data);
     }
     if (path == '$_path/$_attempt/final-prompt') {
@@ -560,6 +564,56 @@ void main() {
       },
     );
   }
+
+  testWidgets('T011 cancels a stalled POST before replaying the same part', (
+    tester,
+  ) async {
+    await exercise(tester);
+    final requests = <Map>[];
+    api.commitment = (part) async {
+      requests.add(part);
+      if (requests.length == 1) {
+        await api.currentPost!.whenCancel;
+        throw const IdentityNetworkException();
+      }
+      return accepted(part);
+    };
+    await closePart(tester);
+    final first = api.currentPost!;
+    await tester.pump(const Duration(milliseconds: 2999));
+    expect(first.isCancelled, isFalse);
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(first.isCancelled, isTrue);
+    await tester.pump(const Duration(milliseconds: 999));
+    expect(requests, hasLength(1));
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(requests, [requests.first, requests.first]);
+    expect(api.currentPost!.isCancelled, isFalse);
+    expect(acked, [-1, 0]);
+    expect(controller.stage, CaptureStage.exercise);
+    controller.dispose();
+    await tester.pump();
+  });
+
+  testWidgets(
+    'T011 network deadline cancels a pending POST before its own timeout',
+    (tester) async {
+      await exercise(tester);
+      await tester.pump(const Duration(seconds: 26));
+      api.commitment = (part) async {
+        await api.currentPost!.whenCancel;
+        throw const IdentityNetworkException();
+      };
+      await closePart(tester);
+      expect(api.currentPost!.isCancelled, isFalse);
+      await tester.pump(const Duration(seconds: 1));
+      expect(api.currentPost!.isCancelled, isTrue);
+      await tester.pump(const Duration(seconds: 5));
+      expect(api.calls.where((name) => name == 'part0'), hasLength(1));
+      expect(api.reasons, ['NETWORK_TIMEOUT']);
+      controller.dispose();
+    },
+  );
 
   testWidgets('T011 retries 1/2/4/5/5 from disk never move timeout', (
     tester,

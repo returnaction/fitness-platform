@@ -2,6 +2,7 @@
 // applicationId. Supply test/fixtures/my_tasks_boris.json as base64 TASKS.
 import 'dart:convert';
 
+import 'package:dio/dio.dart' show CancelToken;
 import 'package:fitness_app/core/network/identity_api_client.dart';
 import 'package:fitness_app/core/network/identity_api_error.dart';
 import 'package:fitness_app/features/auth/auth_controller.dart';
@@ -126,6 +127,7 @@ class _Preparation implements IdentityApiClient {
     String path, {
     Object? data,
     Map<String, String>? headers,
+    CancelToken? cancelToken,
   }) async {
     final now = DateTime.now().toUtc();
     final time = now.toIso8601String();

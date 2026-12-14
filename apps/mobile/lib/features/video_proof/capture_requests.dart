@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 
@@ -303,6 +304,7 @@ class CaptureRequests {
   Future<Duration> commitPart(
     String id,
     Map<String, dynamic> description,
+    CancelToken cancelToken,
     void Function() onSend,
   ) async {
     auth.checkSession(_generation);
@@ -312,6 +314,7 @@ class CaptureRequests {
         '$_path/$id/commitments',
         headers: {'Authorization': 'Bearer $token'},
         data: description,
+        cancelToken: cancelToken,
       );
     });
     final body = _checked(response, id);

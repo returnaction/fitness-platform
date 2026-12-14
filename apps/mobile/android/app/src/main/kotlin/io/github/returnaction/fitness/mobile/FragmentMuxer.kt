@@ -2,6 +2,10 @@ package io.github.returnaction.fitness.mobile
 
 import java.nio.ByteBuffer
 
+// Front camera faces the viewer. Keep the recording unmirrored.
+internal fun frontCameraRotation(sensorDegrees: Int, displayDegrees: Int) =
+    (sensorDegrees + displayDegrees) % 360
+
 /**
  * One encoder worker supplies AVC without B frames and raw AAC-LC on relative timelines.
  * An init and the following moof/mdat pairs form a single fragmented MP4 stream.
@@ -11,6 +15,7 @@ internal class FragmentMuxer(
     private val height: Int,
     fragmentDurationSeconds: Int,
     private val maxMediaPartSizeBytes: Int,
+    private val rotationDegrees: Int,
     private val onPart: (number: Int, durationMs: Int, bytes: ByteArray) -> Unit,
 ) {
     // Allow three frames of jitter around the target key frame at 30 fps.
@@ -54,7 +59,7 @@ internal class FragmentMuxer(
                 skip(24)
                 putInt(3)
             }
-            track(VIDEO, width, height) { avcEntry(width, height, avc) }
+            track(VIDEO, width, height, rotationDegrees) { avcEntry(width, height, avc) }
             track(AUDIO, 0, 0) { aacEntry(asc) }
             box("mvex") {
                 for (id in VIDEO..AUDIO) box("trex") {
@@ -175,7 +180,7 @@ private fun ByteBuffer.runBox(id: Int, samples: List<Sample>, end: Long): Int {
     return offset
 }
 
-private fun ByteBuffer.track(id: Int, width: Int, height: Int, entry: ByteBuffer.() -> Unit) {
+private fun ByteBuffer.track(id: Int, width: Int, height: Int, rotation: Int = 0, entry: ByteBuffer.() -> Unit) {
     val video = id == VIDEO
     box("trak") {
         box("tkhd") {
@@ -185,7 +190,7 @@ private fun ByteBuffer.track(id: Int, width: Int, height: Int, entry: ByteBuffer
             skip(20)
             putShort(if (video) 0 else 0x100)
             skip(2)
-            identityMatrix()
+            trackMatrix(rotation, width, height)
             putInt(width shl 16)
             putInt(height shl 16)
         }
@@ -289,11 +294,18 @@ private fun ByteBuffer.aacEntry(asc: ByteArray) {
     }
 }
 
-private fun ByteBuffer.identityMatrix() {
-    putInt(1 shl 16)
-    skip(12)
-    putInt(1 shl 16)
-    skip(12)
+private fun ByteBuffer.identityMatrix() = trackMatrix(0, 0, 0)
+
+// ISO BMFF tkhd: rotate clockwise, then move the bounding box back to (0, 0).
+private fun ByteBuffer.trackMatrix(rotation: Int, width: Int, height: Int) {
+    val matrix = when (rotation) {
+        0 -> intArrayOf(1, 0, 0, 0, 1, 0, 0, 0)
+        90 -> intArrayOf(0, 1, 0, -1, 0, 0, height, 0)
+        180 -> intArrayOf(-1, 0, 0, 0, -1, 0, width, height)
+        270 -> intArrayOf(0, -1, 0, 1, 0, 0, 0, width)
+        else -> error("Invalid camera rotation")
+    }
+    matrix.forEach { putInt(it shl 16) }
     putInt(1 shl 30)
 }
 

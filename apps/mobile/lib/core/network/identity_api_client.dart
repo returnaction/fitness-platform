@@ -47,7 +47,14 @@ class IdentityApiClient implements AuthApiClient {
     String path, {
     Object? data,
     Map<String, String>? headers,
-  }) => _request('POST', path, data: data, headers: headers);
+    CancelToken? cancelToken,
+  }) => _request(
+    'POST',
+    path,
+    data: data,
+    headers: headers,
+    cancelToken: cancelToken,
+  );
 
   Future<Map<String, dynamic>> get(
     String path, {
@@ -70,10 +77,12 @@ class IdentityApiClient implements AuthApiClient {
     String path, {
     Object? data,
     required Map<String, String>? headers,
+    CancelToken? cancelToken,
   }) async {
     try {
       final response = await _dio.request<dynamic>(
         path,
+        cancelToken: cancelToken,
         data: data,
         options: Options(
           method: method,

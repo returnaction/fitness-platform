@@ -11,14 +11,37 @@ class FragmentMuxerTest {
 
     private val parts = mutableListOf<Part>()
 
-    private fun muxer(seconds: Int, limit: Int = 10_000_000): FragmentMuxer {
-        val muxer = FragmentMuxer(1280, 720, seconds, limit) { number, ms, data ->
+    private fun muxer(seconds: Int, limit: Int = 10_000_000, rotation: Int = 0): FragmentMuxer {
+        val muxer = FragmentMuxer(1280, 720, seconds, limit, rotation) { number, ms, data ->
             parts.add(Part(number, ms, data))
         }
         muxer.audioFormat(byteArrayOf(0x11, 0x88.toByte()))
         assertEquals(0, parts.size)
         muxer.videoFormat(byteArrayOf(0, 0, 0, 1, 0x67, 66, 0, 31), byteArrayOf(0, 0, 1, 0x68))
         return muxer
+    }
+
+    @Test
+    fun frontCameraRotationOnlyChangesVideoTrackMatrix() {
+        val identity = listOf(1, 0, 0, 0, 1, 0, 0, 0)
+        val expected = listOf(
+            listOf(0, -1, 0, 1, 0, 0, 0, 1280),
+            identity,
+            listOf(0, 1, 0, -1, 0, 0, 720, 0),
+            listOf(-1, 0, 0, 0, -1, 0, 1280, 720),
+        )
+        expected.forEachIndexed { index, matrix ->
+            parts.clear()
+            muxer(10, rotation = frontCameraRotation(270, index * 90))
+            val init = ByteBuffer.wrap(parts.single().data)
+            val movie = init.boxes().last().children()
+            fun checkTrack(track: Int, values: List<Int>) {
+                val start = movie[track].children().first().end - 44
+                assertEquals(values.map { it shl 16 } + (1 shl 30), List(9) { init.getInt(start + it * 4) })
+            }
+            checkTrack(1, matrix)
+            checkTrack(2, identity)
+        }
     }
 
     @Test

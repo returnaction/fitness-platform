@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter/services.dart';
 
 import '../../core/network/identity_api_error.dart';
@@ -32,6 +33,7 @@ class CaptureCommitments {
   bool _sending = false;
   bool _ready = false;
   Timer? _retry;
+  CancelToken? _inFlight;
   int _retrySeconds = 1;
 
   bool _disconnected = false;
@@ -45,6 +47,7 @@ class CaptureCommitments {
   Timer? _finalRetry;
 
   void dispose() {
+    _inFlight?.cancel();
     _retry?.cancel();
     _finalRetry?.cancel();
   }
@@ -93,9 +96,15 @@ class CaptureCommitments {
     late Duration sentAt;
     late int sentDuring;
     final Duration age;
+    final token = CancelToken();
+    _inFlight = token;
+    Timer? timeout;
     try {
-      age = await api.commitPart(_id, part, () {
+      age = await api.commitPart(_id, part, token, () {
         if (!active()) throw const CaptureStopped();
+        // Cancel the actual HTTP request before retrying. The controller
+        // cancels it earlier if any recording deadline is reached.
+        timeout ??= Timer(const Duration(seconds: 3), token.cancel);
         sentAt = now();
         sentDuring = _outage;
       });
@@ -114,6 +123,9 @@ class CaptureCommitments {
         'partNumber': missing,
       });
       return;
+    } finally {
+      timeout?.cancel();
+      _inFlight = null;
     }
     if (!active()) return;
     // Use request time as a conservative local bound. A delayed or repeated

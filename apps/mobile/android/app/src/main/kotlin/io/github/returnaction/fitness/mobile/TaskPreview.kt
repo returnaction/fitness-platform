@@ -137,6 +137,7 @@ private class TaskPreview(
             val audio = activity.getSystemService(AudioManager::class.java) ?: return interrupt("MICROPHONE_INTERRUPTED")
             val recording = TaskCapture(
                 main, audio, deadlineMs, taskDeadlineMs, profile, initialTimeout,
+                rotationDegrees = frontCameraRotation(sensorOrientation, displayDegrees()),
                 onStarted = {
                     starting?.success(null)
                     starting = null
@@ -273,11 +274,13 @@ private class TaskPreview(
         }
     }
 
+    private fun displayDegrees() = (activity.window.decorView.display?.rotation ?: Surface.ROTATION_0) * 90
+
     private fun transform() {
         val width = texture.width.toFloat()
         val height = texture.height.toFloat()
         if (width <= 0 || height <= 0) return
-        val rotation = (activity.window.decorView.display?.rotation ?: Surface.ROTATION_0) * 90
+        val rotation = displayDegrees()
         // TextureView already applies sensor orientation. Keep the entire buffer visible.
         val sideways = sensorOrientation % 180 != 0
         val bufferWidth = if (sideways) size.height else size.width
