@@ -9,6 +9,7 @@ import io.github.returnaction.fitness.challenge.proof.mapper.ProofAuthorizationM
 import io.github.returnaction.fitness.challenge.proof.repository.ChallengeProofAuthorizationRepository;
 import io.github.returnaction.fitness.challenge.proof.repository.projection.ProofTaskContext;
 import io.github.returnaction.fitness.challenge.proof.service.ProofAuthorizationService;
+import io.github.returnaction.fitness.challenge.proof.service.ProofAuthorizationTransactions;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.BeginProofUploadOutcome;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.BeginProofUploadRequest;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.BeginProofUploadResponse;
@@ -22,7 +23,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -31,8 +31,15 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Bean;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.EnableTransactionManagement;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -42,6 +49,7 @@ import static io.github.returnaction.fitness.contracts.challenge.task.access.v1.
 import static io.github.returnaction.fitness.contracts.challenge.task.access.v1.BeginProofUploadOutcome.TASK_NOT_FOUND;
 import static io.github.returnaction.fitness.contracts.challenge.task.access.v1.BeginProofUploadOutcome.TASK_UNAVAILABLE;
 import static io.github.returnaction.fitness.contracts.challenge.task.access.v1.BeginProofUploadOutcome.UPLOAD_ALREADY_STARTED;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.doThrow;
@@ -54,7 +62,18 @@ import static org.mockito.Mockito.when;
 
 /** Проверяет весь путь от строковых UUID до ответа gRPC с подменой хранилища и часов. */
 @ExtendWith(MockitoExtension.class)
+@SpringJUnitConfig
 class BeginProofUploadGrpcTest {
+
+    @TestConfiguration(proxyBeanMethods = false)
+    @EnableTransactionManagement
+    @Import({ProofAuthorizationTransactions.class, ProofAuthorizationService.class, ChallengeTaskAccessGrpcService.class})
+    static class Config {
+        @Bean
+        ProofAuthorizationMapper proofAuthorizationMapper() {
+            return new ProofAuthorizationMapper(JsonMapper.builder().build());
+        }
+    }
 
     private static final Instant OPENS = Instant.parse("2026-12-11T18:30:00Z");
     private static final Instant DEADLINE = Instant.parse("2026-12-11T19:05:00Z");
@@ -70,19 +89,23 @@ class BeginProofUploadGrpcTest {
         .setOperationId(operationId.toString().toUpperCase(java.util.Locale.ROOT))
         .setSubmissionId(submissionId.toString()).setTaskId(taskId.toString()).setUserId(userId.toString()).build();
 
-    @Mock Clock clock;
-    @Mock ChallengeTaskAccessService challengeTaskAccessService;
-    @Mock ChallengeProofAuthorizationRepository challengeProofAuthorizationRepo;
-    @Mock PlatformTransactionManager platformTransactionManager;
+    @MockitoBean Clock clock;
+    @MockitoBean ChallengeTaskAccessService challengeTaskAccessService;
+    @MockitoBean ChallengeProofAuthorizationRepository challengeProofAuthorizationRepo;
+    @MockitoBean PlatformTransactionManager platformTransactionManager;
     @Mock ProofTaskContext task;
     @Mock StreamObserver<BeginProofUploadResponse> observer;
-    private ChallengeTaskAccessGrpcService grpc;
+    @Autowired ChallengeTaskAccessGrpcService grpc;
+    @Autowired ProofAuthorizationTransactions transactions;
 
-    @BeforeEach
-    void prepareService() {
-        ProofAuthorizationService service = new ProofAuthorizationService(challengeProofAuthorizationRepo,
-            new ProofAuthorizationMapper(JsonMapper.builder().build()), clock, platformTransactionManager);
-        grpc = new ChallengeTaskAccessGrpcService(challengeTaskAccessService, service);
+    @Test
+    void recoveryWithoutMatchingAuthorizationCannotIssueAnotherOne() {
+        context();
+        assertThatThrownBy(() -> transactions.recover(operationId, submissionId, taskId, userId))
+            .isInstanceOf(IllegalStateException.class);
+        verify(challengeProofAuthorizationRepo, never()).save(any());
+        verifyNoInteractions(clock);
+        verify(platformTransactionManager).rollback(any());
     }
 
     @ParameterizedTest
@@ -200,6 +223,7 @@ class BeginProofUploadGrpcTest {
         when(platformTransactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
         when(challengeProofAuthorizationRepo.lockTask(userId, taskId)).thenReturn(Optional.of(task));
         when(task.getParticipantId()).thenReturn(participantId);
+        when(task.getTaskId()).thenReturn(taskId);
     }
 
     private void existing(UUID operation, UUID submission) {
@@ -223,7 +247,6 @@ class BeginProofUploadGrpcTest {
 
     /** Имитирует назначение UUID при persist, остальные поля формирует настоящий сервис. */
     private void prepareInsert() {
-        when(task.getTaskId()).thenReturn(taskId);
         when(task.getChallengeId()).thenReturn(challengeId);
         when(task.getExerciseSnapshot()).thenReturn("""
             {"schemaVersion":3,"exerciseId":1,"variationId":4,"exerciseName":"Push-ups",

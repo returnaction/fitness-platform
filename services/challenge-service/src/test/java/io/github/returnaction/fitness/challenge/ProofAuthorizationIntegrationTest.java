@@ -17,6 +17,7 @@ import static org.mockito.Mockito.when;
 
 import com.google.protobuf.Timestamp;
 import io.github.returnaction.fitness.challenge.discovery.client.AccountsProfileClient;
+import io.github.returnaction.fitness.challenge.proof.dto.ProofAuthorizationResult;
 import io.github.returnaction.fitness.challenge.proof.entity.ChallengeProofAuthorizationEntity;
 import io.github.returnaction.fitness.challenge.proof.repository.ChallengeProofAuthorizationRepository;
 import io.github.returnaction.fitness.challenge.proof.service.ProofAuthorizationService;
@@ -24,7 +25,6 @@ import io.github.returnaction.fitness.challenge.publication.client.catalog.Exerc
 import io.github.returnaction.fitness.challenge.publication.client.coins.CoinReservationClient;
 import io.github.returnaction.fitness.challenge.shared.grpc.SecureGrpcServer;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.BeginProofUploadOutcome;
-import io.github.returnaction.fitness.contracts.challenge.task.access.v1.BeginProofUploadResponse;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -34,6 +34,7 @@ import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -44,6 +45,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
@@ -53,7 +55,7 @@ import org.springframework.test.context.TestContext;
 import org.springframework.test.context.TestContextManager;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -65,6 +67,7 @@ class ProofAuthorizationIntegrationTest {
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
 
     @SpringBootTest
+    @Import(ConcurrentLocks.class)
     @ActiveProfiles("test")
     @MockitoBean(types = {Clock.class, ExerciseCatalogClient.class, CoinReservationClient.class,
         AccountsProfileClient.class, SecureGrpcServer.class})
@@ -78,10 +81,30 @@ class ProofAuthorizationIntegrationTest {
     @TestPropertySource(properties = "spring.application.name=challenge-second")
     static class SecondInstance extends FirstInstance {}
 
+    /** Удерживает блокировку только до момента, когда запросы обоих экземпляров ждут в PostgreSQL. */
+    static class ConcurrentLocks {
+        @Transactional
+        public <T> T changeAccess(String change, UUID player, Supplier<T> startRequest) {
+            switch (change) {
+                case "participant" -> jdbc.update("update challenge_participants set status='ELIMINATED' where user_id=?", player);
+                case "challenge" -> jdbc.update("update challenges set status='FINISHED'");
+                case "deadline" -> jdbc.queryForObject("select id from challenge_participants where user_id=? for update",
+                    UUID.class, player);
+            }
+            return startRequest.get();
+        }
+
+        @Transactional
+        public <T> T blockInserts(Supplier<T> startRequests) {
+            jdbc.execute("lock table challenge_proof_authorizations in share mode");
+            return startRequests.get();
+        }
+    }
+
     private static TestContext first;
     private static TestContext second;
     private static JdbcTemplate jdbc;
-    private static TransactionTemplate transaction;
+    private static ConcurrentLocks locks;
     private static ProofAuthorizationService one;
     private static ProofAuthorizationService two;
     private static final Instant DEADLINE = Instant.parse("2026-12-14T19:05:00Z");
@@ -99,7 +122,7 @@ class ProofAuthorizationIntegrationTest {
         second = new TestContextManager(SecondInstance.class).getTestContext();
         ApplicationContext primary = first.getApplicationContext();
         jdbc = primary.getBean(JdbcTemplate.class);
-        transaction = primary.getBean(TransactionTemplate.class);
+        locks = primary.getBean(ConcurrentLocks.class);
         one = primary.getBean(ProofAuthorizationService.class);
         two = second.getApplicationContext().getBean(ProofAuthorizationService.class);
         assertThat(two).isNotSameAs(one);
@@ -162,8 +185,8 @@ class ProofAuthorizationIntegrationTest {
     void recoversPublishedSnapshotAndOriginalTimesEvenAfterTheUploadWindowAndElimination() {
         now.set(DEADLINE.minusNanos(1));
         var issued = insert(one, operation, submission, player);
-        var proof = issued.getAuthorization();
-        assertThat(issued.getOutcome()).isEqualTo(AUTHORIZED);
+        var proof = issued.authorization().orElseThrow();
+        assertThat(issued.outcome()).isEqualTo(AUTHORIZED);
         assertThat(proof.getChallengeId()).isEqualTo(challenge.toString());
         assertThat(proof.getTaskId()).isEqualTo(task.toString());
         assertThat(proof.getSubmissionId()).isEqualTo(submission.toString());
@@ -194,8 +217,8 @@ class ProofAuthorizationIntegrationTest {
         insert(one, operation, submission, player);
         UUID outsider = randomUUID();
         createChallenge(randomUUID(), outsider);
-        assertThat(call(two, operation, submission, task, outsider).getOutcome()).isEqualTo(TASK_NOT_FOUND);
-        assertThat(call(two, operation, submission, randomUUID(), player).getOutcome()).isEqualTo(TASK_NOT_FOUND);
+        assertThat(call(two, operation, submission, task, outsider).outcome()).isEqualTo(TASK_NOT_FOUND);
+        assertThat(call(two, operation, submission, randomUUID(), player).outcome()).isEqualTo(TASK_NOT_FOUND);
         assertThat(rows()).isOne();
     }
 
@@ -209,28 +232,28 @@ class ProofAuthorizationIntegrationTest {
             from challenge_tasks where id = ?
             """, anotherTask, task);
         insert(one, operation, submission, player);
-        assertThat(call(two, operation, submission, anotherTask, player).getOutcome()).isEqualTo(OPERATION_ID_CONFLICT);
+        assertThat(call(two, operation, submission, anotherTask, player).outcome()).isEqualTo(OPERATION_ID_CONFLICT);
         assertThat(jdbc.queryForList("select task_id from challenge_proof_authorizations", UUID.class))
             .containsExactly(task);
     }
 
     @Test
     void checksAllMatchesWithoutDisclosingAnotherPlayersData() {
-        var issued = insert(one, operation, submission, player).getAuthorization();
-        assertThat(call(two, randomUUID(), randomUUID(), task, player).getOutcome()).isEqualTo(UPLOAD_ALREADY_STARTED);
-        assertThat(call(two, operation, randomUUID(), task, player).getOutcome()).isEqualTo(OPERATION_ID_CONFLICT);
-        assertThat(call(two, randomUUID(), submission, task, player).getOutcome()).isEqualTo(OPERATION_ID_CONFLICT);
-        assertThat(call(two, operation, submission, task, other).getOutcome()).isEqualTo(OPERATION_ID_CONFLICT);
+        var issued = insert(one, operation, submission, player).authorization().orElseThrow();
+        assertThat(call(two, randomUUID(), randomUUID(), task, player).outcome()).isEqualTo(UPLOAD_ALREADY_STARTED);
+        assertThat(call(two, operation, randomUUID(), task, player).outcome()).isEqualTo(OPERATION_ID_CONFLICT);
+        assertThat(call(two, randomUUID(), submission, task, player).outcome()).isEqualTo(OPERATION_ID_CONFLICT);
+        assertThat(call(two, operation, submission, task, other).outcome()).isEqualTo(OPERATION_ID_CONFLICT);
         UUID secondOperation = randomUUID();
         UUID secondSubmission = randomUUID();
-        assertThat(insert(two, secondOperation, secondSubmission, other).getOutcome()).isEqualTo(AUTHORIZED);
-        assertThat(call(one, operation, secondSubmission, task, player).getOutcome()).isEqualTo(OPERATION_ID_CONFLICT);
+        assertThat(insert(two, secondOperation, secondSubmission, other).outcome()).isEqualTo(AUTHORIZED);
+        assertThat(call(one, operation, secondSubmission, task, player).outcome()).isEqualTo(OPERATION_ID_CONFLICT);
         UUID participant = UUID.fromString(issued.getParticipantId());
         var repository = first.getApplicationContext().getBean(ChallengeProofAuthorizationRepository.class);
         assertThat(repository.findMatches(secondOperation, secondSubmission, participant, task))
             .extracting(ChallengeProofAuthorizationEntity::getOperationId)
             .containsExactlyInAnyOrder(operation, secondOperation);
-        assertThat(call(one, secondOperation, secondSubmission, task, player).getOutcome()).isEqualTo(OPERATION_ID_CONFLICT);
+        assertThat(call(one, secondOperation, secondSubmission, task, player).outcome()).isEqualTo(OPERATION_ID_CONFLICT);
         assertThat(rows()).isEqualTo(2);
     }
 
@@ -245,7 +268,7 @@ class ProofAuthorizationIntegrationTest {
         }
         String id = jdbc.queryForObject("select id::text from challenge_proof_authorizations", String.class);
         now.set(DEADLINE.plusSeconds(60));
-        var recovered = call(two, operation, submission, task, player).getAuthorization();
+        var recovered = call(two, operation, submission, task, player).authorization().orElseThrow();
         assertThat(recovered.getAuthorizationId()).isEqualTo(id);
         assertThat(instant(recovered.getUploadDeadlineAt())).isEqualTo(DEADLINE.plusSeconds(3600));
         assertThat(rows()).isOne();
@@ -263,7 +286,7 @@ class ProofAuthorizationIntegrationTest {
         assertThat(rows()).isZero();
         for (Instant late : List.of(DEADLINE, DEADLINE.plusSeconds(2))) {
             now.set(late);
-            assertThat(call(two, operation, submission, task, player).getOutcome()).isEqualTo(TASK_DEADLINE_PASSED);
+            assertThat(call(two, operation, submission, task, player).outcome()).isEqualTo(TASK_DEADLINE_PASSED);
         }
         assertThat(rows()).isZero();
     }
@@ -272,13 +295,7 @@ class ProofAuthorizationIntegrationTest {
     @CsvSource({"participant, TASK_UNAVAILABLE", "challenge, TASK_UNAVAILABLE", "deadline, TASK_DEADLINE_PASSED"})
     void rechecksStatusAndTimeAfterWaiting(String change, BeginProofUploadOutcome expected) throws Exception {
         try (var executor = Executors.newSingleThreadExecutor()) {
-            var pending = transaction.execute(status -> {
-                switch (change) {
-                    case "participant" -> jdbc.update("update challenge_participants set status='ELIMINATED' where user_id=?", player);
-                    case "challenge" -> jdbc.update("update challenges set status='FINISHED'");
-                    case "deadline" -> jdbc.queryForObject("select id from challenge_participants where user_id=? for update",
-                        UUID.class, player);
-                }
+            var pending = locks.changeAccess(change, player, () -> {
                 var request = executor.submit(() -> call(two, operation, submission, task, player));
                 awaitBlockedQueries(1);
                 if (change.equals("deadline")) {
@@ -286,7 +303,7 @@ class ProofAuthorizationIntegrationTest {
                 }
                 return request;
             });
-            assertThat(pending.get(10, SECONDS).getOutcome()).isEqualTo(expected);
+            assertThat(pending.get(10, SECONDS).outcome()).isEqualTo(expected);
             assertThat(rows()).isZero();
         }
     }
@@ -298,8 +315,7 @@ class ProofAuthorizationIntegrationTest {
         UUID otherOperation = shared.equals("operation") ? operation : randomUUID();
         UUID otherSubmission = shared.equals("submission") ? submission : randomUUID();
         try (var executor = Executors.newFixedThreadPool(2)) {
-            var requests = transaction.execute(status -> {
-                jdbc.execute("lock table challenge_proof_authorizations in share mode");
+            var requests = locks.blockInserts(() -> {
                 var a = executor.submit(() -> insert(one, operation, submission, player));
                 var b = executor.submit(() -> insert(two, otherOperation, otherSubmission, other));
                 awaitBlockedQueries(2);
@@ -308,10 +324,10 @@ class ProofAuthorizationIntegrationTest {
             var a = requests.getFirst().get(10, SECONDS);
             var b = requests.getLast().get(10, SECONDS);
             if (shared.equals("independent")) {
-                assertThat(List.of(a.getOutcome(), b.getOutcome())).containsExactly(AUTHORIZED, AUTHORIZED);
+                assertThat(List.of(a.outcome(), b.outcome())).containsExactly(AUTHORIZED, AUTHORIZED);
                 assertThat(rows()).isEqualTo(2);
             } else {
-                assertThat(List.of(a.getOutcome(), b.getOutcome())).containsExactlyInAnyOrder(AUTHORIZED, OPERATION_ID_CONFLICT);
+                assertThat(List.of(a.outcome(), b.outcome())).containsExactlyInAnyOrder(AUTHORIZED, OPERATION_ID_CONFLICT);
                 assertThat(rows()).isOne();
             }
         }
@@ -326,8 +342,7 @@ class ProofAuthorizationIntegrationTest {
         UUID nextOperation = sameCommand ? operation : randomUUID();
         UUID nextSubmission = sameCommand ? submission : randomUUID();
         try (var executor = Executors.newFixedThreadPool(2)) {
-            var requests = transaction.execute(status -> {
-                jdbc.execute("lock table challenge_proof_authorizations in share mode");
+            var requests = locks.blockInserts(() -> {
                 var a = executor.submit(() -> insert(one, operation, submission, player));
                 awaitBlockedQueries(1);
                 var b = executor.submit(() -> call(two, nextOperation, nextSubmission, task, player));
@@ -337,12 +352,12 @@ class ProofAuthorizationIntegrationTest {
             });
             var a = requests.getFirst().get(10, SECONDS);
             var b = requests.getLast().get(10, SECONDS);
-            assertThat(a.getOutcome()).isEqualTo(AUTHORIZED);
-            assertThat(instant(a.getAuthorization().getUploadStartedAt())).isEqualTo(checked);
+            assertThat(a.outcome()).isEqualTo(AUTHORIZED);
+            assertThat(instant(a.authorization().orElseThrow().getUploadStartedAt())).isEqualTo(checked);
             if (sameCommand) {
                 assertThat(b).isEqualTo(a);
             } else {
-                assertThat(b.getOutcome()).isEqualTo(UPLOAD_ALREADY_STARTED);
+                assertThat(b.outcome()).isEqualTo(UPLOAD_ALREADY_STARTED);
             }
             assertThat(rows()).isOne();
         }
@@ -355,36 +370,35 @@ class ProofAuthorizationIntegrationTest {
             """, Integer.class) == count);
     }
 
-    private BeginProofUploadResponse insert(ProofAuthorizationService service, UUID operationId,
+    private ProofAuthorizationResult insert(ProofAuthorizationService service, UUID operationId,
                                             UUID submissionId, UUID userId) {
         return invoke(service, operationId, submissionId, task, userId, true);
     }
 
-    private BeginProofUploadResponse call(ProofAuthorizationService service, UUID operationId,
+    private ProofAuthorizationResult call(ProofAuthorizationService service, UUID operationId,
                                           UUID submissionId, UUID taskId, UUID userId) {
         return invoke(service, operationId, submissionId, taskId, userId, false);
     }
 
-    private BeginProofUploadResponse invoke(ProofAuthorizationService service, UUID operationId,
+    private ProofAuthorizationResult invoke(ProofAuthorizationService service, UUID operationId,
                                             UUID submissionId, UUID taskId, UUID userId, boolean expectInsert) {
         List<String> sql = new ArrayList<>();
         CommitFaultDriver.preparedStatements.set(sql);
-        BeginProofUploadResponse response;
+        ProofAuthorizationResult response;
         try {
             response = service.beginProofUpload(operationId, submissionId, taskId, userId);
         } finally {
             CommitFaultDriver.preparedStatements.remove();
         }
-        assertThat(response.getOperationId()).isEqualTo(operationId.toString());
-        assertThat(response.hasAuthorization()).isEqualTo(response.getOutcome() == AUTHORIZED);
+        assertThat(response.authorization().isPresent()).isEqualTo(response.outcome() == AUTHORIZED);
         List<String> commands = sql.stream().map(String::stripLeading)
             .map(query -> query.split("\\s+", 2)[0].toLowerCase(Locale.ROOT)).toList();
-        if (expectInsert && response.getOutcome() == OPERATION_ID_CONFLICT) {
+        if (expectInsert && response.outcome() == OPERATION_ID_CONFLICT) {
             assertThat(commands).containsExactly("select", "select", "insert", "select", "select");
         } else if (expectInsert) {
-            assertThat(response.getOutcome()).isEqualTo(AUTHORIZED);
+            assertThat(response.outcome()).isEqualTo(AUTHORIZED);
             assertThat(commands).containsExactly("select", "select", "insert");
-        } else if (response.getOutcome() == TASK_NOT_FOUND) {
+        } else if (response.outcome() == TASK_NOT_FOUND) {
             assertThat(commands).containsExactly("select");
         } else {
             assertThat(commands).containsExactly("select", "select");

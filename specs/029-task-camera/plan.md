@@ -478,7 +478,7 @@ RETURNING a.id, a.begin_operation_id, a.pending_submission_id,
 
 #### Выдача разрешения в Challenge
 
-[BeginProofUpload](spec.md#разрешение-на-загрузку) · T007.2. Оба RPC принимает один ChallengeTaskAccessGrpcService. В пакете `proof` сервис ProofAuthorizationService принимает решение, ChallengeProofAuthorizationRepository читает контекст ProofTaskContext и работает с ChallengeProofAuthorizationEntity. [Миграция разрешений](spec.md#challenge_proof_authorizations) из T013 нужна уже на этом шаге.
+[BeginProofUpload](spec.md#разрешение-на-загрузку) · T007.2. Оба RPC принимает один ChallengeTaskAccessGrpcService. В пакете `proof` сервис ProofAuthorizationService вызывает методы `issue` и `recover` отдельного бина ProofAuthorizationTransactions с `@Transactional`. ChallengeProofAuthorizationRepository читает контекст ProofTaskContext и работает с ChallengeProofAuthorizationEntity. [Миграция разрешений](spec.md#challenge_proof_authorizations) из T013 нужна уже на этом шаге.
 
 Одна локальная транзакция READ COMMITTED на методе выдачи. SQL с блокировками оформить через native query в JPA-репозитории. Сетевых вызовов внутри транзакции нет. Для выдачи не нужны Kafka, Redis или распределённая транзакция.
 

@@ -2,10 +2,9 @@ package io.github.returnaction.fitness.challenge.proof.mapper;
 
 import com.google.protobuf.Timestamp;
 import io.github.returnaction.fitness.challenge.program.snapshot.TaskSnapshot;
+import io.github.returnaction.fitness.challenge.proof.dto.ProofAuthorizationResult;
 import io.github.returnaction.fitness.challenge.proof.entity.ChallengeProofAuthorizationEntity;
 import io.github.returnaction.fitness.challenge.proof.repository.projection.ProofTaskContext;
-import io.github.returnaction.fitness.contracts.challenge.task.access.v1.BeginProofUploadOutcome;
-import io.github.returnaction.fitness.contracts.challenge.task.access.v1.BeginProofUploadResponse;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.ProofTaskSnapshot;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.ProofTaskTarget;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.ProofUploadAuthorization;
@@ -22,22 +21,20 @@ public class ProofAuthorizationMapper {
     private final ObjectMapper objectMapper;
 
     /** Использует один формат при первой выдаче и повторе, независимо от версии JSON упражнения. */
-    public BeginProofUploadResponse authorized(ProofTaskContext task, ChallengeProofAuthorizationEntity authorization) {
-        return BeginProofUploadResponse.newBuilder()
-            .setOperationId(authorization.getOperationId().toString())
-            .setOutcome(BeginProofUploadOutcome.AUTHORIZED)
-            .setAuthorization(ProofUploadAuthorization.newBuilder()
-                .setAuthorizationId(authorization.getId().toString())
-                .setSubmissionId(authorization.getSubmissionId().toString())
-                .setChallengeId(task.getChallengeId().toString())
-                .setParticipantId(authorization.getParticipantId().toString())
-                .setTaskId(authorization.getTaskId().toString())
-                .setUploadStartedAt(timestamp(authorization.getUploadStartedAt()))
-                .setTaskDeadlineAt(timestamp(authorization.getTaskDeadlineAt()))
-                .setUploadDeadlineAt(timestamp(authorization.getUploadDeadlineAt()))
-                .setTaskSnapshotVersion(1)
-                .setTaskSnapshot(snapshot(task)))
+    public ProofAuthorizationResult authorized(ProofTaskContext task, ChallengeProofAuthorizationEntity authorization) {
+        ProofUploadAuthorization proof = ProofUploadAuthorization.newBuilder()
+            .setAuthorizationId(authorization.getId().toString())
+            .setSubmissionId(authorization.getSubmissionId().toString())
+            .setChallengeId(task.getChallengeId().toString())
+            .setParticipantId(authorization.getParticipantId().toString())
+            .setTaskId(authorization.getTaskId().toString())
+            .setUploadStartedAt(timestamp(authorization.getUploadStartedAt()))
+            .setTaskDeadlineAt(timestamp(authorization.getTaskDeadlineAt()))
+            .setUploadDeadlineAt(timestamp(authorization.getUploadDeadlineAt()))
+            .setTaskSnapshotVersion(1)
+            .setTaskSnapshot(snapshot(task))
             .build();
+        return ProofAuthorizationResult.authorized(proof);
     }
 
     /** Берёт цель из отдельного снимка, как при чтении личных заданий. */

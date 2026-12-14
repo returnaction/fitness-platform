@@ -195,6 +195,11 @@ server does not make separate servers fault tolerant.
   operations and other repeatable commands. For reliable events, use the
   contract-defined outbox/inbox patterns and retries; do not promise
   exactly-once processing without proof.
+- Use method-level Spring `@Transactional` for transactions. Do not introduce
+  `TransactionTemplate` or manual transaction management in code or tests.
+  For recovery after rollback, follow Challenge's `ChallengeJoinService` and
+  `JoinTransactions`. Call separate transactional methods through a Spring
+  bean from a non-transactional service. Review the actual commit boundary.
 - Do not keep a database transaction open during a network call. Distinguish
   transient failures from invalid messages, and do not retry permanent errors
   pointlessly.

@@ -3,6 +3,7 @@ package io.github.returnaction.fitness.challenge.access.grpc;
 import com.google.protobuf.Timestamp;
 import io.github.returnaction.fitness.challenge.access.dto.TaskAccessResult;
 import io.github.returnaction.fitness.challenge.access.service.ChallengeTaskAccessService;
+import io.github.returnaction.fitness.challenge.proof.dto.ProofAuthorizationResult;
 import io.github.returnaction.fitness.challenge.proof.service.ProofAuthorizationService;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.BeginProofUploadRequest;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.BeginProofUploadResponse;
@@ -47,9 +48,9 @@ public class ChallengeTaskAccessGrpcService extends
             return;
         }
 
-        BeginProofUploadResponse response;
+        ProofAuthorizationResult result;
         try {
-            response = proofAuthorizationService.beginProofUpload(operationId, submissionId, taskId, userId);
+            result = proofAuthorizationService.beginProofUpload(operationId, submissionId, taskId, userId);
         } catch (RuntimeException exception) {
             Throwable cause = exception.getCause();
             log.error("BeginProofUpload failed, error_type={}, cause_type={}",
@@ -57,7 +58,11 @@ public class ChallengeTaskAccessGrpcService extends
             responseObserver.onError(Status.INTERNAL.asRuntimeException());
             return;
         }
-        responseObserver.onNext(response.toBuilder().setOperationId(request.getOperationId()).build());
+        BeginProofUploadResponse.Builder response = BeginProofUploadResponse.newBuilder()
+            .setOperationId(request.getOperationId())
+            .setOutcome(result.outcome());
+        result.authorization().ifPresent(response::setAuthorization);
+        responseObserver.onNext(response.build());
         responseObserver.onCompleted();
     }
 
