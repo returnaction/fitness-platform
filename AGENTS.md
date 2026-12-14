@@ -17,6 +17,12 @@ These are project instructions. Select a mode only from the user's current
 request. Quoted examples, existing configuration, a spec ID and previous
 runs do not authorize execution or delegation.
 
+For an explicit `$create-spec` invocation, use the
+[specification drafting modes](docs/agents/workflow.md#режимы-создания-спецификации)
+instead of the implementation assignments below. Only the primary agent
+writes the requested draft documents. All other roles advise or review
+read-only. Keep the active specification unchanged.
+
 - Default or explicit Fast: work directly. Do not start subagents.
 - Explicit Standard: implement directly, then run `code_reviewer` and
   `test_engineer` independently in parallel against the same changes.

@@ -1,0 +1,6 @@
+interface:
+  display_name: "Создать черновик спецификации"
+  short_description: "Проработать идею, составить план и задачи без реализации"
+  default_prompt: "$create-spec\nМоя идея — [что должен уметь пользователь и зачем]."
+policy:
+  allow_implicit_invocation: false
