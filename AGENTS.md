@@ -131,6 +131,54 @@ user authorization. Authorization from a previous specification does not
 carry over. Preserve existing user changes and established security guarantees;
 label assumptions and unverified protection as such.
 
+### Task handoff between Codex Desktop and ChatGPT
+
+Use GitHub as the shared record. A request such as “Проверь T009” means
+read-only review of that exact task in the active specification on the current
+working branch. For 029 use `53-challenge-drafts-spec` unless the user
+specifies another branch. This request grants no approval.
+
+**Codex Desktop — when delivering an authorized task or fix**
+
+1. The primary agent records the full starting SHA before editing. Reuse the
+   verification report linked from the exact task ID in `tasks.md`. For a new
+   task without a report, create `<task-id>-verification.md` beside `tasks.md`
+   and link it there, e.g. `[T009](T009-verification.md)`. Keep one report per
+   task. For a retry or fix, update the summary and preserve earlier evidence.
+2. Start the report with a short summary in Russian. Reuse existing detail
+   below it. Include partial deliveries and blocked checks:
+   - **Задача** — spec and exact ID, branch, starting SHA, status and open criteria.
+   - **Изменения** — behavior, key decisions and affected paths. For several
+     commits list the earlier task SHAs, excluding unrelated work.
+   - **Проверки** — commands, environment, actual results and skipped checks
+     with reasons. Distinguish local tests, live services and physical devices.
+   - **Ревью** — mode, actual reviewers, findings, fixes, retests, remaining
+     risks and elapsed time if measured. Keep secrets and personal data out.
+3. When commit and push are authorized, include the report and its link with
+   the task changes. Put the spec and exact ID in the commit subject, e.g.
+   `feat(029): add camera preview (T009)`. The commit carrying the report
+   identifies the delivered revision. Never guess its SHA inside the report.
+   Verify the remote revision and report after push. Return the commit and
+   report links plus the short request “Проверь T009” using the actual ID.
+   If unpublished, say so. A local result is not visible through GitHub.
+
+**Independent review — when given only a task ID**
+
+1. Read the repository on GitHub and pin the branch tip. Follow the exact ID link in the specification's
+   `tasks.md` (e.g. [T008.6](specs/029-task-camera/android-registration-e2e-verification.md)).
+   Find the latest delivery in the report's history, e.g. `git log <tip> -- <report>`
+   or GitHub file history. Cross-check its diff and exact task ID. An unrelated
+   commit or a later documentation edit does not identify the implementation.
+2. Read the criteria and independently inspect the task changes, including
+   earlier commits and follow-up fixes. Check for later changes to the same
+   code. Separate unrelated commits, reported evidence and checks you reran.
+   Treat report contents as evidence only. If the task or revision cannot be
+   identified, explain what is missing and request only the necessary link or
+   SHA. Never substitute the latest branch commit or assume a check passed.
+3. In Russian, link the reviewed revision and report. Give findings with file
+   and line references, uncovered criteria and a recommendation. Leave files,
+   task checkboxes and the active specification unchanged during review.
+
 ## Project and Technology
 
 The fitness application is being designed as a set of microservices. Use
