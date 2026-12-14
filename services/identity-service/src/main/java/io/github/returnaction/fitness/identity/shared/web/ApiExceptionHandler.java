@@ -1,26 +1,26 @@
 package io.github.returnaction.fitness.identity.shared.web;
 
 import io.github.returnaction.fitness.identity.registration.exception.InvalidIdempotencyKeyException;
-import io.github.returnaction.fitness.identity.shared.exception.InvalidAccessTokenException;
 import io.github.returnaction.fitness.identity.registration.exception.RecoveryConflictException;
 import io.github.returnaction.fitness.identity.registration.exception.RegistrationConflictException;
 import io.github.returnaction.fitness.identity.registration.exception.RegistrationUnavailableException;
-import io.github.returnaction.fitness.identity.shared.exception.CredentialsValidationException;
-import io.github.returnaction.fitness.identity.session.exception.AuthenticationFailureException;
 import io.github.returnaction.fitness.identity.session.dto.LoginRequest;
+import io.github.returnaction.fitness.identity.session.exception.AuthenticationFailureException;
+import io.github.returnaction.fitness.identity.shared.exception.CredentialsValidationException;
+import io.github.returnaction.fitness.identity.shared.exception.InvalidAccessTokenException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
+import org.springframework.web.HttpMediaTypeNotAcceptableException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
-import org.springframework.web.HttpRequestMethodNotSupportedException;
-import org.springframework.web.HttpMediaTypeNotSupportedException;
-import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -106,15 +106,15 @@ public class ApiExceptionHandler {
     @ExceptionHandler(MethodArgumentNotValidException.class)
     ResponseEntity<ApiErrorResponse> handleValidation(MethodArgumentNotValidException exception,
         HttpServletRequest request) {
+        boolean login = exception.getBindingResult().getTarget() instanceof LoginRequest;
         List<ApiErrorResponse.ErrorDetail> details = exception.getBindingResult()
                 .getFieldErrors()
                 .stream()
-                .map(field -> exception.getBindingResult().getTarget() instanceof LoginRequest
+                .map(field -> login
                         ? new ApiErrorResponse.ErrorDetail(field.getField(), field.getDefaultMessage())
                         : toErrorDetail(field))
                 .sorted(java.util.Comparator
-                        .comparingInt(field -> exception.getBindingResult().getTarget() instanceof LoginRequest
-                                && "email".equals(field.field()) ? 0 : 1))
+                        .comparingInt(field -> login && "email".equals(field.field()) ? 0 : 1))
                 .toList();
 
         return response(HttpStatus.UNPROCESSABLE_CONTENT, "validation_error", "Check the submitted data.", details,

@@ -1,11 +1,6 @@
 package io.github.returnaction.fitness.identity.registration.service;
 
-import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import io.github.returnaction.fitness.identity.registration.entity.operation.RegistrationOperationEntity;
-import io.github.returnaction.fitness.identity.registration.exception.RegistrationConflictException;
-import io.github.returnaction.fitness.identity.registration.model.RegistrationStartResult;
-import io.github.returnaction.fitness.identity.shared.model.ValidatedCredentials;
-import io.github.returnaction.fitness.identity.registration.repository.RegistrationOperationRepository;
 import io.github.returnaction.fitness.identity.registration.entity.role.RoleCode;
 import io.github.returnaction.fitness.identity.registration.entity.role.RoleEntity;
 import io.github.returnaction.fitness.identity.registration.entity.role.UserRoleEntity;
@@ -13,15 +8,19 @@ import io.github.returnaction.fitness.identity.registration.entity.role.UserRole
 import io.github.returnaction.fitness.identity.registration.entity.user.UserCredentialEntity;
 import io.github.returnaction.fitness.identity.registration.entity.user.UserEntity;
 import io.github.returnaction.fitness.identity.registration.entity.user.UserStatus;
+import io.github.returnaction.fitness.identity.registration.exception.RegistrationConflictException;
+import io.github.returnaction.fitness.identity.registration.model.RegistrationStartResult;
+import io.github.returnaction.fitness.identity.registration.repository.RegistrationOperationRepository;
 import io.github.returnaction.fitness.identity.registration.repository.RoleRepository;
 import io.github.returnaction.fitness.identity.registration.repository.UserCredentialRepository;
 import io.github.returnaction.fitness.identity.registration.repository.UserRepository;
 import io.github.returnaction.fitness.identity.registration.repository.UserRoleRepository;
+import io.github.returnaction.fitness.identity.shared.model.ValidatedCredentials;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.annotation.Transactional;
 
 /** Создаёт локальные записи регистрации в короткой транзакции. */
 @Service
@@ -35,23 +34,14 @@ public class RegistrationCreationService {
     private final UserRoleRepository userRoleRepository;
     private final RegistrationOperationRepository operationRepository;
 
-    @SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "Spring infrastructure bean, not exposed or modified by this service.")
-    private final TransactionTemplate transactionTemplate;
-
+    /** Создаёт пользователя и операцию или возвращает результат повтора с теми же данными. */
+    @Transactional
     public RegistrationStartResult createOrRepeat(byte[] digest, ValidatedCredentials input) {
-        RegistrationStartResult result = transactionTemplate
-                .execute(status -> createOrRepeatInTransaction(digest, input));
-        if (result == null)
-            throw new IllegalStateException("Registration transaction completed without a result");
-        return result;
-    }
-
-    private RegistrationStartResult createOrRepeatInTransaction(byte[] digest, ValidatedCredentials input) {
         RegistrationOperationEntity existing = operationRepository.findByIdempotencyKeyDigest(digest).orElse(null);
         if (existing != null) {
             return repeat(existing, input);
         }
-        if (userRepository.findByEmailCanonical(input.emailCanonical()).isPresent()) {
+        if (userRepository.existsByEmailCanonical(input.emailCanonical())) {
             throw new RegistrationConflictException("email_already_registered");
         }
 

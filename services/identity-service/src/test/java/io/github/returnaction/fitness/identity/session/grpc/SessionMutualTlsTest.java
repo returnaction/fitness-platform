@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import io.github.returnaction.fitness.identity.session.model.SessionVerificationResult;
 import io.github.returnaction.fitness.contracts.identity.session.v1.CheckSessionRequest;
 import io.github.returnaction.fitness.contracts.identity.session.v1.IdentitySessionServiceGrpc;
 import io.github.returnaction.fitness.contracts.identity.session.v1.SessionStatus;
@@ -74,7 +75,7 @@ class SessionMutualTlsTest {
             port = socket.getLocalPort();
         }
         var repo = mock(SessionVerificationRepository.class);
-        when(repo.check(any(), any())).thenReturn(new SessionVerificationRepository.Result(true, Instant.now()));
+        when(repo.check(any(), any())).thenReturn(new SessionVerificationResult(true, Instant.now()));
         var service = new SessionVerificationGrpcService(repo);
         var server = new SecureSessionGrpcServer(service, "127.0.0.1", port,
                 pem(dir.resolve("server.pem"), serverCert).toString(),

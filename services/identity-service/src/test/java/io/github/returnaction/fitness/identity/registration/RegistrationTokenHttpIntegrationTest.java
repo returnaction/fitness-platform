@@ -4,6 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import io.github.returnaction.fitness.identity.registration.worker.RegistrationScheduler;
+import io.github.returnaction.fitness.identity.session.model.IssuedSession;
+import io.github.returnaction.fitness.identity.registration.model.RegistrationLease;
 import io.github.returnaction.fitness.identity.registration.security.RecoveryAccessVerifier;
 import io.github.returnaction.fitness.identity.registration.service.RegistrationRecoveryService;
 import io.github.returnaction.fitness.identity.registration.exception.RecoveryAccessException;
@@ -59,10 +62,7 @@ class RegistrationTokenHttpIntegrationTest {
     private io.github.returnaction.fitness.identity.registration.grpc.WalletCreationClient coinsClient;
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    private io.github.returnaction.fitness.identity.registration.worker.ProfileCreationScheduler accountsScheduler;
-
-    @org.springframework.test.context.bean.override.mockito.MockitoBean
-    private io.github.returnaction.fitness.identity.registration.worker.WalletCreationScheduler coinsScheduler;
+    private RegistrationScheduler registrationScheduler;
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean
     private io.github.returnaction.fitness.identity.session.grpc.SecureSessionGrpcServer sessionGrpcServer;
@@ -291,7 +291,7 @@ class RegistrationTokenHttpIntegrationTest {
                 .param("owner", owner)
                 .param("id", operation.operationId())
                 .update();
-        var lease = new io.github.returnaction.fitness.identity.registration.repository.RegistrationLeaseRepository.Lease(
+        var lease = new RegistrationLease(
                 operation.operationId(), operation.userId(), owner, 1);
         try (var connection = POSTGRES.createConnection("");
                 var executor = java.util.concurrent.Executors.newFixedThreadPool(2)) {
@@ -350,7 +350,7 @@ class RegistrationTokenHttpIntegrationTest {
                 var logoutResult = (org.springframework.test.web.servlet.MvcResult) (logoutFirst
                         ? firstResult
                         : secondResult);
-                var issued = (io.github.returnaction.fitness.identity.registration.service.RegistrationSessionService.IssuedSession) (logoutFirst
+                var issued = (IssuedSession) (logoutFirst
                         ? secondResult
                         : firstResult);
                 assertThat(logoutResult.getResponse().getStatus()).isEqualTo(204);
@@ -943,11 +943,11 @@ class RegistrationTokenHttpIntegrationTest {
                 finish.countDown();
                 var issued = first.get(20, TimeUnit.SECONDS);
                 removal.get(20, TimeUnit.SECONDS);
-                assertThat(SignedJWT.parse(issued.access()).getJWTClaimsSet().getStringListClaim("roles"))
+                assertThat(SignedJWT.parse(issued.accessToken()).getJWTClaimsSet().getStringListClaim("roles"))
                         .containsExactlyInAnyOrder("USER", "ADMIN");
                 String later = mvc
                         .perform(post("/api/v1/auth/refresh").contentType(APPLICATION_JSON)
-                                .content("{\"refreshToken\":\"" + issued.refresh() + "\"}"))
+                                .content("{\"refreshToken\":\"" + issued.refreshToken() + "\"}"))
                         .andExpect(status().isOk())
                         .andReturn()
                         .getResponse()

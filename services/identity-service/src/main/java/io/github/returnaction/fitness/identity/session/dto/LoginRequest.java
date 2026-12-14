@@ -1,11 +1,16 @@
 package io.github.returnaction.fitness.identity.session.dto;
 
 import io.github.returnaction.fitness.identity.session.validation.ValidLoginCredentials;
-import jakarta.validation.constraints.NotNull;
 
+/** Данные входа. Пробелы по краям email удаляются до проверки формата. */
 @ValidLoginCredentials
-public record LoginRequest(@NotNull(message = "required") String email,
-                           @NotNull(message = "required") String password) {
+public record LoginRequest(String email, String password) {
+
+    public LoginRequest {
+        if (email != null) {
+            email = email.strip();
+        }
+    }
 
     @Override
     public String toString() {

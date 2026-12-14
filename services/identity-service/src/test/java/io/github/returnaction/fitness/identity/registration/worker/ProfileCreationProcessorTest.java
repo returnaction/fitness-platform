@@ -9,6 +9,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 import io.github.returnaction.fitness.identity.registration.grpc.ProfileCreationClient;
+import io.github.returnaction.fitness.identity.registration.model.RegistrationLease;
 import io.github.returnaction.fitness.identity.registration.repository.RegistrationLeaseRepository;
 import io.grpc.Status;
 import java.util.UUID;
@@ -21,7 +22,7 @@ class ProfileCreationProcessorTest {
     private final ProfileCreationClient client = mock(ProfileCreationClient.class);
     private final RegistrationLeaseRepository repository = mock(RegistrationLeaseRepository.class);
     private final ProfileCreationProcessor processor = new ProfileCreationProcessor(client, repository);
-    private final RegistrationLeaseRepository.Lease lease = new RegistrationLeaseRepository.Lease(UUID.randomUUID(),
+    private final RegistrationLease lease = new RegistrationLease(UUID.randomUUID(),
             UUID.randomUUID(), UUID.randomUUID(), 1);
 
     @Test

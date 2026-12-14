@@ -1,22 +1,19 @@
 package io.github.returnaction.fitness.identity.registration.repository;
 
-import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
+import io.github.returnaction.fitness.identity.registration.model.RegistrationCredentials;
 import jakarta.persistence.EntityManager;
 import java.time.Instant;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 
 @Repository
+@RequiredArgsConstructor
 public class RegistrationSessionRepository {
 
     private final EntityManager entityManager;
 
-    @SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "Spring injects a transaction-scoped EntityManager proxy")
-    public RegistrationSessionRepository(EntityManager entityManager) {
-        this.entityManager = entityManager;
-    }
-
-    public Credentials lockRegistration(UUID operationId) {
+    public RegistrationCredentials lockRegistration(UUID operationId) {
         var userIds = entityManager.createNativeQuery("SELECT user_id FROM registration_operations WHERE id=:id")
                 .setParameter("id", operationId)
                 .getResultList();
@@ -39,7 +36,7 @@ public class RegistrationSessionRepository {
         if (rows.isEmpty())
             throw new IllegalArgumentException("Registration is unavailable");
         Object[] row = (Object[]) rows.getFirst();
-        return new Credentials((UUID) row[0], (String) row[1], (String) row[2], (String) row[3]);
+        return new RegistrationCredentials((UUID) row[0], (String) row[1], (String) row[2], (String) row[3]);
     }
 
     public void revokeRegistrationSessions(UUID operationId) {
@@ -92,16 +89,5 @@ public class RegistrationSessionRepository {
                 .setParameter("hash", hash)
                 .setParameter("sessionId", sessionId)
                 .executeUpdate();
-    }
-
-    public record Credentials(UUID userId,
-                              String userStatus,
-                              String operationStatus,
-                              String passwordHash) {
-
-        @Override
-        public String toString() {
-            return "Credentials[redacted]";
-        }
     }
 }

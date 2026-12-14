@@ -1,44 +1,35 @@
 package io.github.returnaction.fitness.identity.session.validation;
 
 import io.github.returnaction.fitness.identity.session.dto.LoginRequest;
-import io.github.returnaction.fitness.identity.shared.exception.CredentialsValidationException;
 import io.github.returnaction.fitness.identity.shared.validation.CredentialsValidator;
 import jakarta.validation.ConstraintValidator;
 import jakarta.validation.ConstraintValidatorContext;
+import lombok.RequiredArgsConstructor;
 
 /**
  * Проверяет правила email и пароля, которые не выражаются стандартными
  * аннотациями.
  */
+@RequiredArgsConstructor
 public class LoginCredentialsConstraintValidator implements ConstraintValidator<ValidLoginCredentials, LoginRequest> {
 
     private final CredentialsValidator validator;
-
-    public LoginCredentialsConstraintValidator(CredentialsValidator validator) {
-        this.validator = validator;
-    }
 
     @Override
     public boolean isValid(LoginRequest request, ConstraintValidatorContext context) {
         if (request == null) {
             return true;
         }
-        try {
-            validator.validate(request.email(), request.password());
+        var errors = validator.violations(request.email(), request.password());
+        if (errors.isEmpty()) {
             return true;
-        } catch (CredentialsValidationException exception) {
-            context.disableDefaultConstraintViolation();
-            boolean invalid = false;
-            for (var violation : exception.getViolations()) {
-                if ("required".equals(violation.code())) {
-                    continue; // Отсутствующие поля проверяются через @NotNull.
-                }
-                context.buildConstraintViolationWithTemplate(violation.code())
-                        .addPropertyNode(violation.field())
-                        .addConstraintViolation();
-                invalid = true;
-            }
-            return !invalid;
         }
+        context.disableDefaultConstraintViolation();
+        for (var error : errors) {
+            context.buildConstraintViolationWithTemplate(error.code())
+                    .addPropertyNode(error.field())
+                    .addConstraintViolation();
+        }
+        return false;
     }
 }

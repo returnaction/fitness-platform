@@ -1,8 +1,7 @@
 package io.github.returnaction.fitness.identity.shared.validation;
 
-import io.github.returnaction.fitness.identity.shared.model.ValidatedCredentials;
 import io.github.returnaction.fitness.identity.shared.exception.CredentialsValidationException;
-import java.nio.charset.StandardCharsets;
+import io.github.returnaction.fitness.identity.shared.model.ValidatedCredentials;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -13,33 +12,29 @@ import org.springframework.stereotype.Component;
 public class CredentialsValidator {
 
     public ValidatedCredentials validate(String email, String password) {
+        String trimmed = email == null ? null : email.strip();
+        var errors = violations(trimmed, password);
+        if (!errors.isEmpty()) {
+            throw new CredentialsValidationException(errors);
+        }
+        return normalize(trimmed, password);
+    }
 
+    /** Проверяет оба поля, сохраняя порядок ошибок для клиента. */
+    public List<CredentialsValidationException.Violation> violations(String trimmedEmail, String password) {
         List<CredentialsValidationException.Violation> violations = new ArrayList<>();
-        String canonicalEmail = canonicalEmail(email, violations);
-        validatePassword(password, violations);
-
-        if (!violations.isEmpty()) {
-            throw new CredentialsValidationException(violations);
-        }
-        return new ValidatedCredentials(canonicalEmail, password);
-    }
-
-    /** Использовать после проверки DTO на входе HTTP. */
-    public ValidatedCredentials normalize(String email, String password) {
-
-        return new ValidatedCredentials(email.strip().toLowerCase(Locale.ROOT), password);
-    }
-
-    private String canonicalEmail(String source, List<CredentialsValidationException.Violation> violations) {
-        if (source == null) {
+        if (trimmedEmail == null) {
             violations.add(new CredentialsValidationException.Violation("email", "required"));
-            return null;
-        }
-        String trimmed = source.strip();
-        if (trimmed.length() < 3 || trimmed.length() > 254 || !hasValidEmailStructure(trimmed)) {
+        } else if (trimmedEmail.length() > 254 || !hasValidEmailStructure(trimmedEmail)) {
             violations.add(new CredentialsValidationException.Violation("email", "invalid_format"));
         }
-        return trimmed.toLowerCase(Locale.ROOT);
+        validatePassword(password, violations);
+        return violations;
+    }
+
+    /** Приводит проверенный ASCII-адрес к нижнему регистру. */
+    public ValidatedCredentials normalize(String trimmedEmail, String password) {
+        return new ValidatedCredentials(trimmedEmail.toLowerCase(Locale.ROOT), password);
     }
 
     private boolean hasValidEmailStructure(String email) {
@@ -55,7 +50,7 @@ public class CredentialsValidator {
             return;
         }
         int characterCount = password.codePointCount(0, password.length());
-        if (characterCount < 1 || characterCount > 128 || password.getBytes(StandardCharsets.UTF_8).length > 1024) {
+        if (characterCount < 1 || characterCount > 128) {
             violations.add(new CredentialsValidationException.Violation("password", "invalid_length"));
         }
     }

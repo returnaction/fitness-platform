@@ -1,6 +1,6 @@
 package io.github.returnaction.fitness.identity.registration.worker;
 
-import io.github.returnaction.fitness.identity.registration.repository.RegistrationLeaseRepository;
+import io.github.returnaction.fitness.identity.registration.model.RegistrationLease;
 import jakarta.annotation.PreDestroy;
 import java.util.ArrayList;
 import java.util.List;
@@ -37,8 +37,8 @@ public final class RegistrationTaskRunner implements AutoCloseable {
         this.executor = Executors.newFixedThreadPool(parallelism);
     }
 
-    public void runPass(Supplier<List<RegistrationLeaseRepository.Lease>> claim,
-        Consumer<RegistrationLeaseRepository.Lease> process) {
+    public void runPass(Supplier<List<RegistrationLease>> claim,
+        Consumer<RegistrationLease> process) {
         if (!passLock.tryLock())
             return;
         try {
@@ -69,8 +69,8 @@ public final class RegistrationTaskRunner implements AutoCloseable {
         }
     }
 
-    private boolean processOne(Supplier<List<RegistrationLeaseRepository.Lease>> claim,
-        Consumer<RegistrationLeaseRepository.Lease> process) {
+    private boolean processOne(Supplier<List<RegistrationLease>> claim,
+        Consumer<RegistrationLease> process) {
         var leases = claim.get();
         if (leases.isEmpty())
             return false;

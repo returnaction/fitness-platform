@@ -1,20 +1,19 @@
 package io.github.returnaction.fitness.identity.session.repository;
 
-import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
+import io.github.returnaction.fitness.identity.session.model.RefreshSessionState;
+import io.github.returnaction.fitness.identity.session.model.RefreshTokenState;
+import io.github.returnaction.fitness.identity.session.model.SessionAndUserIds;
 import jakarta.persistence.EntityManager;
 import java.time.Instant;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 
 @Repository
+@RequiredArgsConstructor
 public class RefreshTokenRepository {
 
     private final EntityManager entityManager;
-
-    @SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "Spring injects a transaction-scoped EntityManager proxy")
-    public RefreshTokenRepository(EntityManager entityManager) {
-        this.entityManager = entityManager;
-    }
 
     public SessionAndUserIds findSessionAndUserIds(UUID id) {
         var rows = entityManager.createNativeQuery("""
@@ -34,7 +33,7 @@ public class RefreshTokenRepository {
         return rows.isEmpty() ? null : (String) rows.getFirst();
     }
 
-    public Session lockSession(UUID id, UUID userId) {
+    public RefreshSessionState lockSession(UUID id, UUID userId) {
         var rows = entityManager.createNativeQuery("""
                 SELECT expires_at, revoked_at, clock_timestamp() FROM auth_sessions
                 WHERE id=:id AND user_id=:user FOR UPDATE
@@ -42,10 +41,10 @@ public class RefreshTokenRepository {
         if (rows.isEmpty())
             return null;
         Object[] row = (Object[]) rows.getFirst();
-        return new Session((Instant) row[0], (Instant) row[1], (Instant) row[2]);
+        return new RefreshSessionState((Instant) row[0], (Instant) row[1], (Instant) row[2]);
     }
 
-    public Token lockToken(UUID id, UUID sessionId) {
+    public RefreshTokenState lockToken(UUID id, UUID sessionId) {
         var rows = entityManager.createNativeQuery("""
                 SELECT secret_hash, used_at, revoked_at, expires_at FROM refresh_tokens
                 WHERE id=:id AND session_id=:session FOR UPDATE
@@ -53,7 +52,7 @@ public class RefreshTokenRepository {
         if (rows.isEmpty())
             return null;
         Object[] row = (Object[]) rows.getFirst();
-        return new Token((byte[]) row[0], (Instant) row[1], (Instant) row[2], (Instant) row[3]);
+        return new RefreshTokenState((byte[]) row[0], (Instant) row[1], (Instant) row[2], (Instant) row[3]);
     }
 
     public void revokeSession(UUID id) {
@@ -90,34 +89,5 @@ public class RefreshTokenRepository {
                 .setParameter("replacement", replacement)
                 .setParameter("id", id)
                 .executeUpdate();
-    }
-
-    public record SessionAndUserIds(UUID sessionId,
-                                    UUID userId) {
-    }
-
-    public record Session(Instant expiresAt,
-                          Instant revokedAt,
-                          Instant checkedAt) {
-    }
-
-    public record Token(byte[] hash,
-                        Instant usedAt,
-                        Instant revokedAt,
-                        Instant expiresAt) {
-
-        public Token {
-            hash = hash == null ? null : hash.clone();
-        }
-
-        @Override
-        public byte[] hash() {
-            return hash == null ? null : hash.clone();
-        }
-
-        @Override
-        public String toString() {
-            return "Token[redacted]";
-        }
     }
 }

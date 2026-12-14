@@ -1,44 +1,33 @@
 package io.github.returnaction.fitness.identity.registration.repository;
 
-import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
+import io.github.returnaction.fitness.identity.registration.config.RegistrationRetryProperties;
+import io.github.returnaction.fitness.identity.registration.model.RegistrationLease;
 import jakarta.persistence.EntityManager;
 import java.util.List;
 import java.util.UUID;
-import org.springframework.beans.factory.annotation.Value;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 /** Короткие транзакции аренды операций; сетевые вызовы выполняются отдельно. */
 @Repository
+@RequiredArgsConstructor
 public class RegistrationLeaseRepository {
 
     private final EntityManager entityManager;
-    private final double retryInitialSeconds;
-    private final double retryMaxSeconds;
-    private final double jitterFraction;
-
-    @SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "Spring injects a transaction-scoped EntityManager proxy")
-    public RegistrationLeaseRepository(EntityManager entityManager,
-        @Value("${identity.registration.worker.retry-initial-seconds}") double retryInitialSeconds,
-        @Value("${identity.registration.worker.retry-max-seconds}") double retryMaxSeconds,
-        @Value("${identity.registration.worker.jitter-fraction}") double jitterFraction) {
-        this.entityManager = entityManager;
-        this.retryInitialSeconds = retryInitialSeconds;
-        this.retryMaxSeconds = retryMaxSeconds;
-        this.jitterFraction = jitterFraction;
-    }
+    private final RegistrationRetryProperties retry;
 
     @Transactional
-    public List<Lease> claimProfileCreation(UUID owner, int limit, int leaseSeconds) {
+    public List<RegistrationLease> claimProfileCreation(UUID owner, int limit, int leaseSeconds) {
         return claimStage(owner, limit, leaseSeconds, false);
     }
 
     @Transactional
-    public List<Lease> claimWalletCreation(UUID owner, int limit, int leaseSeconds) {
+    public List<RegistrationLease> claimWalletCreation(UUID owner, int limit, int leaseSeconds) {
         return claimStage(owner, limit, leaseSeconds, true);
     }
 
-    private List<Lease> claimStage(UUID owner, int limit, int leaseSeconds, boolean walletStage) {
+    private List<RegistrationLease> claimStage(UUID owner, int limit, int leaseSeconds, boolean walletStage) {
         if (owner == null || limit < 1 || leaseSeconds < 1) {
             throw new IllegalArgumentException("Invalid lease configuration");
         }
@@ -66,12 +55,12 @@ public class RegistrationLeaseRepository {
                 .getResultList();
         return rows.stream().map(value -> {
             Object[] row = (Object[]) value;
-            return new Lease((UUID) row[0], (UUID) row[1], owner, ((Number) row[2]).longValue());
+            return new RegistrationLease((UUID) row[0], (UUID) row[1], owner, ((Number) row[2]).longValue());
         }).toList();
     }
 
     @Transactional
-    public boolean markProfileReady(Lease lease) {
+    public boolean markProfileReady(RegistrationLease lease) {
         return entityManager.createNativeQuery("""
                 UPDATE registration_operations
                 SET profile_ready = TRUE, lease_owner = NULL, lease_until = NULL, version = version + 1,
@@ -86,7 +75,7 @@ public class RegistrationLeaseRepository {
     }
 
     @Transactional
-    public boolean completeRegistrationAndActivateUser(Lease lease) {
+    public boolean completeRegistrationAndActivateUser(RegistrationLease lease) {
         // Сначала блокируем пользователя, как при выдаче и отзыве сессии.
         var users = entityManager.createNativeQuery("SELECT id FROM users WHERE id=:userId FOR UPDATE")
                 .setParameter("userId", lease.userId())
@@ -120,11 +109,7 @@ public class RegistrationLeaseRepository {
     }
 
     @Transactional
-    public boolean recordFailure(Lease lease, boolean retryable, String errorCode) {
-        if (retryInitialSeconds <= 0 || retryMaxSeconds < retryInitialSeconds || jitterFraction < 0
-                || jitterFraction > 1) {
-            throw new IllegalArgumentException("Invalid retry configuration");
-        }
+    public boolean recordFailure(RegistrationLease lease, boolean retryable, String errorCode) {
         return entityManager.createNativeQuery("""
                 UPDATE registration_operations
                 SET retry_count = retry_count + 1,
@@ -138,19 +123,13 @@ public class RegistrationLeaseRepository {
                   AND lease_version = :version AND lease_until > clock_timestamp()
                 """)
                 .setParameter("retryable", retryable)
-                .setParameter("retryMax", retryMaxSeconds)
-                .setParameter("retryInitial", retryInitialSeconds)
-                .setParameter("jitter", jitterFraction)
+                .setParameter("retryMax", retry.retryMaxSeconds())
+                .setParameter("retryInitial", retry.retryInitialSeconds())
+                .setParameter("jitter", retry.jitterFraction())
                 .setParameter("errorCode", errorCode)
                 .setParameter("id", lease.operationId())
                 .setParameter("owner", lease.owner())
                 .setParameter("version", lease.version())
                 .executeUpdate() == 1;
-    }
-
-    public record Lease(UUID operationId,
-                        UUID userId,
-                        UUID owner,
-                        long version) {
     }
 }

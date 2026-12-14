@@ -6,7 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
-import io.github.returnaction.fitness.identity.registration.repository.RegistrationLeaseRepository;
+import io.github.returnaction.fitness.identity.registration.model.RegistrationLease;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -24,7 +24,7 @@ class RegistrationTaskRunnerTest {
         var appender = new ListAppender<ILoggingEvent>();
         appender.start();
         logger.addAppender(appender);
-        var lease = new RegistrationLeaseRepository.Lease(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), 1);
+        var lease = new RegistrationLease(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), 1);
         try (var runner = new RegistrationTaskRunner(1, 1)) {
             runner.runPass(() -> {
                 throw new IllegalStateException("private@example.com");
@@ -51,7 +51,7 @@ class RegistrationTaskRunnerTest {
         var peak = new AtomicInteger();
         var started = new CountDownLatch(4);
         var release = new CountDownLatch(1);
-        var lease = new RegistrationLeaseRepository.Lease(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), 1);
+        var lease = new RegistrationLease(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), 1);
         try (var runner = new RegistrationTaskRunner(20, 4); var coordinator = Executors.newSingleThreadExecutor()) {
             var pass = coordinator.submit(() -> runner.runPass(() -> {
                 claims.incrementAndGet();

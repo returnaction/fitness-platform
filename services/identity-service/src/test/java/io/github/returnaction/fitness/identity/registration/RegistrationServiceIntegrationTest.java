@@ -8,6 +8,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import io.github.returnaction.fitness.identity.session.exception.AuthenticationFailureException.Reason;
+import io.github.returnaction.fitness.identity.registration.worker.RegistrationScheduler;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
@@ -24,7 +26,6 @@ import io.github.returnaction.fitness.identity.registration.service.Registration
 import io.github.returnaction.fitness.identity.registration.service.RegistrationSessionService;
 import io.github.returnaction.fitness.identity.session.service.SessionTokenService;
 import io.github.returnaction.fitness.identity.registration.worker.ProfileCreationProcessor;
-import io.github.returnaction.fitness.identity.registration.worker.ProfileCreationScheduler;
 import io.github.returnaction.fitness.identity.registration.worker.WalletCreationProcessor;
 import io.github.returnaction.fitness.identity.registration.worker.RegistrationTaskRunner;
 import io.github.returnaction.fitness.identity.security.jwt.AccessTokenSigner;
@@ -77,10 +78,7 @@ class RegistrationServiceIntegrationTest {
     private io.github.returnaction.fitness.identity.registration.grpc.WalletCreationClient coinsClient;
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean
-    private io.github.returnaction.fitness.identity.registration.worker.ProfileCreationScheduler accountsScheduler;
-
-    @org.springframework.test.context.bean.override.mockito.MockitoBean
-    private io.github.returnaction.fitness.identity.registration.worker.WalletCreationScheduler coinsScheduler;
+    private RegistrationScheduler registrationScheduler;
 
     @org.springframework.test.context.bean.override.mockito.MockitoBean
     private io.github.returnaction.fitness.identity.session.grpc.SecureSessionGrpcServer sessionGrpcServer;
@@ -165,9 +163,10 @@ class RegistrationServiceIntegrationTest {
                         org.mockito.ArgumentMatchers.any());
         var processor = new ProfileCreationProcessor(client, leases);
         try (var runner = new RegistrationTaskRunner(4, 4)) {
-            var scheduler = new ProfileCreationScheduler(leases, processor, runner, 30);
+            var scheduler = new RegistrationScheduler(leases, processor,
+                    new WalletCreationProcessor(coinsClient, leases), runner, 30);
             for (int attempt = 0; attempt < 10; attempt++) {
-                scheduler.poll();
+                scheduler.createProfiles();
                 boolean ready = jdbcClient.sql("SELECT profile_ready FROM registration_operations WHERE id = :id")
                         .param("id", operation.operationId())
                         .query(Boolean.class)
@@ -211,7 +210,8 @@ class RegistrationServiceIntegrationTest {
                 .createProfileIfAbsent(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
                         org.mockito.ArgumentMatchers.any());
         try (var runner = new RegistrationTaskRunner(8, 4)) {
-            new ProfileCreationScheduler(leases, new ProfileCreationProcessor(client, leases), runner, 30).poll();
+            new RegistrationScheduler(leases, new ProfileCreationProcessor(client, leases),
+                    new WalletCreationProcessor(coinsClient, leases), runner, 30).createProfiles();
         }
         assertThat(users)
                 .containsExactlyInAnyOrderElementsOf(operations.stream().map(RegistrationStartResult::userId).toList());
@@ -646,7 +646,7 @@ class RegistrationServiceIntegrationTest {
                 .update();
         var result = transactionTemplate.execute(status -> refresh.refresh(session.refreshToken()));
         assertThat(result).isNotNull();
-        assertThat(result.code()).isEqualTo("invalid_refresh_token");
+        assertThat(result.failure()).isEqualTo(Reason.INVALID_REFRESH);
     }
 
     @Test
@@ -747,7 +747,7 @@ class RegistrationServiceIntegrationTest {
                 .contentType(APPLICATION_JSON)
                 .content(request)).andExpect(status().isServiceUnavailable());
 
-        assertThat(userRepository.findByEmailCanonical("http@example.com")).isPresent();
+        assertThat(userRepository.existsByEmailCanonical("http@example.com")).isTrue();
         assertThat(userCount("http@example.com")).isEqualTo(1);
     }
 

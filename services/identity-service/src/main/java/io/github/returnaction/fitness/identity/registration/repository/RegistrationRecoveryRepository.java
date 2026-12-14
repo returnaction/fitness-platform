@@ -1,23 +1,20 @@
 package io.github.returnaction.fitness.identity.registration.repository;
 
-import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import io.github.returnaction.fitness.identity.registration.exception.RecoveryConflictException;
+import io.github.returnaction.fitness.identity.registration.model.RegistrationRecoveryState;
 import jakarta.persistence.EntityManager;
 import java.time.Instant;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 
 @Repository
+@RequiredArgsConstructor
 public class RegistrationRecoveryRepository {
 
     private final EntityManager entityManager;
 
-    @SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "Spring injects a transaction-scoped EntityManager proxy")
-    public RegistrationRecoveryRepository(EntityManager entityManager) {
-        this.entityManager = entityManager;
-    }
-
-    public Row find(UUID id, boolean lock) {
+    public RegistrationRecoveryState find(UUID id, boolean lock) {
         String sql = "SELECT id, status, version, recovery_blocked_at, last_error_code "
                 + "FROM registration_operations WHERE id = :id" + (lock ? " FOR UPDATE" : "");
         var rows = entityManager.createNativeQuery(sql).setParameter("id", id).getResultList();
@@ -25,7 +22,7 @@ public class RegistrationRecoveryRepository {
             throw new RecoveryConflictException("not_found");
         Object[] row = (Object[]) rows.getFirst();
         Instant blocked = (Instant) row[3];
-        return new Row((UUID) row[0], (String) row[1], ((Number) row[2]).longValue(), blocked, (String) row[4]);
+        return new RegistrationRecoveryState((UUID) row[0], (String) row[1], ((Number) row[2]).longValue(), blocked, (String) row[4]);
     }
 
     public int resume(UUID operationId) {
@@ -50,12 +47,5 @@ public class RegistrationRecoveryRepository {
                 .setParameter("reason", reason)
                 .setParameter("error", previousErrorCode)
                 .executeUpdate();
-    }
-
-    public record Row(UUID operationId,
-                      String status,
-                      long version,
-                      Instant recoveryBlockedAt,
-                      String lastErrorCode) {
     }
 }

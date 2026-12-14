@@ -1,6 +1,7 @@
 package io.github.returnaction.fitness.identity.registration.worker;
 
 import io.github.returnaction.fitness.identity.registration.grpc.ProfileCreationClient;
+import io.github.returnaction.fitness.identity.registration.model.RegistrationLease;
 import io.github.returnaction.fitness.identity.registration.repository.RegistrationLeaseRepository;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
@@ -17,7 +18,7 @@ public class ProfileCreationProcessor {
     private final ProfileCreationClient client;
     private final RegistrationLeaseRepository leases;
 
-    public void process(RegistrationLeaseRepository.Lease lease) {
+    public void process(RegistrationLease lease) {
         if (TransactionSynchronizationManager.isActualTransactionActive()) {
             throw new IllegalStateException("Network creation must not run inside a transaction");
         }

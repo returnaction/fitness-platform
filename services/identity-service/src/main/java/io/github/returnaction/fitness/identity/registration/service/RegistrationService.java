@@ -1,13 +1,13 @@
 package io.github.returnaction.fitness.identity.registration.service;
 
 import io.github.returnaction.fitness.identity.registration.dto.RegisterUserRequest;
-import io.github.returnaction.fitness.identity.shared.validation.CredentialsValidator;
 import io.github.returnaction.fitness.identity.registration.entity.operation.RegistrationOperationEntity;
 import io.github.returnaction.fitness.identity.registration.exception.RegistrationConflictException;
 import io.github.returnaction.fitness.identity.registration.model.RegistrationStartResult;
-import io.github.returnaction.fitness.identity.shared.model.ValidatedCredentials;
 import io.github.returnaction.fitness.identity.registration.repository.RegistrationOperationRepository;
 import io.github.returnaction.fitness.identity.registration.repository.UserRepository;
+import io.github.returnaction.fitness.identity.shared.model.ValidatedCredentials;
+import io.github.returnaction.fitness.identity.shared.validation.CredentialsValidator;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -42,8 +42,7 @@ public class RegistrationService {
 
     public RegistrationStartResult start(UUID idempotencyKey, RegisterUserRequest request) {
         // Проверяет данные запроса и подготавливает email и пароль для регистрации.
-        ValidatedCredentials input = inputValidator.validate(request == null ? null : request.email(),
-                request == null ? null : request.password());
+        ValidatedCredentials input = inputValidator.validate(request.email(), request.password());
         // Создаёт SHA-256-хеш ключа идемпотентности для безопасного хранения и поиска
         // операции.
         byte[] digest = sha256(idempotencyKey.toString());
@@ -62,7 +61,7 @@ public class RegistrationService {
         if (existing != null) {
             return registrationCreationService.repeat(existing, input);
         }
-        if (userRepository.findByEmailCanonical(input.emailCanonical()).isPresent()) {
+        if (userRepository.existsByEmailCanonical(input.emailCanonical())) {
             throw new RegistrationConflictException("email_already_registered");
         }
 

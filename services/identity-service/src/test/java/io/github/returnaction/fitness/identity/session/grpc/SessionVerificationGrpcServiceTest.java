@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 import io.github.returnaction.fitness.contracts.identity.session.v1.CheckSessionRequest;
 import io.github.returnaction.fitness.contracts.identity.session.v1.CheckSessionResponse;
 import io.github.returnaction.fitness.contracts.identity.session.v1.SessionStatus;
+import io.github.returnaction.fitness.identity.session.model.SessionVerificationResult;
 import io.github.returnaction.fitness.identity.session.repository.SessionVerificationRepository;
 import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
@@ -29,7 +30,7 @@ class SessionVerificationGrpcServiceTest {
         UUID user = UUID.randomUUID();
         UUID session = UUID.randomUUID();
         Instant time = Instant.parse("2026-01-01T12:00:00Z");
-        when(repository.check(user, session)).thenReturn(new SessionVerificationRepository.Result(true, time));
+        when(repository.check(user, session)).thenReturn(new SessionVerificationResult(true, time));
         StreamObserver<CheckSessionResponse> observer = observer();
         service.checkSession(request(user.toString(), session.toString()), observer);
         var response = ArgumentCaptor.forClass(CheckSessionResponse.class);
@@ -37,7 +38,7 @@ class SessionVerificationGrpcServiceTest {
         verify(observer).onCompleted();
         assertThat(response.getValue().getStatus()).isEqualTo(SessionStatus.SESSION_STATUS_ACTIVE);
         assertThat(response.getValue().getCheckedAt().getSeconds()).isEqualTo(time.getEpochSecond());
-        when(repository.check(user, session)).thenReturn(new SessionVerificationRepository.Result(false, time));
+        when(repository.check(user, session)).thenReturn(new SessionVerificationResult(false, time));
         StreamObserver<CheckSessionResponse> invalid = observer();
         service.checkSession(request(user.toString(), session.toString()), invalid);
         verify(invalid).onNext(response.capture());
