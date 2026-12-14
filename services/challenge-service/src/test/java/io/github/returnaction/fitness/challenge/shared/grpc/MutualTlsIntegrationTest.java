@@ -8,7 +8,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import io.github.returnaction.fitness.challenge.access.dto.TaskAccessDecision;
+import io.github.returnaction.fitness.challenge.access.dto.TaskAccessResult;
 import io.github.returnaction.fitness.challenge.access.grpc.ChallengeTaskAccessGrpcService;
 import io.github.returnaction.fitness.challenge.access.service.ChallengeTaskAccessService;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.BeginProofUploadRequest;
@@ -103,7 +103,7 @@ class MutualTlsIntegrationTest {
         UUID challenge = UUID.randomUUID();
         Instant now = Instant.now();
         when(access.checkTaskAccess(player, task)).thenReturn(Optional.of(
-            new TaskAccessDecision(TaskAccessDecision.Outcome.ALLOWED, now, now.plusSeconds(60), challenge)));
+            new TaskAccessResult(TaskAccessResult.Outcome.ALLOWED, now, now.plusSeconds(60), challenge)));
 
         ChallengeTaskAccessServiceBlockingStub client = connect("localhost", ca, VIDEO_PROOF);
         CheckTaskAccessResponse response = client.checkTaskAccess(request(player, task));

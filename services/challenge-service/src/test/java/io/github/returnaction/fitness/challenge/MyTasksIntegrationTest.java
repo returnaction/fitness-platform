@@ -1,7 +1,7 @@
 package io.github.returnaction.fitness.challenge;
 
-import io.github.returnaction.fitness.challenge.access.dto.TaskAccessDecision;
-import io.github.returnaction.fitness.challenge.access.dto.TaskAccessDecision.Outcome;
+import io.github.returnaction.fitness.challenge.access.dto.TaskAccessResult;
+import io.github.returnaction.fitness.challenge.access.dto.TaskAccessResult.Outcome;
 import io.github.returnaction.fitness.challenge.access.service.ChallengeTaskAccessService;
 import io.github.returnaction.fitness.challenge.discovery.client.AccountsProfileClient;
 import io.github.returnaction.fitness.challenge.discovery.dto.ParticipantProfile;
@@ -156,20 +156,20 @@ class MyTasksIntegrationTest extends ChallengeHttpTestSupport {
         Instant deadlineAt = GROUP_DEADLINE;
 
         assertThat(checkAccess(borya, taskId, opensAt.minusNanos(1)))
-            .contains(new TaskAccessDecision(Outcome.UNAVAILABLE, opensAt.minusNanos(1), null, null));
+            .contains(new TaskAccessResult(Outcome.UNAVAILABLE, opensAt.minusNanos(1), null, null));
         assertThat(checkAccess(anya, taskId, opensAt)).isEmpty();
         assertThat(checkAccess(vera, taskId, opensAt))
-            .contains(new TaskAccessDecision(Outcome.ALLOWED, opensAt, deadlineAt, programs.group()));
+            .contains(new TaskAccessResult(Outcome.ALLOWED, opensAt, deadlineAt, programs.group()));
         assertThat(checkAccess(borya, UUID.randomUUID(), opensAt)).isEmpty();
         assertThat(currentDay(myTasks(borya), programs.group()).at("/tasks/0/taskId").asString())
             .isEqualTo(taskId.toString());
         for (Instant now : List.of(opensAt, deadlineAt.minusNanos(1))) {
             assertThat(checkAccess(borya, taskId, now))
-                .contains(new TaskAccessDecision(Outcome.ALLOWED, now, deadlineAt, programs.group()));
+                .contains(new TaskAccessResult(Outcome.ALLOWED, now, deadlineAt, programs.group()));
         }
         for (Instant now : List.of(deadlineAt, deadlineAt.plusNanos(1))) {
             assertThat(checkAccess(borya, taskId, now))
-                .contains(new TaskAccessDecision(Outcome.DEADLINE_PASSED, now, null, null));
+                .contains(new TaskAccessResult(Outcome.DEADLINE_PASSED, now, null, null));
         }
     }
 
@@ -179,20 +179,20 @@ class MyTasksIntegrationTest extends ChallengeHttpTestSupport {
         UUID taskId = UUID.fromString(card(borya, challengeId).at("/days/0/tasks/0/taskId").asString());
         Instant beforeStart = GROUP_START.minusSeconds(600);
         assertThat(checkAccess(borya, taskId, beforeStart))
-            .contains(new TaskAccessDecision(Outcome.UNAVAILABLE, beforeStart, null, null));
+            .contains(new TaskAccessResult(Outcome.UNAVAILABLE, beforeStart, null, null));
 
         setProgramTime(GROUP_START);
         starts.startOrCancelChallenge(challengeId);
         assertThat(group(discoveryPage(borya, "/me"), challengeId).get("status").asString()).isEqualTo("CANCELLED");
         assertThat(checkAccess(borya, taskId, GROUP_START))
-            .contains(new TaskAccessDecision(Outcome.UNAVAILABLE, GROUP_START, null, null));
+            .contains(new TaskAccessResult(Outcome.UNAVAILABLE, GROUP_START, null, null));
     }
 
     /** Измеряет только проверку допуска, после завершения подготовки данных. */
-    private Optional<TaskAccessDecision> checkAccess(UUID userId, UUID taskId, Instant now) {
+    private Optional<TaskAccessResult> checkAccess(UUID userId, UUID taskId, Instant now) {
         setTime(now);
         List<String> sql = new ArrayList<>();
-        Optional<TaskAccessDecision> decision;
+        Optional<TaskAccessResult> decision;
         CommitFaultDriver.preparedStatements.set(sql);
         try {
             decision = challengeTaskAccessService.checkTaskAccess(userId, taskId);
@@ -411,9 +411,9 @@ class MyTasksIntegrationTest extends ChallengeHttpTestSupport {
             .toList();
         assertThat(actual).containsExactlyInAnyOrderElementsOf(expected);
         Instant now = GROUP_START.plusSeconds(55 * 60);
-        TaskAccessDecision decision = duelVisible
-            ? new TaskAccessDecision(Outcome.ALLOWED, now, SHARED_DEADLINE, programs.duel())
-            : new TaskAccessDecision(Outcome.UNAVAILABLE, now, null, null);
+        TaskAccessResult decision = duelVisible
+            ? new TaskAccessResult(Outcome.ALLOWED, now, SHARED_DEADLINE, programs.duel())
+            : new TaskAccessResult(Outcome.UNAVAILABLE, now, null, null);
         assertThat(checkAccess(borya, duelTask, now)).contains(decision);
     }
 

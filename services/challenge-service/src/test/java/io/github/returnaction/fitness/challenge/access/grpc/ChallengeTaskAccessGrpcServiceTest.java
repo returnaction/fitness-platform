@@ -99,17 +99,28 @@ class ChallengeTaskAccessGrpcServiceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"", "invalid", "1-1-1-1-1"})
+    @ValueSource(strings = {"", "invalid"})
     void rejectsInvalidUserIdBeforeReading(String value) {
         assertError(request.toBuilder().setUserId(value).build(), Status.Code.INVALID_ARGUMENT);
         verifyNoInteractions(clock, challengeTaskAccessRepo);
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"", "invalid", "1-1-1-1-1"})
+    @ValueSource(strings = {"", "invalid"})
     void rejectsInvalidTaskIdBeforeReading(String value) {
         assertError(request.toBuilder().setTaskId(value).build(), Status.Code.INVALID_ARGUMENT);
         verifyNoInteractions(clock, challengeTaskAccessRepo);
+    }
+
+    @Test
+    void passesShortUuidsAcceptedByJavaToTheAccessCheck() {
+        var input = CheckTaskAccessRequest.newBuilder()
+            .setUserId("1-2-3-4-5").setTaskId("6-7-8-9-a").build();
+
+        assertError(input, Status.Code.NOT_FOUND);
+        verify(challengeTaskAccessRepo).findTaskAccess(
+            UUID.fromString("00000001-0002-0003-0004-000000000005"),
+            UUID.fromString("00000006-0007-0008-0009-00000000000a"));
     }
 
     @Test

@@ -4,7 +4,7 @@ import java.time.Instant;
 import java.util.UUID;
 
 /** Решение на момент serverTime. Срок и турнир указаны только при допуске. */
-public record TaskAccessDecision(Outcome outcome, Instant serverTime, Instant deadlineAt, UUID challengeId) {
+public record TaskAccessResult(Outcome outcome, Instant serverTime, Instant deadlineAt, UUID challengeId) {
 
     /** Исход проверки для участника турнира. */
     public enum Outcome {

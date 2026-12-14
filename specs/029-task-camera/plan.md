@@ -206,10 +206,10 @@ WHERE t.id = :taskId
 
 | Challenge Service | Ответственность |
 | --- | --- |
-| `access/grpc/ChallengeTaskAccessGrpcService.java` | Проверить формат идентификаторов, вызвать сервис и вернуть ответ или статус gRPC |
+| `access/grpc/ChallengeTaskAccessGrpcService.java` | Преобразовать оба идентификатора через `UUID.fromString`, вызвать сервис и вернуть ответ или статус gRPC |
 | `access/service/ChallengeTaskAccessService.java` | Один раз взять время из Clock, применить правила дня и участия |
 | `access/repository/ChallengeTaskAccessRepository.java` | Прочитать четыре таблицы одним запросом из раздела выше |
-| `access/dto/TaskAccessDecision.java` | Представить решение о допуске внутри Challenge |
+| `access/dto/TaskAccessResult.java` | Представить решение о допуске внутри Challenge |
 
 Не держать транзакцию Video Proof открытой во время gRPC. Для нового старта повторно проверять право независимо от результата GET. При недоступности Challenge не подменять отсутствие решения значением `ALLOWED`.
 
