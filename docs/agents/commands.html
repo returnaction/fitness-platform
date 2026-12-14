@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Шпаргалка · Fitness Platform</title>
+<style>
+*{box-sizing:border-box}
+:root{font:16px/1.45 "Segoe UI",system-ui,sans-serif;color:#182640;background:#f3f5fa;--muted:#50617b;--line:#dbe2ef}
+body{margin:0}
+main{width:min(1100px,94%);margin:clamp(20px,4vw,58px) auto}
+header,nav button,.bar,.switch,.brand,footer{display:flex;align-items:center;gap:12px}
+header,.bar,footer{justify-content:space-between}
+.brand{font-weight:750;color:#324561;font-size:15px}
+.logo{display:grid;place-items:center;background:#182640;color:#fff;border-radius:11px;width:36px;height:36px}
+h1{font-size:clamp(28px,4vw,42px);letter-spacing:-.04em;margin:24px 0 4px;line-height:1.13}
+h2{font-size:clamp(23px,3vw,30px);margin:15px 0 5px;line-height:1.16;letter-spacing:-.025em}
+p{margin:0;color:var(--muted)}
+button,input,textarea,select{font:inherit;color:inherit}
+button{border:0;cursor:pointer;font-weight:650;background:transparent;padding:0}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #956509;outline-offset:3px}
+button:disabled{opacity:.5;cursor:default}
+.grid{display:grid;grid-template-columns:32% 1fr;gap:24px;margin-top:27px}
+nav{display:grid;gap:9px;align-content:start}
+.desktop{--ink:#1d50bd;--tint:#eaf1ff;--edge:#89adf7}
+.browser{--ink:#086755;--tint:#dff7ef;--edge:#69c8ae}
+nav button{background:white;border:1px solid var(--line);border-radius:16px;padding:13px 15px;text-align:left;line-height:1.3}
+nav button:hover{border-color:var(--edge)}
+nav [aria-pressed=true]{background:var(--tint);border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.num{font-weight:750;font-size:17px;background:var(--tint);color:var(--ink);width:38px;height:38px;display:grid;place-items:center;border-radius:12px;flex-shrink:0}
+[aria-pressed=true] .num,#copy{background:var(--ink);color:white}
+small{font-size:13px;color:var(--muted);font-weight:500;display:block}
+nav small{color:var(--ink);margin-top:4px}
+.card{background:#fff;box-shadow:0 12px 35px #162b5209;border:1px solid var(--line);border-radius:22px;padding:clamp(18px,3vw,32px);min-width:0}
+#destination{background:var(--tint);color:var(--ink);border-radius:8px;font-size:14px;font-weight:700;padding:6px 12px}
+#progress{color:var(--muted);font-size:14px;white-space:nowrap}
+.settings{display:flex;flex-wrap:wrap;gap:12px;margin:18px 0}
+label{display:block;font-weight:650;font-size:14px}
+.settings label{flex:1;min-width:108px}
+input:not([type=checkbox]),textarea,select{font-size:16px;font-weight:500;display:block;width:100%;margin-top:5px;border:1px solid #becbde;border-radius:9px;padding:9px 11px;background:#fff}
+textarea{resize:vertical;min-height:84px}
+.switch{gap:9px;cursor:pointer}
+input[type=checkbox]{width:19px;height:19px;accent-color:var(--ink);margin:0;flex-shrink:0}
+.option{padding:12px 14px;border-radius:12px;background:#f6f7fb;margin:14px 0}
+.option small{margin:5px 0 0 28px}
+#publishBox:has(:checked){background:#fff3dc;color:#874305}
+#branchLabel{margin-top:12px}
+.output{margin:19px 0 16px}
+.output .bar{margin-bottom:10px}
+#copy{border-radius:10px;padding:10px 16px;display:flex;gap:8px;align-items:center}
+#copy:hover{filter:brightness(.92)}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;user-select:all;border-radius:14px;background:#172439;color:#f3f7ff;margin:0;padding:17px 19px;font:15px/1.6 Consolas,monospace}
+#notice{color:#93450b;margin-top:6px;font-size:14px}
+#notice:empty{display:none}
+.after{border-top:1px solid var(--line);padding-top:15px;font-size:15px}
+.after b{color:var(--ink)}
+#next{color:var(--ink);margin-top:10px;text-align:left}
+footer{color:var(--muted);font-size:14px;margin-top:20px;flex-wrap:wrap}
+footer a{color:#244eaa}
+#reset{font-size:14px;color:var(--muted);padding:7px 12px;border:1px solid #cbd6e7;border-radius:9px}
+[hidden]{display:none!important}
+@media(max-width:800px){.grid{grid-template-columns:1fr;gap:15px;margin-top:18px}nav{grid-template-columns:1fr 1fr;gap:6px}nav button{padding:10px 8px;gap:7px;font-size:14px;border-radius:11px}.num{width:24px;height:28px;font-size:14px;border-radius:7px}nav small{font-size:12px}#copy{padding:9px 12px}h1{margin-top:18px}}
+@media(max-width:460px){#destination{font-size:13px;padding:6px 8px}.output .bar{flex-wrap:wrap}.settings{gap:8px}.settings label{min-width:98px}main{width:94%}#reset{font-size:13px}.brand{font-size:14px;gap:8px}.bar{gap:6px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="brand"><span class="logo"><svg width="26" height="22" viewBox="0 0 26 22" fill="none" aria-hidden="true"><path d="M2 12h5l4-9 4 16 4-9h5" stroke="#92efd4" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/></svg></span> Fitness Platform</div>
+  <button id="reset">Сбросить</button>
+</header>
+<h1>Шпаргалка по агентам</h1>
+<p>Выбери шаг, скопируй сообщение и вставь его в указанный чат.</p>
+<noscript>Для подстановки номеров включи JavaScript или открой README.md в папке docs/agents.</noscript>
+<div class="grid">
+  <nav aria-label="Выбери шаг" id="steps"></nav>
+  <section id="card" class="card desktop" aria-labelledby="heading">
+    <div class="bar"><span id="destination"></span><span id="progress"></span></div>
+    <h2 id="heading"></h2>
+    <p id="intro"></p>
+    <div class="settings">
+      <label id="specLabel">Спека<input id="spec" inputmode="numeric" placeholder="029" value="029" maxlength="3"></label>
+      <label id="taskLabel">Задача<input id="task" placeholder="T009" maxlength="20" autocomplete="off" spellcheck="false"></label>
+      <label id="modeLabel">Режим<select id="mode"><option>Critical</option><option>Standard</option><option>Fast</option></select></label>
+    </div>
+    <div id="create">
+      <label>Моя идея<textarea id="idea" rows="3" placeholder="Например, хочу проверять по видео, выполнил ли игрок упражнение."></textarea></label>
+      <div class="option"><label class="switch"><input id="grill" type="checkbox" checked>Сначала обсудить идею</label>
+      <small id="grillHint"></small></div>
+    </div>
+    <small id="modeHint"></small>
+    <div class="option" id="publishBox">
+      <label class="switch"><input id="publish" type="checkbox">Разрешить commit и push для этого шага</label>
+      <small id="publishHint"></small>
+      <label id="branchLabel">Проверь ветку перед отправкой<input id="branch" value="53-challenge-drafts-spec" spellcheck="false" autocomplete="off"></label>
+    </div>
+    <div class="output">
+      <div class="bar"><strong>Текст для чата</strong>
+        <button id="copy"><svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="6" y="6" width="10" height="10" rx="2"/><path d="M3 12H2V3a1 1 0 0 1 1-1h9v1"/></svg><span id="copyLabel">Копировать</span></button>
+      </div>
+      <pre id="result" tabindex="0"></pre>
+      <div id="notice" role="status"></div>
+    </div>
+    <div class="after"><b>Что дальше</b><p id="after"></p><button id="next"></button></div>
+  </section>
+</div>
+<footer><span>Страница только готовит текст. Она ничего не отправляет.</span><a href="https://github.com/returnaction/fitness-platform/blob/53-challenge-drafts-spec/docs/agents/README.md#шпаргалка-по-работе-с-агентами" target="_blank" rel="noopener noreferrer">Инструкция на GitHub ↗</a></footer>
+</main>
+<script>
+'use strict';
+const byId = id => document.getElementById(id);
+const steps = [
+  ['Создать спеку', 'Новый чат в корне проекта. Опиши, что пользователь должен суметь сделать.', 'Согласуй черновик. Для перехода к новой спецификации дай отдельное разрешение. Затем выбери задачу из tasks.md.', 2],
+  ['Выполнить задачу', 'Открой проект в Codex Desktop. Введи номер из tasks.md. Можно коротко — 10 для T010 или 8.6 для T008.6. Для телефона отдельно укажи устройство и разрешённые действия.', 'Дождись проверок, публикации и ссылки на отчёт. Без push браузер не увидит локальные изменения.', 3],
+  ['Проверить результат', 'После push открой чат проекта с доступом к GitHub. Для ревью активной спеки достаточно номера задачи.', 'Если замечаний нет, проверка закончена. Если нашлись ошибки, прочитай выводы и выбери, с чем согласен.', 4],
+  ['Исправить ошибки', 'Вернись в тот же чат браузера, где получил ревью. Согласуй замечания перед отправкой.', 'После push обнови локальную ветку в IDEA. Для повторной проверки выбери шаг 3. Для разбора причин перейди к шагу 5.', 5],
+  ['Разобрать ошибки', 'Открой обновлённый проект. Если замечания остались только в браузере, добавь их под командой.', 'Агент предложит изменения без правок. Согласуй полезные предложения. Если менять нечего, можно закончить.', 6],
+  ['Обновить инструкции', 'Продолжи в чате шага 5. Сначала укажи, какие рекомендации принимаешь.', 'Сверь список изменений. Если выбрал публикацию, проверь ссылку на коммит. Для следующей задачи выбери шаг 2.', 0]
+];
+const isBrowser = n => n === 3 || n === 4;
+const app = n => isBrowser(n) ? 'ChatGPT в браузере' : 'Codex Desktop';
+const theme = n => isBrowser(n) ? 'browser' : 'desktop';
+let step;
+steps.forEach(([title], i) => {
+  const button = document.createElement('button');
+  const n = i + 1;
+  button.className = theme(n);
+  button.innerHTML = '<span class="num">'+n+'</span><span>'+title+'<small>'+app(n)+'</small></span>';
+  button.onclick = () => selectStep(n);
+  byId('steps').append(button);
+});
+
+function selectStep(n) {
+  if (step === n) return;
+  step = n;
+  const [title, intro, after, next] = steps[n-1];
+  Array.from(byId('steps').children).forEach((el,i) => el.setAttribute('aria-pressed',String(i===n-1)));
+  byId('card').className = 'card ' + theme(n);
+  byId('destination').textContent = app(n);
+  byId('progress').textContent = 'Шаг '+n+' из 6';
+  byId('heading').textContent = title;
+  byId('intro').textContent = intro;
+  byId('after').textContent = after;
+  byId('next').hidden = !next;
+  byId('next').textContent = next ? 'К шагу '+next+' · '+steps[next-1][0]+' →' : '';
+  byId('next').onclick = () => selectStep(next);
+  byId('specLabel').hidden = ![2,5].includes(n);
+  byId('taskLabel').hidden = n === 1;
+  byId('modeLabel').hidden = byId('modeHint').hidden = n > 2;
+  byId('create').hidden = n !== 1;
+  byId('publishBox').hidden = ![2,4,6].includes(n);
+  byId('publish').checked = false;
+  render();
+}
+
+function render() {
+  const mode = byId('mode').value;
+  const rawSpec = byId('spec').value.trim();
+  const spec = rawSpec ? rawSpec.padStart(3,'0') : '';
+  const parts = /^T?(\d+)((?:\.\d+)*)$/i.exec(byId('task').value.trim());
+  const task = parts && Number(parts[1]) ? 'T'+parts[1].padStart(3,'0')+parts[2] : '';
+  const idea = byId('idea').value.trim();
+  const grill = byId('grill').checked;
+  const publish = !byId('publishBox').hidden && byId('publish').checked;
+  const branch = byId('branch').value.trim();
+  byId('branchLabel').hidden = !publish;
+  byId('publishHint').textContent = publish ? 'К сообщению добавится разрешение на публикацию.' : 'Сейчас без публикации. При смене шага разрешение сбрасывается.';
+  byId('grillHint').textContent = grill ? 'Агент задаст вопросы и дождётся подтверждения перед созданием файлов.' : 'Агент подготовит черновик без отдельного интервью.';
+  byId('modeHint').textContent = ({
+    Fast: 'Главный агент работает один.',
+    Standard: step===1 ? 'Архитектор и тестировщик проверят идею и сценарии.' : 'Два специалиста независимо проверят результат.',
+    Critical: 'Архитектор, профильные разработчики и три независимых ревьюера.'
+  })[mode];
+  const id = task || 'T…';
+  let message = [
+    '$create-spec '+mode+(grill?' --grill':'')+'\n'+(idea || 'Опиши свою идею выше.'),
+    '$implement-spec-task '+(spec || '…')+' '+id+' '+mode,
+    'Проверь '+id+'.',
+    'Исправь подтверждённые замечания по '+id+' и повтори затронутые проверки.\nВ отчёте '+id+' сохрани выводы независимого ревью, исправления и результаты проверок.',
+    '$improve-agents '+(spec || '…')+' '+id,
+    'Примени согласованные изменения инструкций агентов по итогам '+id+'.\nПроверь изменения и покажи, какие правила обновлены.'
+  ][step-1];
+  let error = '';
+  if (step===1 && !idea) error = 'Введи идею, чтобы скопировать сообщение.';
+  else if (!byId('specLabel').hidden && (!/^\d{3}$/.test(spec) || spec==='000')) error = 'Введи три цифры, например 029.';
+  else if (step!==1 && !task) error = 'Введи номер задачи, например T009 или T008.6.';
+  else if (publish && (!/^[a-zA-Z0-9][a-zA-Z0-9._/-]*$/.test(branch) || /\.\.|\/\.|\/\/|[./]$|\.lock(?:\/|$)|^main$/i.test(branch))) error = 'Проверь название рабочей ветки. Публикация в main запрещена.';
+  if (publish && !error) message += '\nРазрешаю commit и push в ветку '+branch+'.';
+  byId('result').textContent = message;
+  byId('notice').textContent = error;
+  byId('copy').disabled = !!error;
+  byId('copyLabel').textContent = 'Копировать';
+}
+
+byId('card').addEventListener('input',event => {
+  if (['task','spec','mode'].includes(event.target.id)) byId('publish').checked=false;
+  render();
+});
+byId('copy').onclick = async () => {
+  const output = byId('result');
+  const message = output.textContent;
+  try {
+    await navigator.clipboard.writeText(message);
+    if (message===output.textContent) {
+      byId('copyLabel').textContent = 'Скопировано';
+      byId('notice').textContent = 'Вставь в '+app(step)+' и проверь перед отправкой.';
+    }
+  } catch {
+    const range = document.createRange();
+    range.selectNodeContents(output);
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    byId('notice').textContent = 'Текст выделен. Нажми Ctrl+C или выбери «Копировать».';
+  }
+};
+byId('reset').onclick = () => {
+  document.querySelectorAll('input,textarea').forEach(el => {
+    if (el.type==='checkbox') el.checked=el.defaultChecked;
+    else el.value=el.defaultValue;
+  });
+  byId('mode').selectedIndex=0;
+  step=0;
+  selectStep(2);
+};
+selectStep(2);
+</script>
+</body>
+</html>
