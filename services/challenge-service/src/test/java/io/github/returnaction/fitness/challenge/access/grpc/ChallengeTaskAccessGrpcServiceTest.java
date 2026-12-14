@@ -6,6 +6,7 @@ import io.github.returnaction.fitness.challenge.access.repository.projection.Tas
 import io.github.returnaction.fitness.challenge.access.service.ChallengeTaskAccessService;
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeParticipantStatus;
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeStatus;
+import io.github.returnaction.fitness.challenge.proof.service.ProofAuthorizationService;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.CheckTaskAccessRequest;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.CheckTaskAccessResponse;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.TaskAccessDecision;
@@ -47,6 +48,7 @@ class ChallengeTaskAccessGrpcServiceTest {
         .setUserId(userId.toString()).setTaskId(taskId.toString()).build();
 
     @Mock Clock clock;
+    @Mock ProofAuthorizationService proofAuthorizationService;
     @Mock ChallengeTaskAccessRepository challengeTaskAccessRepo;
     @Mock TaskAccessRow task;
     @Mock StreamObserver<CheckTaskAccessResponse> observer;
@@ -163,6 +165,7 @@ class ChallengeTaskAccessGrpcServiceTest {
     }
 
     private ChallengeTaskAccessGrpcService grpcService() {
-        return new ChallengeTaskAccessGrpcService(new ChallengeTaskAccessService(clock, challengeTaskAccessRepo));
+        return new ChallengeTaskAccessGrpcService(new ChallengeTaskAccessService(clock, challengeTaskAccessRepo),
+            proofAuthorizationService);
     }
 }

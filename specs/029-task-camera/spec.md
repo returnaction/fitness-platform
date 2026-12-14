@@ -2,7 +2,7 @@
 
 > **Статус:** in-progress
 >
-> T004, T005 и [T006.1](database-verification.md) приняты по `e91c6e1` включительно. [T006.2](gateway-verification.md) и [T006.3](preparation-verification.md) приняты по `245d1be` включительно. [Текущий этап и границы работы](tasks.md).
+> T004, T005 и [T006.1](database-verification.md) приняты по `e91c6e1` включительно. [T006.2](gateway-verification.md) и [T006.3](preparation-verification.md) приняты по `245d1be` включительно. [T007.1](task-access-verification.md) принята по `c9b7928` включительно. [Текущий этап и границы работы](tasks.md).
 >
 > **Номер:** 029
 > **Связанные документы:** [028 — Мои задания](../028-my-tasks/spec.md) · [Требования](../../system-design/requirements/02-requirements.md) · [Макет](task-camera.html) · [План](plan.md) · [Задачи](tasks.md)
@@ -1390,7 +1390,7 @@ HTTP не шифрует трафик. В сети могут быть пере�
 
 #### `challenge_proof_authorizations`
 
-**Согласовано для 029, этап 9.3.** В PostgreSQL Challenge одна строка фиксирует выданное разрешение на передачу записи участника по заданию. Согласовано хранение ссылки на [опубликованное задание](../../system-design/services/challenge/38-challenge-data-model.md#challenge_tasks) без повторного снимка условий. Восемь полей. Владельца и челлендж определяем по challenge_participants через participant_id. Поля user_id и challenge_id в этой таблице не дублируем. Контракт gRPC сохраняет user_id в запросе и challenge_id в ответе. Миграция ещё не создана.
+**Согласовано для 029, этап 9.3.** В PostgreSQL Challenge одна строка фиксирует выданное разрешение на передачу записи участника по заданию. Согласовано хранение ссылки на [опубликованное задание](../../system-design/services/challenge/38-challenge-data-model.md#challenge_tasks) без повторного снимка условий. Восемь полей. Владельца и челлендж определяем по challenge_participants через participant_id. Поля user_id и challenge_id в этой таблице не дублируем. Контракт gRPC сохраняет user_id в запросе и challenge_id в ответе. [Миграция 008](../../services/challenge-service/src/main/resources/db/changelog/changes/008-create-challenge-proof-authorizations.sql) входит в T007.2 как зависимость из T013.
 
 | Поле | Тип и ограничения | Смысл |
 | --- | --- | --- |

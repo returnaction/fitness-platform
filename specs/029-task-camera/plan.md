@@ -7,7 +7,7 @@
 
 ## Краткое решение
 
-Сценарий 029 согласован. T004, T005 и T006.1 приняты по `e91c6e1` включительно. [T006.2](gateway-verification.md) и [T006.3](preparation-verification.md) приняты. T006 и T007 остаются открытыми. При переносе Kotlin учитывать [выводы T001–T003](camera-analysis.md). Сохранить привязку к устройству, два действия и защиту TVP1 без AI/ML. После записи Android отправляет фрагменты напрямую в закрытое S3. Останавливаемся на доставке всех частей.
+Сценарий 029 согласован. T004, T005 и T006.1 приняты по `e91c6e1` включительно. [T006.2](gateway-verification.md) и [T006.3](preparation-verification.md) приняты. [T007.1](task-access-verification.md) принята по `c9b7928`. [T007.2](proof-authorization-verification.md) проверена локально и ожидает ревью. T006 и T013 открыты. При переносе Kotlin учитывать [выводы T001–T003](camera-analysis.md). Сохранить привязку к устройству, два действия и защиту TVP1 без AI/ML. После записи Android отправляет фрагменты напрямую в закрытое S3. Останавливаемся на доставке всех частей.
 
 В [028](../028-my-tasks/plan.md) точкой входа служит Start task в подробностях упражнения. Передавать выбранный `taskId`, при возврате обновлять состояние этого задания. Если задача исчезла, не искать замену по названию. После смены дня не добавлять в My Tasks строку прошлого дня или отдельный блок загрузок. Android продолжает уже разрешённую передачу по локальной очереди.
 
@@ -52,7 +52,7 @@
 
 [Модель Challenge](../../system-design/services/challenge/38-challenge-data-model.md) и [модель Video Proof](../../system-design/services/video-proof/40-video-proof-service.md) — проектные материалы. В T006.1 миграции затрагивают только базу fitness_video_proof. Для Video Proof согласованы [семь таблиц и их связи](spec.md#модель-данных-video-proof). В [T006.1](database-verification.md) проверены физическая схема, повторный запуск Liquibase и конкурентная запись на уровне ограничений PostgreSQL. Проверки логики старта, повтора после сбоя и сверки комплекта остаются за пределами этого этапа. В миграциях 029 оставить ограничения PK, UNIQUE, FK и проверки данных. Дополнительные индексы для оптимизации не добавлять.
 
-Для Challenge предусмотрена отдельная [таблица разрешений](spec.md#challenge_proof_authorizations). Существующие таблицы программы не меняются. Сверка с Liquibase 002–004 приведена ниже. В T013 подготовить Liquibase-миграцию Challenge с русскими комментариями к таблице и восьми полям. В разрешение не добавлять task_snapshot или task_snapshot_version.
+Для Challenge предусмотрена отдельная [таблица разрешений](spec.md#challenge_proof_authorizations). Существующие таблицы программы не меняются. Сверка с Liquibase 002–004 приведена ниже. В T007.2 выполнить миграцию 008 из T013 с русскими комментариями к таблице и восьми полям. В разрешение не добавлять task_snapshot или task_snapshot_version.
 
 Старый монолит мог заблокировать строку сдачи в общей базе. В новой системе каждый сервис меняет только свои данные. Проверку конкурирующих записей обеспечить на уровне базы владельца. Сетевой вызов выполнять вне транзакции. При потере ответа восстанавливать результат той же операции.
 
@@ -206,7 +206,7 @@ WHERE t.id = :taskId
 
 | Challenge Service | Ответственность |
 | --- | --- |
-| `access/grpc/ChallengeTaskAccessGrpcService.java` | Преобразовать оба идентификатора через `UUID.fromString`, вызвать сервис и вернуть ответ или статус gRPC |
+| `access/grpc/ChallengeTaskAccessGrpcService.java` | Преобразовать два UUID CheckTaskAccess или четыре UUID BeginProofUpload через `UUID.fromString`, вызвать сервис и вернуть ответ или статус gRPC |
 | `access/service/ChallengeTaskAccessService.java` | Один раз взять время из Clock, применить правила дня и участия |
 | `access/repository/ChallengeTaskAccessRepository.java` | Прочитать четыре таблицы одним запросом из раздела выше |
 | `access/dto/TaskAccessResult.java` | Представить решение о допуске внутри Challenge |
@@ -478,7 +478,7 @@ RETURNING a.id, a.begin_operation_id, a.pending_submission_id,
 
 #### Выдача разрешения в Challenge
 
-[BeginProofUpload](spec.md#разрешение-на-загрузку) · T013. В пакете proof сервиса Challenge разместить ChallengeProofGrpcService для приёма gRPC, ProofAuthorizationService для транзакционного решения, ChallengeProofAuthorizationRepository для Spring Data JPA, ChallengeProofAuthorizationEntity для [таблицы разрешений](spec.md#challenge_proof_authorizations), проекцию ProofTaskContext для первой выборки и ProofAuthorizationMapper для ответа без дополнительных запросов.
+[BeginProofUpload](spec.md#разрешение-на-загрузку) · T007.2. Оба RPC принимает один ChallengeTaskAccessGrpcService. В пакете `proof` сервис ProofAuthorizationService принимает решение, ChallengeProofAuthorizationRepository читает контекст ProofTaskContext и работает с ChallengeProofAuthorizationEntity. [Миграция разрешений](spec.md#challenge_proof_authorizations) из T013 нужна уже на этом шаге.
 
 Одна локальная транзакция READ COMMITTED на методе выдачи. SQL с блокировками оформить через native query в JPA-репозитории. Сетевых вызовов внутри транзакции нет. Для выдачи не нужны Kafka, Redis или распределённая транзакция.
 
@@ -536,7 +536,7 @@ INSERT INTO challenge_proof_authorizations (
 | Совпадающий повтор, конфликт существующих данных или отказ по сроку | 2 | 0 |
 | Задание или участие не найдено | 1 | 0 |
 
-Это целевые количества SQL-команд без управления транзакцией. Проверить фактическое число на PostgreSQL, включая отсутствие лишнего SELECT по заранее назначенному UUID при вставке.
+[Измерения T007.2](proof-authorization-verification.md#транзакция-и-sql) подтвердили эти количества без управления транзакцией. Hibernate генерирует UUID при persist без дополнительного SELECT. При конкурентном нарушении UNIQUE проигравший выполняет ещё два SELECT после отката.
 
 #### 06–08. Завершение записи, передача одной партии и результат
 

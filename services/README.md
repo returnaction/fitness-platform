@@ -13,7 +13,7 @@
 | Identity | 8080 | 9090 | CheckSession |
 | Accounts | 8081 | 9091 | Работает |
 | Coins | 8082 | 9092 | Работает |
-| Challenge | 8083 | 9093 | CheckTaskAccess по mTLS |
+| Challenge | 8083 | 9093 | CheckTaskAccess и BeginProofUpload по mTLS |
 | Video Proof | 8084 | 9094 | Резерв |
 | Moderation | 8085 | 9095 | Резерв |
 | Exercise Catalog | 8086 | 9096 | Резерв |

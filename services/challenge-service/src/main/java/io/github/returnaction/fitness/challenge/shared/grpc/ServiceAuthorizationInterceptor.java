@@ -11,16 +11,21 @@ import java.security.cert.CertificateParsingException;
 import java.security.cert.X509Certificate;
 import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 import javax.net.ssl.SSLPeerUnverifiedException;
 import javax.net.ssl.SSLSession;
-import lombok.RequiredArgsConstructor;
 
 /** Проверяет право сервиса из клиентского сертификата на конкретный RPC. */
-@RequiredArgsConstructor
 final class ServiceAuthorizationInterceptor implements ServerInterceptor {
 
     private final String allowedIdentity;
-    private final String allowedMethod;
+    private final Set<String> allowedMethods;
+
+    /** Фиксирует список разрешённых методов при запуске сервера. */
+    ServiceAuthorizationInterceptor(String allowedIdentity, Set<String> allowedMethods) {
+        this.allowedIdentity = allowedIdentity;
+        this.allowedMethods = Set.copyOf(allowedMethods);
+    }
 
     /** Отклоняет остальные методы того же proto-сервиса до вызова обработчика. */
     @Override
@@ -28,7 +33,7 @@ final class ServiceAuthorizationInterceptor implements ServerInterceptor {
                                                                Metadata headers,
                                                                ServerCallHandler<ReqT, RespT> next) {
         SSLSession session = call.getAttributes().get(Grpc.TRANSPORT_ATTR_SSL_SESSION);
-        if (!allowedMethod.equals(call.getMethodDescriptor().getFullMethodName()) || !authorized(session)) {
+        if (!allowedMethods.contains(call.getMethodDescriptor().getFullMethodName()) || !authorized(session)) {
             call.close(Status.PERMISSION_DENIED.withDescription("Service is not authorized for this RPC"), new Metadata());
             return new ServerCall.Listener<>() {
             };

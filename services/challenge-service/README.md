@@ -31,7 +31,20 @@ java -jar services/challenge-service/target/challenge-service-0.1.2.jar --spring
 Отсутствующее и чужое задание дают одинаковый `NOT_FOUND`. Успешный ответ содержит
 время решения и один из трёх [исходов](../../specs/029-task-camera/plan.md#чтение-для-подготовки).
 Только при `ALLOWED` возвращаются турнир и срок. Допуск не резервируется.
-Вызов `BeginProofUpload` запрещён.
+
+На том же порту тому же клиенту доступен [BeginProofUpload](../../specs/029-task-camera/spec.md#контракт-beginproofupload).
+При первом запуске новой версии Liquibase применит [008](src/main/resources/db/changelog/changes/008-create-challenge-proof-authorizations.sql).
+Дополнительных переменных и сертификатов нет. Для проверки без изменения локальной БД
+из корня запустите `.\mvnw.cmd -pl services/challenge-service -am "-Dtest=MutualTlsIntegrationTest" "-Dsurefire.failIfNoSpecifiedTests=false" test` с работающим Docker.
+
+Video Proof передаёт `operation_id`, `submission_id`, `task_id` и `user_id`.
+Challenge проверяет участие и дедлайн, сохраняет одно разрешение на задание участника
+и возвращает `AUTHORIZED` после commit. Срок передачи равен дедлайну задания плюс час.
+Если ответ потерян, нужно повторить все четыре ID. Даже после истечения срока
+повтор вернёт исходное разрешение с прежним сроком и условиями публикации.
+При отсутствии задания или участия ответом будет gRPC OK с `TASK_NOT_FOUND`.
+[Остальные исходы](../../specs/029-task-camera/spec.md#результаты-и-восстановление-beginproofupload)
+также не содержат разрешения. Вызов из рабочего процесса Video Proof относится к T013.
 
 ## API для приложения
 

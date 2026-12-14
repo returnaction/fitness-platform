@@ -10,6 +10,7 @@ import io.grpc.netty.shaded.io.netty.handler.ssl.ClientAuth;
 import java.io.File;
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.SmartLifecycle;
@@ -22,7 +23,7 @@ public final class SecureGrpcServer implements SmartLifecycle {
     private final Server server;
     private volatile boolean running;
 
-    /** Загружает ключи при запуске приложения и разрешает Video Proof только проверку допуска. */
+    /** Загружает ключи и разрешает Video Proof проверку допуска и выдачу разрешения. */
     public SecureGrpcServer(ChallengeTaskAccessGrpcService service,
                             @Value("${challenge.grpc.address}") String address,
                             @Value("${challenge.grpc.port}") int port,
@@ -35,7 +36,8 @@ public final class SecureGrpcServer implements SmartLifecycle {
 
         ServiceAuthorizationInterceptor authorization = new ServiceAuthorizationInterceptor(
             "spiffe://fitness.local/video-proof-service",
-            ChallengeTaskAccessServiceGrpc.getCheckTaskAccessMethod().getFullMethodName()
+            Set.of(ChallengeTaskAccessServiceGrpc.getCheckTaskAccessMethod().getFullMethodName(),
+                ChallengeTaskAccessServiceGrpc.getBeginProofUploadMethod().getFullMethodName())
         );
         server = NettyServerBuilder.forAddress(new InetSocketAddress(address, port))
             .sslContext(GrpcSslContexts.forServer(new File(certificate), new File(privateKey))

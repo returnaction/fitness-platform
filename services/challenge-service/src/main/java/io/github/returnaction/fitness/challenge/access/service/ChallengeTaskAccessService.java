@@ -31,7 +31,7 @@ public class ChallengeTaskAccessService {
     }
 
     /** Сравнивает время без округления. Истечение срока имеет приоритет над статусами. */
-    private TaskAccessResult decide(TaskAccessRow task, Instant now) {
+    public static TaskAccessResult decide(TaskAccessRow task, Instant now) {
         Instant opensAt = task.getOpensAt();
         Instant deadlineAt = task.getDeadlineAt();
         if (opensAt == null || deadlineAt == null || now.isBefore(opensAt)) {

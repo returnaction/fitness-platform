@@ -1,0 +1,10 @@
+databaseChangeLog:
+  - changeSet:
+      id: 008-create-challenge-proof-authorizations
+      author: returnaction
+      dbms: postgresql
+      changes:
+        - sqlFile:
+            path: 008-create-challenge-proof-authorizations.sql
+            relativeToChangelogFile: true
+            stripComments: false

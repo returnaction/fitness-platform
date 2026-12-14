@@ -3,6 +3,9 @@ package io.github.returnaction.fitness.challenge.access.grpc;
 import com.google.protobuf.Timestamp;
 import io.github.returnaction.fitness.challenge.access.dto.TaskAccessResult;
 import io.github.returnaction.fitness.challenge.access.service.ChallengeTaskAccessService;
+import io.github.returnaction.fitness.challenge.proof.service.ProofAuthorizationService;
+import io.github.returnaction.fitness.contracts.challenge.task.access.v1.BeginProofUploadRequest;
+import io.github.returnaction.fitness.contracts.challenge.task.access.v1.BeginProofUploadResponse;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.ChallengeTaskAccessServiceGrpc;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.CheckTaskAccessRequest;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.CheckTaskAccessResponse;
@@ -24,6 +27,39 @@ public class ChallengeTaskAccessGrpcService extends
     ChallengeTaskAccessServiceGrpc.ChallengeTaskAccessServiceImplBase {
 
     private final ChallengeTaskAccessService challengeTaskAccessService;
+    private final ProofAuthorizationService proofAuthorizationService;
+
+    /** Отправляет решение только после завершения транзакции, сохраняя исходную запись ключа повтора. */
+    @Override
+    public void beginProofUpload(BeginProofUploadRequest request,
+                                 StreamObserver<BeginProofUploadResponse> responseObserver) {
+        UUID operationId;
+        UUID submissionId;
+        UUID taskId;
+        UUID userId;
+        try {
+            operationId = UUID.fromString(request.getOperationId());
+            submissionId = UUID.fromString(request.getSubmissionId());
+            taskId = UUID.fromString(request.getTaskId());
+            userId = UUID.fromString(request.getUserId());
+        } catch (IllegalArgumentException exception) {
+            responseObserver.onError(Status.INVALID_ARGUMENT.asRuntimeException());
+            return;
+        }
+
+        BeginProofUploadResponse response;
+        try {
+            response = proofAuthorizationService.beginProofUpload(operationId, submissionId, taskId, userId);
+        } catch (RuntimeException exception) {
+            Throwable cause = exception.getCause();
+            log.error("BeginProofUpload failed, error_type={}, cause_type={}",
+                exception.getClass().getName(), cause == null ? "none" : cause.getClass().getName());
+            responseObserver.onError(Status.INTERNAL.asRuntimeException());
+            return;
+        }
+        responseObserver.onNext(response.toBuilder().setOperationId(request.getOperationId()).build());
+        responseObserver.onCompleted();
+    }
 
     /** Возвращает решение участнику. Существование чужого задания не раскрывается. */
     @Override
