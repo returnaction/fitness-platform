@@ -1,9 +1,15 @@
 [agents]
-  # Three parallel review roles, in addition to the primary session.
+  # В одном чате у главного агента может быть до 3 помощников одновременно.
+  # Главный агент не считается. Эта настройка сама никого не запускает.
   max_concurrent_threads_per_session = 3
 
   [mcp_servers.idea]
+    # По этому адресу Codex подключается к IntelliJ IDEA на этом компьютере.
+    # Если изменишь порт в настройках MCP Server в IDEA, поменяй его и здесь.
     url = "http://127.0.0.1:64342/stream"
 
     [mcp_servers.idea.env_http_headers]
+      # Слева — имя заголовка, который Codex отправляет в IDEA.
+      # Справа — имя переменной окружения, из которой он берёт значение.
+      # Одинаковые имена с обеих сторон — это нормально.
       IJ_MCP_LAUNCH_ORIGIN = "IJ_MCP_LAUNCH_ORIGIN"
