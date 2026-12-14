@@ -771,12 +771,18 @@ void main() {
     late MyTasksResponse data;
     late String taskId;
     final start = find.text('Start task');
-    ResponseBody action(String name) => response(200, {
+    final preview = find.text('Start recording');
+    final durations = <int>[];
+    final disposed = <int>[];
+    late MethodChannel camera;
+    String? cameraError;
+    Completer<void>? firstFrame;
+    ResponseBody action(String name, {int duration = 600}) => response(200, {
       'taskId': taskId,
       'nextAction': name,
       'serverTime': data.serverTime.toIso8601String(),
       'deadlineAt': data.items.first.deadlineAt.toIso8601String(),
-      if (name == 'PREVIEW') 'maxDurationSeconds': 600,
+      if (name == 'PREVIEW') 'maxDurationSeconds': duration,
       if (name == 'WAIT_FOR_AUTHORIZATION' || name == 'RESUME_UPLOAD')
         'attemptId': nextId,
       if (name == 'RESUME_UPLOAD') 'uploadDeadlineAt': '2026-12-13T05:00:00Z',
@@ -792,6 +798,36 @@ void main() {
     });
 
     Future<void> open(WidgetTester tester) async {
+      durations.clear();
+      disposed.clear();
+      firstFrame = null;
+      cameraError = null;
+      messenger.setMockMethodCallHandler(SystemChannels.platform_views, (
+        call,
+      ) async {
+        final args = call.arguments;
+        if (call.method == 'resize') {
+          return {'width': args['width'], 'height': args['height']};
+        }
+        if (call.method == 'dispose') disposed.add(args['id'] as int);
+        if (call.method != 'create') return null;
+        expect(args['viewType'], 'fitness/task_preview');
+        final params = const StandardMessageCodec().decodeMessage(
+          ByteData.sublistView(args['params'] as Uint8List),
+        ) as Map;
+        camera = MethodChannel('fitness/task_preview/${args['id']}');
+        messenger.setMockMethodCallHandler(camera, (command) async {
+          expect(command.method, 'start');
+          expect(command.arguments, isNull);
+          durations.add(params['maxDurationSeconds'] as int);
+          await firstFrame?.future;
+          if (cameraError case final error?) {
+            throw PlatformException(code: error);
+          }
+          return null;
+        });
+        return args['id'];
+      });
       // Create the session queue inside the widget test's FakeAsync zone.
       container.dispose();
       openApp();
@@ -822,25 +858,167 @@ void main() {
       await tester.ensureVisible(start);
     }
 
-    testWidgets('P23 unavailable Video Proof stops before permissions and allows retry', (
+    testWidgets('T009 opens the selected duel twice without start or abort', (
       tester,
     ) async {
-      gateway.preparation = () => failure(502, 'upstream_unavailable');
+      taskId = data.items[1].tasks.first.taskId;
+      gateway.preparation = () => action('PREVIEW', duration: 300);
+      await open(tester);
+      for (var i = 0; i < 2; i++) {
+        await tester.ensureVisible(start);
+        await tester.tap(start);
+        await tester.pumpAndSettle();
+        expect(find.text('Duel with Anna'), findsOneWidget);
+        expect(find.text('Push-ups · 20 reps'), findsOneWidget);
+        expect(
+          tester
+              .widget<FilledButton>(
+                find.widgetWithText(FilledButton, 'Start recording'),
+              )
+              .onPressed,
+          isNull,
+        );
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        expect(disposed, hasLength(i + 1));
+      }
+      expect(durations, [300, 300]);
+      expect(gateway.requests.map((r) => r.path), [
+        '/api/v1/video-proof/tasks/$taskId/preparation',
+        issue,
+        devices,
+        '/api/v1/video-proof/tasks/$taskId/preparation',
+      ]);
+    });
+
+    testWidgets('T009 permission denial, settings and explicit retry', (
+      tester,
+    ) async {
+      final calls = <String>[];
+      messenger.setMockMethodCallHandler(permissions, (call) async {
+        calls.add(call.method);
+        return call.method == 'request' ? calls.length > 1 : null;
+      });
       await open(tester);
       await tester.tap(start);
       await tester.pumpAndSettle();
-      expect(find.text('Could not prepare this task. Try again.'), findsOneWidget);
-      expect(permissionCalls, 0);
+      expect(durations, isEmpty);
+      final settings = find.text('Open settings');
+      await tester.ensureVisible(settings);
+      await tester.tap(settings);
+      await tester.pumpAndSettle();
       expect(gateway.requests, hasLength(1));
-
-      gateway.preparation = () => action('PREVIEW');
       await tester.ensureVisible(start);
       await tester.tap(start);
       await tester.pumpAndSettle();
-      expect(find.textContaining('Device registered'), findsOneWidget);
-      expect(permissionCalls, 1);
-      expect(gateway.posts, hasLength(1));
+      expect(calls, ['request', 'openSettings', 'request']);
+      expect(preview, findsOneWidget);
     });
+
+    testWidgets('T009 no preview if task removed during registration', (
+      tester,
+    ) async {
+      final delayed = Completer<ResponseBody>();
+      gateway.register = (_) => delayed.future;
+      await open(tester);
+      await tester.tap(start);
+      await tester.pumpAndSettle();
+      expect(gateway.posts, hasLength(1));
+      data = MyTasksResponse.fromJson({
+        'serverTime': data.serverTime.toIso8601String(),
+        'items': [],
+      });
+      await tasks.refresh();
+      delayed.complete(response(201, active));
+      await tester.pumpAndSettle();
+      expect(durations, isEmpty);
+      expect(find.text('This task is no longer available.'), findsOneWidget);
+    });
+
+    testWidgets('T009 missing first frame disposes the view before retry', (
+      tester,
+    ) async {
+      await open(tester);
+      firstFrame = Completer<void>();
+      await tester.tap(start);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('720p front camera'), findsOneWidget);
+      expect(disposed, hasLength(1));
+      firstFrame!.complete();
+      await tester.pumpAndSettle();
+      expect(preview, findsNothing);
+    });
+
+    testWidgets('T009 storage failure, retry and loss of camera', (
+      tester,
+    ) async {
+      await open(tester);
+      cameraError = 'INSUFFICIENT_STORAGE';
+      await tester.tap(start);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Free up storage'), findsOneWidget);
+      expect(disposed, hasLength(1));
+      cameraError = null;
+      await tester.ensureVisible(start);
+      await tester.tap(start);
+      await tester.pumpAndSettle();
+      expect(preview, findsOneWidget);
+      await messenger.handlePlatformMessage(
+        camera.name,
+        camera.codec.encodeMethodCall(
+          const MethodCall('failed', 'CAMERA_UNAVAILABLE'),
+        ),
+        null,
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('720p front camera'), findsOneWidget);
+      expect(disposed, hasLength(2));
+      expect(gateway.requests, hasLength(4));
+    });
+
+    testWidgets('T009 background closes preview without automatic reopening', (
+      tester,
+    ) async {
+      await open(tester);
+      await tester.tap(start);
+      await tester.pumpAndSettle();
+      expect(preview, findsOneWidget);
+      for (final state in [
+        AppLifecycleState.paused,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pumpAndSettle();
+      expect(disposed, hasLength(1));
+      expect(start, findsOneWidget);
+      expect(durations, [600]);
+      expect(gateway.requests, hasLength(3));
+    });
+
+    testWidgets(
+      'P23 unavailable Video Proof stops before permissions and allows retry',
+      (tester) async {
+        gateway.preparation = () => failure(502, 'upstream_unavailable');
+        await open(tester);
+        await tester.tap(start);
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Could not prepare this task. Try again.'),
+          findsOneWidget,
+        );
+        expect(permissionCalls, 0);
+        expect(gateway.requests, hasLength(1));
+
+        gateway.preparation = () => action('PREVIEW');
+        await tester.ensureVisible(start);
+        await tester.tap(start);
+        await tester.pumpAndSettle();
+        expect(preview, findsOneWidget);
+        expect(permissionCalls, 1);
+        expect(gateway.posts, hasLength(1));
+      },
+    );
 
     for (final (status, code, message) in [
       (422, 'device_attestation_failed', 'Device verification failed.'),
@@ -864,14 +1042,17 @@ void main() {
         await tester.ensureVisible(start);
         await tester.tap(start);
         await tester.pumpAndSettle();
-        expect(find.textContaining('Device registered'), findsNothing);
+        expect(preview, findsNothing);
         if (status == 429) {
           expect(
-            find.textContaining(RegExp(r'^Try again in ([1-9]|1[0-7]) seconds\.$')),
+            find.textContaining(
+              RegExp(r'^Try again in ([1-9]|1[0-7]) seconds\.$'),
+            ),
             findsOneWidget,
           );
           final reads = gateway.requests.where(
-            (r) => r.method == 'GET' &&
+            (r) =>
+                r.method == 'GET' &&
                 r.path == '/api/v1/video-proof/tasks/$taskId/preparation',
           );
           expect(reads, hasLength(2));
@@ -1000,11 +1181,8 @@ void main() {
         await refreshing;
         expect(gateway.posts, hasLength(retained ? 1 : 0));
         expect(permissionCalls, 1);
-        expect(
-          find.textContaining('Device registered'),
-          retained ? findsOneWidget : findsNothing,
-        );
-        expect(start, retained ? findsOneWidget : findsNothing);
+        expect(preview, retained ? findsOneWidget : findsNothing);
+        expect(start, findsNothing);
         tasks.reset();
         await tester.pump();
       });
@@ -1056,10 +1234,8 @@ void main() {
         expect(permissionCalls, 0);
         reading.complete(action('PREVIEW'));
         await tester.pumpAndSettle();
-        expect(
-          find.text('Device registered. Recording has not started.'),
-          findsOneWidget,
-        );
+        expect(preview, findsOneWidget);
+        expect(durations, [600]);
         expect(permissionCalls, 1);
         expect(gateway.requests.map((r) => r.path), [
           '/api/v1/video-proof/tasks/$taskId/preparation',
@@ -1172,7 +1348,7 @@ void main() {
       result.complete(true);
       await tester.pumpAndSettle();
       expect(gateway.issuanceKeys, isEmpty);
-      expect(find.textContaining('Device registered'), findsNothing);
+      expect(preview, findsNothing);
       expect(find.textContaining('Could not prepare'), findsNothing);
     });
 
@@ -1212,10 +1388,8 @@ void main() {
         expect(permissionCalls, 2);
         delayed.complete(response(201, active));
         await tester.pumpAndSettle();
-        expect(
-          find.text('Device registered. Recording has not started.'),
-          findsOneWidget,
-        );
+        expect(preview, findsOneWidget);
+        expect(durations, [600]);
         expect(gateway.posts, hasLength(1));
         expect(generated, hasLength(1));
       },

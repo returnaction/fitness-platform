@@ -1,0 +1,94 @@
+# 029 · T009 · Предпросмотр задания на Android
+
+**Задача.** [T009](tasks.md) выполнена в ветке `53-challenge-drafts-spec` от
+`b8674d4ac48bfff942439d6833fa8928dabe37d4`. Исходное дерево чистое.
+Исправления T008.6 приняты, P11 отложен до второго телефона. T006, T008 и T013 открыты.
+
+**Изменения.** [MyTaskScreen](../../apps/mobile/lib/features/challenges/my_task_screen.dart)
+после PREVIEW, разрешений и регистрации повторно сверяет сессию и выбранное задание.
+[Экран Flutter](../../apps/mobile/lib/features/video_proof/task_preview_screen.dart)
+передаёт maxDurationSeconds из GET через AndroidView. [Kotlin](../../apps/mobile/android/app/src/main/kotlin/io/github/returnaction/fitness/mobile/TaskPreview.kt)
+проверяет устройство и открывает Camera2. Первый кадр завершает ожидание.
+Кнопка записи отключена. Нет таймера записи, вызовов создания или отмены попытки.
+Контракты, БД и серверы не менялись.
+
+**Проверки.** 14 декабря 2026, Windows, Flutter 3.47.2, Dart 3.13.2, Temurin 25.0.5,
+Gradle 9.3.1, Android SDK 37. Отдельная копия apps/mobile, зависимости из локального кеша.
+`flutter analyze --no-pub` без замечаний, `flutter test --no-pub --reporter expanded`
+300/300, из android `.\gradlew.bat --offline :app:testDebugUnitTest` 11/11.
+`flutter build apk --debug --no-pub` с обычным applicationId и lib/main.dart прошла.
+Есть предупреждения Gradle о доступе к native API и поддержке SDK 37.
+На телефон ставился только [тестовый вариант](#samsung).
+
+**Ревью.** Critical. architect отделил предпросмотр от T010.
+Два flutter_developer реализовали Kotlin и Flutter с тестами. Главный агент подготовил
+стенд, выполнил проверки и интеграцию. code_reviewer выявил риск вечного ожидания
+при отсутствии первого кадра. Добавлен локальный предел 10 с с выходом и освобождением
+вида. Проверены запоздалый ответ в widget-тесте, весь набор Flutter и повторная съёмка
+в режиме предпросмотра на Samsung. test_engineer предложил дополнить проверку места
+файлом-маркером и журналом камеры, результат ниже. security_reviewer замечаний
+по безопасности не нашёл. IDEA использовалась для поиска каналов, при таймауте
+анализа вызовов связи сверяли по исходникам. Общее время не измеряли.
+
+## Критерии и доказательства
+
+Команды и версии для [Flutter](../../apps/mobile/test/device_registration_test.dart)
+и [JUnit](../../apps/mobile/android/app/src/test/kotlin/io/github/returnaction/fitness/mobile/CapturePreflightTest.kt)
+приведены выше. Для Samsung команды и наблюдения приведены ниже.
+
+| Критерий | Итог | Доказательство и граница проверки |
+| --- | --- | --- |
+| Задание, цель, срок и длительность | PASS | Flutter, T009 opens the selected duel twice. Два GET с тем же taskId, 300 с дважды, одна регистрация. Удалённое задание после регистрации не открывается. [Samsung](#samsung), данные из fixture |
+| Разрешения и обязательный микрофон | PASS | Flutter, permission denial. JUnit, requiresMicrophoneAndSafeTemperatureEvenOnPower. [Samsung](#samsung), отказ и повтор. Проверяются разрешение, наличие микрофона и mute. Фактический поток звука проверяется при записи в T010 |
+| Заряд, питание и температура | PASS | JUnit, acceptsThresholdOrExternalPower и проверка перегрева. 9% блокирует, 10% достаточно, питание разрешает 9%, изменённый порог 20%. Android читает EXTRA_PLUGGED и min_battery_percent из capture.xml. С API 29 выбран SEVERE по [анализу](camera-analysis.md). Телефон не перегревали, состояние батареи не подменяли |
+| Место перед второй записью и пересчёт по настройкам | PASS | JUnit, secondRecording и changedCaptureSettings. 250 000 000 байт достаточно, на байт меньше блокирует. Изменены по отдельности длительность и оба битрейта. [Расчёт](../../apps/mobile/android/app/src/main/kotlin/io/github/returnaction/fitness/mobile/CapturePreflight.kt) округляет объём вверх и добавляет 92 800 000 байт. Для других профилей этот фиксированный запас ещё требует измерений |
+| Отказ до открытия и сохранение файлов | PASS | [Samsung](#samsung), фактический StatFs, нет нового CONNECT, SHA-256 маркера сохранён. Предыдущую передачу моделирует файл |
+| Фронтальная 720p, выход, повтор и фон | PASS | [Samsung](#samsung), Flutter, storage failure, background, missing first frame. Тест проверяет список запросов без start и abort. Отсутствие первого кадра имитировали в Flutter. Ориентацию визуально не оценивали |
+| Создание AUTHORIZED, реальный ответ операции 4 и закрытие с INSUFFICIENT_STORAGE | N/A | [T010](tasks.md). В T009 проверен повторный расчёт с подставленными настройками. При подключении операции 4 повторить проверку по её ответу перед запуском и закрыть AUTHORIZED при отказе |
+
+## Samsung
+
+Samsung Galaxy S25 Ultra SM-S938B, Android 16, ADB 1.0.41 (37.0.1).
+В копии только для стенда заменили applicationId на `io.github.returnaction.fitness.mobile.t009`.
+[Точка входа](../../apps/mobile/tool/task_preview_smoke.dart) подставляет тестовую
+сессию, ответ подготовки и готовую регистрацию. Реальные Gateway, Challenge, Video Proof,
+Keystore и P12–P14 регистрации не прогоняли. На телефоне использованы настоящие
+экраны списка, задания, разрешений и предпросмотра. Кадры и звук не сохранялись.
+
+```powershell
+flutter pub get --offline
+$fixture = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD/test/fixtures/my_tasks_boris.json"))
+flutter build apk --debug --no-pub -t tool/task_preview_smoke.dart "--dart-define=TASKS=$fixture"
+# Для отказа повторить сборку с --dart-define=DURATION=10000000
+$pkg = 'io.github.returnaction.fitness.mobile.t009'
+adb -s $deviceId install -r build/app/outputs/flutter-apk/app-debug.apk
+adb -s $deviceId shell am start -W -n "$pkg/io.github.returnaction.fitness.mobile.MainActivity"
+adb -s $deviceId exec-out uiautomator dump /dev/tty
+adb -s $deviceId shell dumpsys media.camera | Select-String 't009|Dims: 1280 x 720|Frames produced'
+adb -s $deviceId shell run-as $pkg sha256sum files/pending-t009
+```
+
+1. В списке Evening group 10 reps, Duel with Anna 20 reps. В дуэли Day 2, срок
+   Sat, Dec 12 · 19:05 по тестовому времени. CAMERA выдано через pm grant.
+   Отказ RECORD_AUDIO в системном диалоге оставил экран задания с Open settings.
+   В настройках выдано RECORD_AUDIO через pm grant. После возврата нажали Start task.
+2. Push-ups · 20 reps, Start recording enabled=false. Камера 1, 1280 × 720.
+   CONNECT 20:59:12, 130 кадров до Back, DISCONNECT 20:59:18.
+   Повторный CONNECT 20:59:38, Home, DISCONNECT 20:59:43.
+3. Через run-as записали строку previous-transfer с переводом строки в files/pending-t009.
+   Установили поверх тестовый APK с 10 000 000 с. Free up storage and try again.
+   Нового CONNECT нет. До и после SHA-256 равен
+   `769bd7111021b5675e8065030f88a9bd18da1569e80c46e9be8911dd280e97ca`.
+4. После изменения ожидания кадра повторили обычный профиль. CONNECT 21:01:49,
+   129 кадров до Back, DISCONNECT 21:01:54. Удалён только созданный для прогона
+   пакет .t009. Основное приложение, его данные и ключи не менялись.
+
+## Передача
+
+Во время работы ветка обновилась до `1ce9ae51b7df4643db85f2afbda638bc4ec73949`.
+От исходного SHA до этой ревизии нет изменений apps/mobile, AGENTS.md и 029.
+Хеши изменённых исходников и тестов совпали с проверенной копией.
+
+Разрешены commit и push в текущую рабочую ветку. Отчёт и ссылка из точного пункта
+входят в коммит T009. Его SHA и проверка публикации передаются отдельно.
+Деплоя, merge и миграций не было. Следующие задачи не начаты.

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../auth/auth_controller.dart';
 import '../video_proof/registration_preparation.dart';
 import '../video_proof/task_preparation.dart';
+import '../video_proof/task_preview_screen.dart';
 import 'challenge_detail_screen.dart';
 import 'my_tasks_controller.dart';
 import 'my_tasks_list.dart';
@@ -24,9 +25,31 @@ class MyTaskScreen extends ConsumerStatefulWidget {
   ConsumerState<MyTaskScreen> createState() => _MyTaskScreenState();
 }
 
-class _MyTaskScreenState extends ConsumerState<MyTaskScreen> {
+class _MyTaskScreenState extends ConsumerState<MyTaskScreen>
+    with WidgetsBindingObserver {
   bool _preparing = false;
+  bool _interrupted = false;
   TaskNotice? _notice;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused) {
+      _interrupted = true;
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
 
   Future<void> _start() async {
     if (_preparing || _notice?.blockStart == true) return;
@@ -35,11 +58,13 @@ class _MyTaskScreenState extends ConsumerState<MyTaskScreen> {
     final route = ModalRoute.of(context);
     bool active() =>
         mounted &&
+        !_interrupted &&
         route?.isCurrent == true &&
         generation == auth.sessionGeneration;
 
     setState(() {
       _preparing = true;
+      _interrupted = false;
       _notice = const TaskNotice('Preparing task…');
     });
     TaskNotice? result;
@@ -51,7 +76,10 @@ class _MyTaskScreenState extends ConsumerState<MyTaskScreen> {
       );
       if (!active()) return;
       result = switch (action) {
-        TaskAction.preview => await _prepareDevice(active),
+        TaskPreview(:final maxDurationSeconds) => await _prepareDevice(
+          active,
+          maxDurationSeconds,
+        ),
         TaskAction.waiting => const TaskNotice('Waiting for authorization.'),
         TaskAction.resume => const TaskNotice('Resume upload.'),
         TaskAction.verifying => const TaskNotice('Verification in progress.'),
@@ -74,7 +102,10 @@ class _MyTaskScreenState extends ConsumerState<MyTaskScreen> {
     }
   }
 
-  Future<TaskNotice?> _prepareDevice(bool Function() active) async {
+  Future<TaskNotice?> _prepareDevice(
+    bool Function() active,
+    int duration,
+  ) async {
     final tasks = widget.controller;
     final taskId = widget.taskId;
     bool available() =>
@@ -88,11 +119,34 @@ class _MyTaskScreenState extends ConsumerState<MyTaskScreen> {
     final granted = await requestTaskPermissions();
     await tasks.refreshing;
     if (!available()) return null;
-    if (!granted) {
-      return const TaskNotice('Camera and microphone access is required.');
-    }
+    if (!granted) return taskPermissionsRequired;
     await ref.read(deviceRegistrationsProvider).current.ensureRegistered();
-    return const TaskNotice('Device registered. Recording has not started.');
+    await tasks.refreshing;
+    if (!mounted || !available()) return null;
+    final selected = tasks.value.requireData.findTask(taskId)!;
+    return Navigator.push<TaskNotice>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => TaskPreviewScreen(
+          title: selected.group.title,
+          goal: '${selected.task.exercise} · ${selected.task.goal}',
+          maxDurationSeconds: duration,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openSettings() async {
+    try {
+      await openTaskSettings();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Open app permissions in Android settings.'),
+        ),
+      );
+    }
   }
 
   @override
@@ -147,6 +201,11 @@ class _MyTaskScreenState extends ConsumerState<MyTaskScreen> {
               Text(task.instructions),
               const SizedBox(height: 24),
               if (_notice case final notice?) Text(notice.message),
+              if (_notice?.showSettings == true)
+                TextButton(
+                  onPressed: _openSettings,
+                  child: const Text('Open settings'),
+                ),
               FilledButton(
                 onPressed: _preparing || _notice?.blockStart == true
                     ? null

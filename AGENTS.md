@@ -87,9 +87,10 @@ were accepted through c13d4b0, including the Challenge migration from T013.
 [T008.3](specs/029-task-camera/device-registration-verification.md) was accepted through 6f16378.
 [T008.4](specs/029-task-camera/android-keystore-verification.md) was accepted through f3c2986.
 [T008.5](specs/029-task-camera/mobile-registration-verification.md) was accepted through 0d83ee4.
-[T008.6](specs/029-task-camera/android-registration-e2e-verification.md) passed on Samsung in LOCAL and STRICT.
+[T008.6](specs/029-task-camera/android-registration-e2e-verification.md) fixes were accepted through b8674d4. Samsung passed LOCAL and STRICT.
 It remains open for P11. No second phone was available and the emulator failed attestation.
-T006, T008 and T013 remain open. Do not start T009 or other work without explicit user approval.
+[T009](specs/029-task-camera/T009-verification.md) covers the Android preview only.
+T006, T008 and T013 remain open. Do not start T010 or other work without explicit user approval.
 
 [Completed specification 028 and Android verification](specs/028-my-tasks/verification.md).
 

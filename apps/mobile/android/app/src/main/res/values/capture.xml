@@ -1,0 +1,3 @@
+<resources>
+    <integer name="min_battery_percent">10</integer>
+</resources>

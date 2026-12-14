@@ -9,14 +9,21 @@ import 'registration_preparation.dart';
 
 const _permissions = MethodChannel('fitness/task_permissions');
 
-enum TaskAction {
-  preview,
+enum TaskAction implements TaskPreparation {
   waiting,
   resume,
   verifying,
-  uploaded;
+  uploaded,
+}
 
-  static TaskAction parse(String taskId, Map<String, dynamic> body) {
+class TaskPreview implements TaskPreparation {
+  const TaskPreview(this.maxDurationSeconds);
+
+  final int maxDurationSeconds;
+}
+
+sealed class TaskPreparation {
+  static TaskPreparation parse(String taskId, Map<String, dynamic> body) {
     if (body['taskId'] != taskId ||
         body['serverTime'] is! String ||
         body['deadlineAt'] is! String) {
@@ -27,11 +34,11 @@ enum TaskAction {
 
     switch (body) {
       case {'nextAction': 'PREVIEW', 'maxDurationSeconds': int duration}
-          when body.length == 5 && duration > 0:
-        return preview;
+          when body.length == 5 && duration > 0 && duration <= 0x7fffffff:
+        return TaskPreview(duration);
       case {'nextAction': 'WAIT_FOR_AUTHORIZATION', 'attemptId': String id}
           when body.length == 5 && Uuid.isValidUUID(fromString: id):
-        return waiting;
+        return TaskAction.waiting;
       case {
             'nextAction': 'RESUME_UPLOAD',
             'attemptId': String id,
@@ -39,18 +46,18 @@ enum TaskAction {
           }
           when body.length == 6 && Uuid.isValidUUID(fromString: id):
         parseVideoProofInstant(deadline);
-        return resume;
+        return TaskAction.resume;
       case {'nextAction': 'VERIFYING'} when body.length == 4:
-        return verifying;
+        return TaskAction.verifying;
       case {'nextAction': 'UPLOADED'} when body.length == 4:
-        return uploaded;
+        return TaskAction.uploaded;
       default:
         throw const FormatException('Invalid task action.');
     }
   }
 }
 
-Future<TaskAction> readTaskPreparation(
+Future<TaskPreparation> readTaskPreparation(
   AuthRepository auth,
   IdentityApiClient api,
   String taskId,
@@ -64,22 +71,32 @@ Future<TaskAction> readTaskPreparation(
   if (response.status != 200) {
     throw const FormatException('Unexpected task preparation status.');
   }
-  return TaskAction.parse(taskId, response.body);
+  return TaskPreparation.parse(taskId, response.body);
 }
 
 Future<bool> requestTaskPermissions() async =>
     await _permissions.invokeMethod<bool>('request') == true;
+
+Future<void> openTaskSettings() =>
+    _permissions.invokeMethod<void>('openSettings');
+
+const taskPermissionsRequired = TaskNotice(
+  'Camera and microphone access is required.',
+  showSettings: true,
+);
 
 class TaskNotice {
   const TaskNotice(
     this.message, {
     this.blockStart = false,
     this.refreshTasks = false,
+    this.showSettings = false,
   });
 
   final String message;
   final bool blockStart;
   final bool refreshTasks;
+  final bool showSettings;
 }
 
 TaskNotice preparationError(Object error) => switch (error) {

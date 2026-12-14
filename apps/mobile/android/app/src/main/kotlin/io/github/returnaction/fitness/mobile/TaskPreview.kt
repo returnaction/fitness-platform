@@ -1,0 +1,236 @@
+package io.github.returnaction.fitness.mobile
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.graphics.Matrix
+import android.graphics.SurfaceTexture
+import android.hardware.camera2.CameraAccessException
+import android.hardware.camera2.CameraCaptureSession
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraDevice
+import android.hardware.camera2.CameraManager
+import android.media.AudioManager
+import android.os.BatteryManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.os.StatFs
+import android.util.Size
+import android.view.Surface
+import android.view.TextureView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
+import io.flutter.plugin.common.BinaryMessenger
+import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugin.common.StandardMessageCodec
+import io.flutter.plugin.platform.PlatformView
+import io.flutter.plugin.platform.PlatformViewFactory
+
+internal class TaskPreviewFactory(
+    private val activity: MainActivity,
+    private val messenger: BinaryMessenger,
+    private val permissions: TaskPermissionsChannel,
+) : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
+    override fun create(context: Context, viewId: Int, args: Any?): PlatformView {
+        val duration = (args as? Map<*, *>)?.get("maxDurationSeconds") as? Int
+        val channel = MethodChannel(messenger, "fitness/task_preview/$viewId")
+        return TaskPreview(context, activity, permissions, channel, duration)
+    }
+}
+
+private class TaskPreview(
+    context: Context,
+    private val activity: MainActivity,
+    private val permissions: TaskPermissionsChannel,
+    private val channel: MethodChannel,
+    private val duration: Int?,
+) : PlatformView, TextureView.SurfaceTextureListener, LifecycleEventObserver {
+    private val texture = TextureView(context)
+    private val main = Handler(Looper.getMainLooper())
+    private val size = Size(1280, 720)
+    private var sensorOrientation = 0
+    private var pending: MethodChannel.Result? = null
+    private var surface: Surface? = null
+    private var camera: CameraDevice? = null
+    private var session: CameraCaptureSession? = null
+    private var closed = false
+
+    init {
+        texture.surfaceTextureListener = this
+        activity.lifecycle.addObserver(this)
+        channel.setMethodCallHandler { call, result ->
+            when {
+                call.method != "start" -> result.notImplemented()
+                closed || pending != null || surface != null ->
+                    result.error(PreviewFailure.CAMERA_UNAVAILABLE.name, null, null)
+                else -> {
+                    pending = result
+                    openWhenReady()
+                }
+            }
+        }
+    }
+
+    override fun getView() = texture
+
+    private fun preflight(profile: CaptureProfile): PreviewFailure? {
+        val audio = activity.getSystemService(AudioManager::class.java)
+        val power = activity.getSystemService(PowerManager::class.java)
+        val battery = activity.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, 0) ?: 0
+        val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val plugged = battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
+        val check = CapturePreflight(activity.resources.getInteger(R.integer.min_battery_percent)) {
+            StatFs(activity.filesDir.absolutePath).availableBytes
+        }
+        return check.check(
+            profile,
+            microphoneAvailable = activity.packageManager.hasSystemFeature(PackageManager.FEATURE_MICROPHONE)
+                && audio?.isMicrophoneMute == false,
+            batteryPercent = if (scale > 0) level * 100 / scale else -1,
+            pluggedIn = plugged > 0,
+            overheated = Build.VERSION.SDK_INT >= 29 && power != null &&
+                power.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE,
+        )
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun openWhenReady() {
+        if (closed || pending == null || surface != null || !texture.isAvailable) return
+        if (activity.lifecycle.currentState != Lifecycle.State.RESUMED || duration == null || duration < 1) {
+            return fail()
+        }
+        if (!permissions.granted()) return fail(PreviewFailure.PERMISSION_DENIED)
+        withCamera {
+            preflight(CaptureProfile(duration))?.let { return fail(it) }
+            val manager = activity.getSystemService(CameraManager::class.java) ?: return fail()
+            val id = manager.cameraIdList.firstOrNull {
+                val info = manager.getCameraCharacteristics(it)
+                val streams = info.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+                info.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_FRONT &&
+                    streams?.getOutputSizes(SurfaceTexture::class.java)?.contains(size) == true
+            } ?: return fail()
+            sensorOrientation = manager.getCameraCharacteristics(id)
+                .get(CameraCharacteristics.SENSOR_ORIENTATION) ?: return fail()
+            val buffer = texture.surfaceTexture ?: return fail()
+            buffer.setDefaultBufferSize(size.width, size.height)
+            surface = Surface(buffer)
+            transform()
+            manager.openCamera(id, deviceCallback, main)
+        }
+    }
+
+    private inline fun withCamera(action: () -> Unit) {
+        try {
+            action()
+        } catch (_: CameraAccessException) {
+            fail()
+        } catch (_: RuntimeException) {
+            fail()
+        }
+    }
+
+    private val deviceCallback = object : CameraDevice.StateCallback() {
+        @Suppress("DEPRECATION")
+        override fun onOpened(device: CameraDevice) {
+            val output = surface ?: return device.close()
+            camera = device
+            withCamera {
+                device.createCaptureSession(listOf(output), sessionCallback, main)
+            }
+        }
+
+        override fun onDisconnected(device: CameraDevice) {
+            device.close()
+            fail()
+        }
+
+        override fun onError(device: CameraDevice, error: Int) = onDisconnected(device)
+    }
+
+    private val sessionCallback = object : CameraCaptureSession.StateCallback() {
+        override fun onConfigured(configured: CameraCaptureSession) {
+            val output = surface ?: return configured.close()
+            session = configured
+            withCamera {
+                val request = configured.device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
+                request.addTarget(output)
+                configured.setRepeatingRequest(request.build(), null, main)
+            }
+        }
+
+        override fun onConfigureFailed(configured: CameraCaptureSession) {
+            configured.close()
+            fail()
+        }
+    }
+
+    private fun transform() {
+        val width = texture.width.toFloat()
+        val height = texture.height.toFloat()
+        if (width <= 0 || height <= 0) return
+        val rotation = (activity.window.decorView.display?.rotation ?: Surface.ROTATION_0) * 90
+        // TextureView already applies sensor orientation. Compensate display rotation and crop to fill.
+        val sideways = sensorOrientation % 180 != 0
+        val bufferWidth = if (sideways) size.height else size.width
+        val bufferHeight = if (sideways) size.width else size.height
+        val scale = if (rotation % 180 == 0) maxOf(width / bufferWidth, height / bufferHeight)
+            else maxOf(height / bufferWidth, width / bufferHeight)
+        texture.setTransform(Matrix().apply {
+            setScale(scale * bufferWidth / width, scale * bufferHeight / height, width / 2, height / 2)
+            postRotate(-rotation.toFloat(), width / 2, height / 2)
+        })
+    }
+
+    override fun onSurfaceTextureAvailable(buffer: SurfaceTexture, width: Int, height: Int) = openWhenReady()
+
+    override fun onSurfaceTextureSizeChanged(buffer: SurfaceTexture, width: Int, height: Int) = transform()
+
+    override fun onSurfaceTextureUpdated(buffer: SurfaceTexture) {
+        if (session == null) return
+        pending?.success(null)
+        pending = null
+    }
+
+    override fun onSurfaceTextureDestroyed(buffer: SurfaceTexture): Boolean {
+        fail()
+        return true
+    }
+
+    override fun onStateChanged(source: LifecycleOwner, event: Lifecycle.Event) {
+        if (event == Lifecycle.Event.ON_PAUSE) fail()
+        if (event == Lifecycle.Event.ON_DESTROY) dispose()
+    }
+
+    private fun fail(reason: PreviewFailure = PreviewFailure.CAMERA_UNAVAILABLE) {
+        if (closed) return
+        val notify = pending == null && session != null
+        close(reason)
+        if (notify) channel.invokeMethod("failed", reason.name)
+    }
+
+    private fun close(reason: PreviewFailure) {
+        if (closed) return
+        closed = true
+        session?.close()
+        session = null
+        camera?.close()
+        camera = null
+        surface?.release()
+        surface = null
+        pending?.error(reason.name, null, null)
+        pending = null
+    }
+
+    override fun dispose() {
+        activity.lifecycle.removeObserver(this)
+        channel.setMethodCallHandler(null)
+        texture.surfaceTextureListener = null
+        close(PreviewFailure.CAMERA_UNAVAILABLE)
+    }
+}

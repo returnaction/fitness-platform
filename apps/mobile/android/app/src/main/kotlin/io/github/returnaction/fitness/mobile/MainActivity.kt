@@ -12,6 +12,9 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
+        flutterEngine.platformViewsController.registry.registerViewFactory(
+            "fitness/task_preview", TaskPreviewFactory(this, messenger, permissions),
+        )
         channels += MethodChannel(messenger, "fitness/task_permissions")
             .also { it.setMethodCallHandler(permissions) }
 
