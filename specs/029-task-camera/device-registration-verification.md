@@ -165,7 +165,7 @@ Critical. Архитектор проверил границы до реализ
 - `.\mvnw.cmd -pl services/gateway-service,services/video-proof-service -am verify` — BUILD SUCCESS за 2 мин 19 с. Temurin 25.0.5, Spring Boot 4.1.2. gRPC Contracts 5, Gateway 87, Video Proof 243, всего 335 без ошибок и пропусков. SpotBugs 4.10.5.0 во всех трёх модулях показал 0 дефектов и 0 ошибок.
 - `python -X utf8 contracts/openapi/verify_video_proof.py` — 14 операций. `python -X utf8 contracts/examples/video-proof-v1/verify.py` — 13 векторов Kotlin и Java.
 - Добавлено 12 основных и 5 тестовых Java-файлов, изменено 7 основных и 5 тестовых. В четырёх новых классах тестов и двух существующих добавлено 26 тестовых методов. В подсчёт файлов входят record, enum и интерфейсы. Вложенные типы отдельно не считаются.
-- T008.3 передана владельцу на ревью. T006, T008, T013 и 029 открыты. T008.4 не начиналась.
+- Владелец принял T008.3 с исправлениями по `6f163782f288fe3e29d3b387a9ca4abc5cfdca68` включительно. T006, T008, T013 и 029 открыты.
 
 ## Повторная проверка после разделения сервисов
 

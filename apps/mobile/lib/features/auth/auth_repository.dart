@@ -242,11 +242,16 @@ class AuthRepository {
     }));
   }
 
+  // An unsuccessful refresh can clear credentials without a login or logout.
+  void checkSession(int generation) {
+    _checkGeneration(generation);
+    if (_requestFailure != null) throw SessionRequestException(_requestFailure!);
+  }
+
   Future<T> _runForSession<T>(int generation, Future<T> Function() action) async {
     try {
       final result = await action();
-      _checkGeneration(generation);
-      if (_requestFailure != null) throw SessionRequestException(_requestFailure!);
+      checkSession(generation);
       return result;
     } catch (error) {
       _checkGeneration(generation);

@@ -8,10 +8,17 @@ import java.util.UUID
 
 class MainActivity : FlutterActivity() {
     private var profileStorageChannel: MethodChannel? = null
+    private var registrationChannel: MethodChannel? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
+        registrationChannel = MethodChannel(
+            messenger,
+            "fitness/device_registration",
+            StandardMethodCodec.INSTANCE,
+            messenger.makeBackgroundTaskQueue(),
+        ).also { it.setMethodCallHandler(DeviceRegistrationKeys) }
         // Same default data preferences as pinned flutter_secure_storage 11.0.0.
         // Keep this aligned if the plugin version or storageNamespace changes.
         val preferences = applicationContext.getSharedPreferences("FlutterSecureStorage", MODE_PRIVATE)
@@ -45,6 +52,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        registrationChannel?.setMethodCallHandler(null)
+        registrationChannel = null
         profileStorageChannel?.setMethodCallHandler(null)
         profileStorageChannel = null
         super.cleanUpFlutterEngine(flutterEngine)
