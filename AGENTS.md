@@ -168,6 +168,9 @@ server does not make separate servers fault tolerant.
   Check the order inside `spring` and match the service env sections to YAML.
 - Follow the [service port map](services/README.md#порты-сервисов).
   Use one HTTP port for API and Actuator. Keep local-only probes off public routes.
+  Set `server.address` to `127.0.0.1` in each internal service's
+  `application-local.yaml`. Keep Gateway's HTTP address configurable via
+  `GATEWAY_ADDRESS` for local devices.
   Match outgoing gRPC ports to their destination and leave reserved ports unused.
   Check clients, templates, probes, local setup, tests and docs together.
 - When changing service settings, the implementing agent must sync the

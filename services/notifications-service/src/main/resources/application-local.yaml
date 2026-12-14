@@ -3,3 +3,6 @@ spring:
     import:
       - optional:file:./.env[.properties]
       - optional:file:./services/notifications-service/.env[.properties]
+
+server:
+  address: 127.0.0.1
