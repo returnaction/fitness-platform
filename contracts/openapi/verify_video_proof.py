@@ -42,9 +42,8 @@ def validator(media):
 def check_errors(number, op, policy):
     """The public route must accept both Gateway and Video Proof errors."""
     registration = number in (2, 3)
-    gateway_errors = {**policy["errors"], **policy["reserved-errors"], "413": policy["video-proof"]["body-limit-error"]}
+    gateway_errors = {**policy["errors"], **policy["reserved-errors"]}
     codes = {
-        "413": set(),  # Только Gateway.
         "429": {"registration_rate_limit_exceeded" if registration else "rate_limit_exceeded"},
         "503": {"service_unavailable"},
     }
@@ -58,7 +57,7 @@ def check_errors(number, op, policy):
         check = validator(response["content"]["application/json"])
         for code in allowed:
             check.validate({"error": dict(error, code=code)})
-        rejected = {"request_too_large", "payload_too_large", "rate_limited", "identity_unavailable",
+        rejected = {"rate_limited", "identity_unavailable",
                     "registration_rate_limit_exceeded",
                     "rate_limit_exceeded", "attestation_unavailable", "service_unavailable", "unknown_error"} - allowed
         for code in rejected:
@@ -79,11 +78,8 @@ def check_operations():
     assert set(paths) <= set(policy["protected-paths"])
     assert policy["video-proof"]["preserve-body-bytes"]
     assert policy["request-deadline-milliseconds"] == 7000
-    assert policy["video-proof"]["max-body-bytes"] == 16384
     assert policy["rate-limiting-enabled"] is False
     assert policy["reserved-errors"]["429"] == "rate_limited"
-    assert policy["video-proof"]["body-limit-error"] == "request_too_large"
-    assert policy["video-proof"]["body-limit-overrides"][PREFIX + "/devices"]["max-body-bytes"] == 65536
     operations = {}
     for number, method, suffix in rows:
         number = int(number)
@@ -198,4 +194,4 @@ def check_scenario(operations):
 
 if __name__ == "__main__":
     check_scenario(check_operations())
-    print("029 OK: 14 Gateway operations, 413/429/503 errors, JSON examples, TVP1 requests and recovery cases")
+    print("029 OK: 14 Gateway operations, 429/503 errors, JSON examples, TVP1 requests and recovery cases")

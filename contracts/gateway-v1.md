@@ -98,8 +98,7 @@ INVALID — 401 invalid_access_token; сбой/неизвестный ответ
 При deadline HTTP-вызов отменяется; до начала ответа возвращается 504,
 после начала — соединение закрывается. Регистрация при необходимости повторяется
 клиентом с тем же Idempotency-Key. Автоматических повторов Gateway нет.
-Gateway ограничивает размер тела только для Video Proof. Собственного ограничения частоты
-запросов сейчас нет. Общий срок задан в
+Gateway не устанавливает собственных ограничений на размер тела и частоту запросов. Общий срок задан в
 [application.yaml](../services/gateway-service/src/main/resources/application.yaml).
 
 HTTP transport failure — 502 upstream_unavailable, timeout — 504 upstream_timeout.
@@ -117,7 +116,6 @@ HTTP transport failure — 502 upstream_unavailable, timeout — 504 upstream_ti
 | identity_unavailable | Identity service is unavailable. |
 | internal_error | Unexpected server error. |
 | not_found | Resource not found. |
-| request_too_large | Request body is too large. |
 | upstream_unavailable | Service is unavailable. |
 | upstream_timeout | Service response timed out. |
 | access_denied | Access denied. |
@@ -159,11 +157,7 @@ HTTP transport failure — 502 upstream_unavailable, timeout — 504 upstream_ti
 хешируется пустая последовательность. Idempotency-Key обязателен для выдачи challenge,
 создания попытки и finish. Номера операций и проверка ключа заданы [в 029](../specs/029-task-camera/spec.md#подпись-запросов-устройства).
 
-Gateway принимает до 65 536 байт включительно для POST /api/v1/video-proof/devices
-и до 16 384 байт включительно для остальных операций 029. При превышении лимита Gateway
-возвращает 413 `request_too_large` до обращения к Video Proof, в том числе для GET и запросов
-без Content-Length. Для всех 14 операций Gateway задаёт `Cache-Control: no-store` в ответе клиенту.
-При изменении профиля сверять размер полного finish с пределом до включения профиля.
+Для всех 14 операций Gateway задаёт `Cache-Control: no-store` в ответе клиенту.
 Видео, подписанные адреса в логах, отладочный вывод сертификатов и подписей исключены.
 PUT идёт от Android в S3 без Bearer и заголовков устройства.
 

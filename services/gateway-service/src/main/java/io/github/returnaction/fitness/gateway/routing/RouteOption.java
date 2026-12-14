@@ -4,6 +4,5 @@ package io.github.returnaction.fitness.gateway.routing;
 public enum RouteOption {
     PAGINATION,
     FORWARD_DEADLINE,
-    DEVICE_HEADERS,
-    DEVICE_REGISTRATION
+    DEVICE_HEADERS
 }

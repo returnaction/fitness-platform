@@ -9,7 +9,6 @@ public enum GatewayErrorCode {
 
     NOT_FOUND("not_found", "Resource not found."),
     INVALID_REQUEST("invalid_request", "Check the request format."),
-    REQUEST_TOO_LARGE("request_too_large", "Request body is too large."),
     INVALID_ACCESS_TOKEN("invalid_access_token", "Authentication required."),
     ACCESS_DENIED("access_denied", "Access denied."),
     METHOD_NOT_ALLOWED("method_not_allowed", "HTTP method is not supported."),

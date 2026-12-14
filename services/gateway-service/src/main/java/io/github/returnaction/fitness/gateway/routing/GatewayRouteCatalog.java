@@ -3,7 +3,6 @@ package io.github.returnaction.fitness.gateway.routing;
 import static io.github.returnaction.fitness.gateway.routing.RouteAccess.AUTHENTICATED;
 import static io.github.returnaction.fitness.gateway.routing.RouteAccess.PUBLIC;
 import static io.github.returnaction.fitness.gateway.routing.RouteOption.DEVICE_HEADERS;
-import static io.github.returnaction.fitness.gateway.routing.RouteOption.DEVICE_REGISTRATION;
 import static io.github.returnaction.fitness.gateway.routing.RouteOption.FORWARD_DEADLINE;
 import static io.github.returnaction.fitness.gateway.routing.RouteOption.PAGINATION;
 import static io.github.returnaction.fitness.gateway.routing.UpstreamId.ACCOUNT;
@@ -46,7 +45,7 @@ public final class GatewayRouteCatalog {
             new GatewayRoute(GET, "/api/v1/video-proof/tasks/{taskId}/preparation",
                     VIDEO_PROOF, AUTHENTICATED, FORWARD_DEADLINE),
             new GatewayRoute(POST, "/api/v1/video-proof/devices/registration-challenges", VIDEO_PROOF, AUTHENTICATED),
-            new GatewayRoute(POST, "/api/v1/video-proof/devices", VIDEO_PROOF, AUTHENTICATED, DEVICE_REGISTRATION),
+            new GatewayRoute(POST, "/api/v1/video-proof/devices", VIDEO_PROOF, AUTHENTICATED),
             new GatewayRoute(POST, "/api/v1/video-proof/capture-attempts", VIDEO_PROOF, AUTHENTICATED),
             new GatewayRoute(POST, "/api/v1/video-proof/capture-attempts/{attemptId}/start",
                     VIDEO_PROOF, AUTHENTICATED),

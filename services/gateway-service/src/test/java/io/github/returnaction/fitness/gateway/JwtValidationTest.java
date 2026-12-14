@@ -498,9 +498,6 @@ class JwtValidationTest {
         if (status == 401) {
             assertThat(response.headers().firstValue("WWW-Authenticate")).contains("Bearer");
         }
-        if (status == 413) {
-            assertThat(response.headers().firstValue("Connection")).contains("close");
-        }
         JsonNode error = mapper.readTree(response.body()).get("error");
         assertThat(error.get("code").asString()).isEqualTo(code);
         assertThat(response.headers().firstValue("X-Request-Id")).contains(error.get("requestId").asString());
@@ -533,57 +530,31 @@ class JwtValidationTest {
         assertThat(VIDEO_PROOF.calls.get()).isEqualTo(13);
     }
 
-    /** Сверяет оба лимита с известной длиной и с chunked, включая подписанный JSON с пробелами. */
+    /** Проверяет передачу большого JSON без изменения байтов с Content-Length и без него. */
     @ParameterizedTest
-    @CsvSource({"/devices, 65536", "/devices/registration-challenges, 16384",
-            "/submissions/00000000-0000-0000-0000-000000000001/upload-urls, 16384",
-            "/submissions/00000000-0000-0000-0000-000000000001/confirm-parts, 16384"})
-    void limitsVideoProofBeforeForwarding(String path, int limit) throws Exception {
+    @ValueSource(strings = {"/devices", "/submissions/00000000-0000-0000-0000-000000000001/confirm-parts"})
+    void forwardsLargeVideoProofJsonUnchanged(String path) throws Exception {
         URI uri = URI.create("http://127.0.0.1:" + port + "/api/v1/video-proof" + path);
+        byte[] body = ("{" + " ".repeat(100_000) + "}\n").getBytes(StandardCharsets.UTF_8);
         String token = sign(claims());
         try (HttpClient client = HttpClient.newHttpClient()) {
-            for (boolean chunked : List.of(false, true)) {
-                for (int length : List.of(limit, limit + 1, limit + 8192)) {
-                    byte[] body = ("{ " + " ".repeat(length - 4) + "}\n").getBytes(StandardCharsets.UTF_8);
-                    HttpRequest.BodyPublisher publisher = chunked
-                            ? HttpRequest.BodyPublishers.ofInputStream(() -> new ByteArrayInputStream(body))
-                            : HttpRequest.BodyPublishers.ofByteArray(body);
-                    HttpRequest request = HttpRequest.newBuilder(uri).header("Authorization", "Bearer " + token)
-                            .header("Content-Type", "application/json").POST(publisher).build();
-                    if (length > limit) {
-                        assertVideoProofError(client, request, 413, "request_too_large");
-                    } else {
-                        assertThat(client.send(request, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(200);
-                        assertThat(Arrays.equals(VIDEO_PROOF.received.get().bytes(), body)).isTrue();
-                    }
-                }
+            for (HttpRequest.BodyPublisher publisher : List.of(
+                    HttpRequest.BodyPublishers.ofByteArray(body),
+                    HttpRequest.BodyPublishers.ofInputStream(() -> new ByteArrayInputStream(body)))) {
+                HttpRequest request = HttpRequest.newBuilder(uri).header("Authorization", "Bearer " + token)
+                        .header("Content-Type", "application/json").POST(publisher).build();
+                HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+                assertThat(response.statusCode()).isEqualTo(200);
+                assertThat(Arrays.equals(VIDEO_PROOF.received.get().bytes(), body)).isTrue();
             }
         }
         assertThat(VIDEO_PROOF.calls.get()).isEqualTo(2);
     }
 
-    /** Ограничивает тело GET попытки до отправки в Video Proof при обоих способах передачи. */
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void rejectsOversizedCaptureAttemptRead(boolean chunked) throws Exception {
-        URI uri = URI.create("http://127.0.0.1:" + port + "/api/v1/video-proof/capture-attempts/" + UUID.randomUUID());
-        byte[] body = new byte[16_385];
-        HttpRequest.BodyPublisher publisher = chunked
-                ? HttpRequest.BodyPublishers.ofInputStream(() -> new ByteArrayInputStream(body))
-                : HttpRequest.BodyPublishers.ofByteArray(body);
-        HttpRequest request = HttpRequest.newBuilder(uri)
-                .header("Authorization", "Bearer " + sign(claims()))
-                .method("GET", publisher).build();
-        try (HttpClient client = HttpClient.newHttpClient()) {
-            assertVideoProofError(client, request, 413, "request_too_large");
-            assertThat(VIDEO_PROOF.calls.get()).isZero();
-        }
-    }
-
     /** Сохраняет статус и код владельца даже при совпадении статуса с ошибкой Gateway. */
     @ParameterizedTest
     @CsvSource({"429, registration_rate_limit_exceeded", "503, service_unavailable",
-            "503, attestation_unavailable", "401, invalid_access_token", "413, request_too_large"})
+            "503, attestation_unavailable", "401, invalid_access_token"})
     void preservesVideoProofErrorsWithoutRetry(int status, String code) throws Exception {
         VIDEO_PROOF.status.set(status);
         String body = "{\"error\":{\"code\":\"" + code + "\",\"message\":\"owner\"}}";

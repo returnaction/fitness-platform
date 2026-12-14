@@ -189,7 +189,7 @@ Spring Security, не регистрируем дополнительно как
 задаём явно по контракту endpoint; отсутствие NoStoreResponseInterceptor
 само по себе не гарантирует кешируемый ответ — остаются настройки Security и Gateway.
 
-В локальной версии 029 лимиты тела запросов и запрет параметров URL проверяет Gateway.
+В локальной версии 029 Gateway отклоняет запросы с параметрами URL.
 Он же устанавливает `Cache-Control: no-store` для клиента. В Video Proof, как в Challenge,
 `ServletFiltersConfiguration` регистрирует только `RequestIdFilter`.
 Условия такого разделения описаны в [границе доверия Video Proof](../services/video-proof-service/README.md#граница-доверия-при-локальном-запуске).
