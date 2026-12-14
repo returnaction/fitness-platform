@@ -1,22 +1,21 @@
 package io.github.returnaction.fitness.gateway.security.jwks;
 
-import java.util.concurrent.TimeoutException;
-
-import com.nimbusds.jose.jwk.ECKey;
 import io.github.returnaction.fitness.gateway.configuration.properties.AccessTokenProperties;
 import io.github.returnaction.fitness.gateway.configuration.properties.JwksStartupProperties;
 import jakarta.annotation.PreDestroy;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.boot.ApplicationArguments;
-import org.springframework.boot.ApplicationRunner;
-import org.springframework.stereotype.Component;
-
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.util.List;
+import java.security.interfaces.ECPublicKey;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
+import org.springframework.boot.ApplicationArguments;
+import org.springframework.boot.ApplicationRunner;
+import org.springframework.stereotype.Component;
 
 @Slf4j
 @Component
@@ -25,7 +24,7 @@ public final class JwksInitializer implements ApplicationRunner {
     private final AccessTokenProperties accessToken;
     private final JwksStartupProperties settings;
     private final HttpClient client;
-    private volatile List<ECKey> keys = List.of();
+    private volatile Map<String, ECPublicKey> keys = Map.of();
     private volatile boolean stopped;
     private volatile Thread runner;
     private volatile CompletableFuture<?> active;
@@ -43,8 +42,9 @@ public final class JwksInitializer implements ApplicationRunner {
         return !stopped && !keys.isEmpty();
     }
 
-    public List<ECKey> keys() {
-        return List.copyOf(keys);
+    /** Возвращает загруженный ключ или null для неизвестного kid без сетевого запроса. */
+    public @Nullable ECPublicKey findKey(String keyId) {
+        return keys.get(keyId);
     }
 
     @Override

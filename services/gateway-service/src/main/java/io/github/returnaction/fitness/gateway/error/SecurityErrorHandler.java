@@ -21,17 +21,13 @@ public final class SecurityErrorHandler implements AuthenticationEntryPoint, Acc
     public void commence(HttpServletRequest request, HttpServletResponse response,
         AuthenticationException exception) throws IOException {
         errorWriter.write(response, HttpServletResponse.SC_UNAUTHORIZED, GatewayErrorCode.INVALID_ACCESS_TOKEN,
-                requestId(request));
+                RequestIdResolver.getOrCreate(request));
     }
 
     @Override
     public void handle(HttpServletRequest request, HttpServletResponse response,
         AccessDeniedException exception) throws IOException {
         errorWriter.write(response, HttpServletResponse.SC_FORBIDDEN, GatewayErrorCode.ACCESS_DENIED,
-                requestId(request));
-    }
-
-    private String requestId(HttpServletRequest request) {
-        return RequestIdResolver.getOrCreate(request);
+                RequestIdResolver.getOrCreate(request));
     }
 }

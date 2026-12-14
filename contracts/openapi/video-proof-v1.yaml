@@ -20,8 +20,9 @@ info:
     Для POST /api/v1/video-proof/devices лимит тела 65 536 байт, для остальных операций 16 384 байта.
     При превышении лимита Gateway возвращает 413 request_too_large до вызова Video Proof.
     Для всех операций Gateway отклоняет параметры URL и задаёт Cache-Control: no-store в ответе клиенту.
-    Код ошибки зависит от источника ответа. Для всех операций Gateway может вернуть 429 rate_limited
-    или 503 identity_unavailable до передачи запроса в Video Proof. Сохранять локальные данные.
+    До передачи запроса в Video Proof Gateway может вернуть 503 identity_unavailable.
+    Код 429 rate_limited зарезервирован в контракте. Gateway пока не ограничивает частоту запросов.
+    В обоих случаях сохранять локальные данные.
     Точные примеры подписей и тел — contracts/examples/video-proof-v1/vectors.json.
     Сертификат примера синтетический и не доказывает Android Key Attestation. URL примера не действует.
 servers:

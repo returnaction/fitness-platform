@@ -125,7 +125,7 @@ class JwtValidationTest {
     }
 
     @BeforeEach
-    void configureTrustAndTime() {
+    void configureTrustAndTime() throws Exception {
         UPSTREAM.calls.set(0);
         ACCOUNTS.calls.set(0);
         COINS.calls.set(0);
@@ -141,7 +141,7 @@ class JwtValidationTest {
         when(sessions.isActive(ArgumentMatchers.any(), ArgumentMatchers.any(), ArgumentMatchers.any(),
                 ArgumentMatchers.any())).thenReturn(true);
         when(keys.ready()).thenReturn(true);
-        when(keys.keys()).thenReturn(List.of(KEY.toPublicJWK()));
+        when(keys.findKey(KEY.getKeyID())).thenReturn(KEY.toECPublicKey());
         when(clock.instant()).thenReturn(NOW);
         clearInvocations(decoder);
         clearInvocations(sessions);
@@ -291,9 +291,9 @@ class JwtValidationTest {
     @Test
     void sessionInvalidOrUnavailableIsRejectedWithSameRequestId() throws Exception {
         var claims = claims();
-        var user = UUID.fromString((String) claims.get("sub"));
-        var session = UUID.fromString((String) claims.get("sid"));
-        var requestId = new AtomicReference<UUID>();
+        var user = (String) claims.get("sub");
+        var session = (String) claims.get("sid");
+        var requestId = new AtomicReference<String>();
         when(sessions.isActive(ArgumentMatchers.eq(user), ArgumentMatchers.eq(session), ArgumentMatchers.any(),
                 ArgumentMatchers.any())).thenAnswer(invocation -> {
                     requestId.set(invocation.getArgument(2));
@@ -304,8 +304,8 @@ class JwtValidationTest {
         try (var client = HttpClient.newHttpClient()) {
             var invalid = request(client, "/api/v1/auth/logout-all", sign(claims));
             assertThat(invalid.statusCode()).isEqualTo(401);
-            assertThat(invalid.headers().firstValue("X-Request-Id")).contains(requestId.get().toString());
-            assertThat(invalid.body()).contains(requestId.get().toString(), "invalid_access_token");
+            assertThat(invalid.headers().firstValue("X-Request-Id")).contains(requestId.get());
+            assertThat(invalid.body()).contains(requestId.get(), "invalid_access_token");
             when(sessions.isActive(ArgumentMatchers.any(), ArgumentMatchers.any(), ArgumentMatchers.any(),
                     ArgumentMatchers.any()))
                     .thenThrow(new SessionVerificationUnavailableException("private transport diagnostics"));
@@ -434,8 +434,8 @@ class JwtValidationTest {
         expired.put("exp", NOW.minusSeconds(1).getEpochSecond());
         Map<String, Object> valid = claims();
         String token = sign(valid);
-        UUID user = UUID.fromString((String) valid.get("sub"));
-        UUID session = UUID.fromString((String) valid.get("sid"));
+        String user = (String) valid.get("sub");
+        String session = (String) valid.get("sid");
         try (HttpClient client = HttpClient.newHttpClient()) {
             HttpRequest.Builder request = HttpRequest.newBuilder(uri)
                     .method(method, HttpRequest.BodyPublishers.noBody())
@@ -612,11 +612,13 @@ class JwtValidationTest {
             "/api/v1/challenges/me, false",
             "/api/v1/challenges/me/tasks, false",
             "/api/v1/challenges/me?limit=100&cursor=00000000-0000-0000-0000-000000000002, false",
+            "/api/v1/challenges?cursor=AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA, false",
+            "/api/v1/challenges/me?cursor=AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA, false",
             "/api/v1/challenges/00000000-0000-0000-0000-000000000003, true"})
     void challengeReadsRequireAnActiveSession(String path, boolean forwardsDetailDeadline) throws Exception {
         var claims = claims();
-        UUID user = UUID.fromString((String) claims.get("sub"));
-        UUID session = UUID.fromString((String) claims.get("sid"));
+        String user = (String) claims.get("sub");
+        String session = (String) claims.get("sid");
         when(sessions.isActive(ArgumentMatchers.eq(user), ArgumentMatchers.eq(session),
                 ArgumentMatchers.any(), ArgumentMatchers.any()))
                 .thenReturn(false)
@@ -682,8 +684,8 @@ class JwtValidationTest {
     @Test
     void joinRequiresAnActiveSessionBeforeCallingChallenge() throws Exception {
         var claims = claims();
-        when(sessions.isActive(ArgumentMatchers.eq(UUID.fromString((String) claims.get("sub"))),
-                ArgumentMatchers.eq(UUID.fromString((String) claims.get("sid"))),
+        when(sessions.isActive(ArgumentMatchers.eq((String) claims.get("sub")),
+                ArgumentMatchers.eq((String) claims.get("sid")),
                 ArgumentMatchers.any(), ArgumentMatchers.any()))
                 .thenReturn(false)
                 .thenThrow(new SessionVerificationUnavailableException("offline"))
@@ -859,8 +861,8 @@ class JwtValidationTest {
             assertThat(COINS.calls.get()).isZero();
 
             var claims = claims();
-            var user = UUID.fromString((String) claims.get("sub"));
-            var session = UUID.fromString((String) claims.get("sid"));
+            var user = (String) claims.get("sub");
+            var session = (String) claims.get("sid");
             when(sessions.isActive(ArgumentMatchers.any(), ArgumentMatchers.any(), ArgumentMatchers.any(),
                     ArgumentMatchers.any())).thenReturn(false);
             var rejected = coinsRequest(client, sign(claims));
@@ -878,13 +880,13 @@ class JwtValidationTest {
             var response = coinsRequest(client, token, clientRequestId);
             assertThat(response.statusCode()).isEqualTo(200);
             assertThat(COINS.calls.get()).isEqualTo(1);
-            verify(sessions).isActive(ArgumentMatchers.eq(user), ArgumentMatchers.eq(session),
-                    ArgumentMatchers.any(), ArgumentMatchers.any());
             var received = COINS.received.get();
             assertAuthorization(received, "Bearer " + token);
             String generated = response.headers().firstValue("X-Request-Id").orElseThrow();
             assertThat(UUID.fromString(generated)).isNotNull();
             assertThat(generated).isNotEqualTo(clientRequestId);
+            verify(sessions).isActive(ArgumentMatchers.eq(user), ArgumentMatchers.eq(session),
+                    ArgumentMatchers.eq(generated), ArgumentMatchers.any());
             assertThat(received.header("X-Request-Id")).isEqualTo(generated);
         }
         assertThat(UPSTREAM.calls.get()).isZero();

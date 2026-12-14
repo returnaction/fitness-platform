@@ -1,11 +1,13 @@
 package io.github.returnaction.fitness.gateway.forwarding;
 
-import io.github.returnaction.fitness.gateway.request.RequestIdFilter;
-import io.github.returnaction.fitness.gateway.routing.GatewayRoutesConfiguration;
+import io.github.returnaction.fitness.gateway.request.RequestIdResolver;
+import io.github.returnaction.fitness.gateway.routing.RouteAccess;
 import io.github.returnaction.fitness.gateway.routing.RouteAccessPolicy;
+import io.github.returnaction.fitness.gateway.routing.RouteOption;
 import io.github.returnaction.fitness.gateway.timeout.RequestDeadlineFilter;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.springframework.cloud.gateway.server.mvc.filter.HttpHeadersFilter.RequestHttpHeadersFilter;
 import org.springframework.core.annotation.Order;
@@ -21,27 +23,28 @@ public final class ForwardedHeadersFilter implements RequestHttpHeadersFilter {
     private final RouteAccessPolicy accessPolicy;
 
     private static final String REQUEST_ID_HEADER = "X-Request-Id";
-    private static final List<String> ALLOWED_HEADERS = List.of(HttpHeaders.AUTHORIZATION, HttpHeaders.CONTENT_TYPE,
+    private static final List<String> ALLOWED_HEADERS = List.of(HttpHeaders.CONTENT_TYPE,
             HttpHeaders.ACCEPT, "Idempotency-Key");
+    private static final List<String> AUTHORIZATION_HEADER = List.of(HttpHeaders.AUTHORIZATION);
     private static final List<String> DEVICE_HEADERS = List.of("X-Device-Id", "X-Device-Signature");
 
     @Override
     public HttpHeaders apply(HttpHeaders headers, ServerRequest request) {
+        var route = Objects.requireNonNull(accessPolicy.currentRoute(request.servletRequest()),
+                "Forwarding requires a validated gateway route");
         HttpHeaders forwarded = new HttpHeaders();
         copyHeaders(headers, forwarded, ALLOWED_HEADERS);
-        if (Boolean.TRUE.equals(request.attributes().get(GatewayRoutesConfiguration.DEVICE_HEADERS_ALLOWED))) {
+        if (route.options().contains(RouteOption.DEVICE_HEADERS)) {
             copyHeaders(headers, forwarded, DEVICE_HEADERS);
         }
-        if (accessPolicy.publicRequests().matches(request.servletRequest())) {
-            forwarded.remove(HttpHeaders.AUTHORIZATION);
+        if (route.access() == RouteAccess.AUTHENTICATED) {
+            copyHeaders(headers, forwarded, AUTHORIZATION_HEADER);
         }
-        // В каталоге GET с taskId — подготовка задания, с challengeId — карточка турнира.
-        if (request.method().name().equals("GET")
-                && (request.pathVariables().containsKey("challengeId") || request.pathVariables().containsKey("taskId"))) {
+        if (route.options().contains(RouteOption.FORWARD_DEADLINE)) {
             long remaining = RequestDeadlineFilter.requireDeadline(request.servletRequest()).remainingNanos();
             forwarded.set("X-Request-Deadline-Millis", Long.toString(Instant.now().plusNanos(remaining).toEpochMilli()));
         }
-        forwarded.set(REQUEST_ID_HEADER, requireRequestId(request));
+        forwarded.set(REQUEST_ID_HEADER, RequestIdResolver.getOrCreate(request.servletRequest()));
         forwarded.set("X-Forwarded-For", request.servletRequest().getRemoteAddr());
         return forwarded;
     }
@@ -54,13 +57,5 @@ public final class ForwardedHeadersFilter implements RequestHttpHeadersFilter {
                 forwarded.put(name, List.copyOf(values));
             }
         }
-    }
-
-    private static String requireRequestId(ServerRequest request) {
-        Object value = request.servletRequest().getAttribute(RequestIdFilter.REQUEST_ID_ATTRIBUTE);
-        if (!(value instanceof String requestId) || requestId.isBlank()) {
-            throw new IllegalStateException("RequestIdFilter must provide request_id before proxying");
-        }
-        return requestId;
     }
 }

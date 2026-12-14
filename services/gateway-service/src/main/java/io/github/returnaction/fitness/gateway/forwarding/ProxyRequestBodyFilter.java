@@ -27,8 +27,7 @@ public final class ProxyRequestBodyFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return request.getQueryString() != null
-                || (!policy.publicRequests().matches(request) && !policy.protectedRequests().matches(request));
+        return request.getQueryString() != null || policy.currentRoute(request) == null;
     }
 
     @Override

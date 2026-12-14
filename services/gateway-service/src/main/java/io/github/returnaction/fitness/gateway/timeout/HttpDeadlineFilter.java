@@ -1,20 +1,20 @@
 package io.github.returnaction.fitness.gateway.timeout;
 
-import io.github.returnaction.fitness.gateway.error.GatewayErrorCode;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
+import io.github.returnaction.fitness.gateway.error.GatewayErrorCode;
 import io.github.returnaction.fitness.gateway.error.GatewayErrorWriter;
+import io.github.returnaction.fitness.gateway.error.TransportFailure;
 import io.github.returnaction.fitness.gateway.request.RequestIdResolver;
 import io.github.returnaction.fitness.gateway.routing.RouteAccessPolicy;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
-import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.ServletInputStream;
 import jakarta.servlet.ServletOutputStream;
-import jakarta.servlet.http.HttpServletResponseWrapper;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletResponseWrapper;
 import java.io.IOException;
-import java.net.SocketTimeoutException;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import lombok.RequiredArgsConstructor;
 import org.apache.catalina.connector.ClientAbortException;
@@ -34,7 +34,7 @@ public final class HttpDeadlineFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !policy.publicRequests().matches(request) && !policy.protectedRequests().matches(request);
+        return policy.currentRoute(request) == null;
     }
 
     @Override
@@ -64,21 +64,21 @@ public final class HttpDeadlineFilter extends OncePerRequestFilter {
             });
             output.flush();
         } catch (IOException | ServletException | RuntimeException failure) {
-            boolean timeout = (scope != null && scope.timedOut()) || causedBy(failure, SocketTimeoutException.class);
+            boolean timeout = TransportFailure.isTimeout(scope, failure);
             if (scope != null) {
                 scope.close();
             }
             if (DeadlineHttp11Protocol.responseStarted()
-                    || (!timeout && causedBy(failure, ClientAbortException.class))) {
+                    || (!timeout && TransportFailure.causedBy(failure, ClientAbortException.class))) {
                 DeadlineHttp11Protocol.closeConnection();
                 return;
             }
             if (response.isCommitted()) {
                 throw failure;
             }
-            if (timeout || causedBy(failure, SocketTimeoutException.class)) {
+            if (timeout) {
                 errors.write(response, 504, GatewayErrorCode.UPSTREAM_TIMEOUT, RequestIdResolver.getOrCreate(request));
-            } else if (causedBy(failure, ResourceAccessException.class)) {
+            } else if (TransportFailure.causedBy(failure, ResourceAccessException.class)) {
                 errors.write(response, 502, GatewayErrorCode.UPSTREAM_UNAVAILABLE,
                         RequestIdResolver.getOrCreate(request));
             } else {
@@ -90,14 +90,5 @@ public final class HttpDeadlineFilter extends OncePerRequestFilter {
             }
             request.removeAttribute(HttpDeadlineScope.ATTRIBUTE);
         }
-    }
-
-    private static boolean causedBy(Throwable failure, Class<? extends Throwable> type) {
-        for (Throwable current = failure; current != null; current = current.getCause()) {
-            if (type.isInstance(current)) {
-                return true;
-            }
-        }
-        return false;
     }
 }

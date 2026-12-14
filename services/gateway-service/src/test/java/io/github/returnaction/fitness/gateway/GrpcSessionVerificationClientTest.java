@@ -96,15 +96,15 @@ class GrpcSessionVerificationClientTest {
         var settings = new SessionVerificationProperties("localhost", server.getPort(), caFile, certFile, keyFile,
                 Duration.ofMillis(200));
         var client = new GrpcSessionVerificationClient(settings);
-        var user = UUID.randomUUID();
-        var session = UUID.randomUUID();
-        var requestId = UUID.randomUUID();
+        var user = UUID.randomUUID().toString();
+        var session = UUID.randomUUID().toString();
+        var requestId = UUID.randomUUID().toString();
         try {
             assertThat(client.isActive(user, session, requestId, RequestDeadline.start(Duration.ofSeconds(3))))
                     .isTrue();
-            assertThat(captured.get().getUserId()).isEqualTo(user.toString());
-            assertThat(captured.get().getSessionId()).isEqualTo(session.toString());
-            assertThat(captured.get().getRequestId()).isEqualTo(requestId.toString());
+            assertThat(captured.get().getUserId()).isEqualTo(user);
+            assertThat(captured.get().getSessionId()).isEqualTo(session);
+            assertThat(captured.get().getRequestId()).isEqualTo(requestId);
             status.set(2);
             assertThat(client.isActive(user, session, requestId, RequestDeadline.start(Duration.ofSeconds(3))))
                     .isFalse();

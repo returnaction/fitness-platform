@@ -119,8 +119,16 @@ x-gateway-policy:
     - /api/v1/video-proof/submissions/{submissionId}/upload-urls
     - /api/v1/video-proof/submissions/{submissionId}/confirm-parts
     - /api/v1/video-proof/submissions/{submissionId}
+  request-deadline-milliseconds: 7000
+  session-check: grpc-mtls-every-request
+  session-deadline: remaining-request-budget
+  retries: 0
+  jwks-loading: startup-only
+  rate-limiting-enabled: false
+  reserved-errors:
+    '429': rate_limited
   video-proof:
-    request-deadline-milliseconds: 7000
+    max-body-bytes: 16384
     preserve-body-bytes: true
     device-headers: [X-Device-Id, X-Device-Signature]
     device-header-paths:
@@ -141,24 +149,14 @@ x-gateway-policy:
       '503': coins_unavailable
     /api/v1/coins/daily-reward/claims:
       '503': coins_unavailable
-  session-check: grpc-mtls-every-request
-  retries: 0
-  max-body-bytes: 16384
-  requests-per-ip-window: 60
-  window-seconds: 60
-  max-client-windows: 10000
-  jwks-ttl-seconds: 300
-  jwks-refresh-minimum-seconds: 5
-  session-deadline-milliseconds: 2500
-  http-timeout-milliseconds: 15000
   cors-origins: []
   errors:
     '400': invalid_request
     '401': invalid_access_token
+    '403': access_denied
     '404': not_found
     '405': method_not_allowed
-    '413': payload_too_large
-    '429': rate_limited
+    '415': unsupported_media_type
     '500': internal_error
     '502': upstream_unavailable
     '503': identity_unavailable

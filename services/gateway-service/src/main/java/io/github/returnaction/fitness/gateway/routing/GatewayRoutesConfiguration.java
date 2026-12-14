@@ -27,8 +27,6 @@ import org.springframework.web.servlet.function.ServerResponse;
 @RequiredArgsConstructor
 public class GatewayRoutesConfiguration {
 
-    public static final String DEVICE_HEADERS_ALLOWED = GatewayRoutesConfiguration.class.getName() + ".deviceHeaders";
-
     private final GatewayErrorWriter gatewayErrorWriter;
 
     @Bean
@@ -38,7 +36,7 @@ public class GatewayRoutesConfiguration {
         return routes.stream()
                 .map(definition -> createRoute(definition, upstreams))
                 .reduce((left, right) -> left.and(right))
-                .orElseThrow(() -> new IllegalStateException("Route catalog must not be empty"));
+                .orElseThrow();
     }
 
     private RouterFunction<ServerResponse> createRoute(GatewayRoute definition, UpstreamProperties upstreams) {
@@ -47,7 +45,7 @@ public class GatewayRoutesConfiguration {
                 .route(method(definition.method()).and(path(definition.path())), http())
                 .before(uri(upstreams.baseUrl(definition.upstream()).toString()));
         if (definition.upstream() == UpstreamId.VIDEO_PROOF) {
-            builder.filter(videoProofRequest(routeId));
+            builder.filter(videoProofRequest(definition));
         }
         return builder.after((request, response) -> {
                     response.headers().set("X-Request-Id", RequestIdResolver.getOrCreate(request.servletRequest()));
@@ -57,15 +55,8 @@ public class GatewayRoutesConfiguration {
     }
 
     /** Ограничивает в том числе chunked-запросы до обращения к владельцу и возвращает прокси исходные байты. */
-    private HandlerFilterFunction<ServerResponse, ServerResponse> videoProofRequest(String routeId) {
-        int limit = routeId.equals("POST /api/v1/video-proof/devices") ? 65_536 : 16_384;
-        boolean deviceHeaders = switch (routeId) {
-            case "GET /api/v1/video-proof/capture-attempts/{attemptId}",
-                    "POST /api/v1/video-proof/submissions/{submissionId}/upload-urls",
-                    "POST /api/v1/video-proof/submissions/{submissionId}/confirm-parts",
-                    "GET /api/v1/video-proof/submissions/{submissionId}" -> true;
-            default -> false;
-        };
+    private HandlerFilterFunction<ServerResponse, ServerResponse> videoProofRequest(GatewayRoute route) {
+        int limit = route.options().contains(RouteOption.DEVICE_REGISTRATION) ? 65_536 : 16_384;
         return (request, next) -> {
             byte[] body = request.servletRequest().getInputStream().readNBytes(limit + 1);
             if (body.length > limit) {
@@ -76,7 +67,6 @@ public class GatewayRoutesConfiguration {
                     return null;
                 });
             }
-            request.attributes().put(DEVICE_HEADERS_ALLOWED, deviceHeaders);
             MvcUtils.putAttribute(request, MvcUtils.CACHED_REQUEST_BODY_ATTR, new ByteArrayInputStream(body));
             ServerResponse response = next.handle(adaptCachedBody().apply(request));
             response.headers().setCacheControl("no-store");

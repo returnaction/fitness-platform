@@ -9,7 +9,6 @@ import io.grpc.StatusRuntimeException;
 import io.grpc.netty.shaded.io.grpc.netty.GrpcSslContexts;
 import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder;
 import jakarta.annotation.PreDestroy;
-import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import javax.net.ssl.SSLException;
 import org.springframework.stereotype.Component;
@@ -35,15 +34,15 @@ public final class GrpcSessionVerificationClient implements SessionVerificationC
     }
 
     @Override
-    public boolean isActive(UUID userId, UUID sessionId, UUID requestId, RequestDeadline deadline) {
+    public boolean isActive(String userId, String sessionId, String requestId, RequestDeadline deadline) {
         if (deadline.expired()) {
             throw new SessionVerificationUnavailableException("Request deadline exceeded");
         }
         try {
             var request = CheckSessionRequest.newBuilder()
-                    .setUserId(userId.toString())
-                    .setSessionId(sessionId.toString())
-                    .setRequestId(requestId.toString())
+                    .setUserId(userId)
+                    .setSessionId(sessionId)
+                    .setRequestId(requestId)
                     .build();
             var response = stub.withDeadline(deadline.grpcDeadline()).checkSession(request);
             return switch (response.getStatus()) {

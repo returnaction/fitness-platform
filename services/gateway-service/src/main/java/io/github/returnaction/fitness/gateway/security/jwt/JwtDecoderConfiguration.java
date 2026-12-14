@@ -1,15 +1,15 @@
 package io.github.returnaction.fitness.gateway.security.jwt;
 
-import java.time.Clock;
-import java.time.Duration;
-import java.util.Date;
-import java.util.List;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.proc.SecurityContext;
 import com.nimbusds.jwt.proc.BadJWTException;
 import com.nimbusds.jwt.proc.DefaultJWTProcessor;
 import io.github.returnaction.fitness.gateway.configuration.properties.AccessTokenProperties;
 import io.github.returnaction.fitness.gateway.security.jwks.JwksInitializer;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.Date;
+import java.util.List;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
@@ -35,16 +35,8 @@ public class JwtDecoderConfiguration {
             if (!JWSAlgorithm.ES256.equals(header.getAlgorithm()) || header.getKeyID() == null) {
                 return List.of();
             }
-            for (var key : keys.keys()) {
-                if (key.getKeyID().equals(header.getKeyID())) {
-                    try {
-                        return List.of(key.toECPublicKey());
-                    } catch (com.nimbusds.jose.JOSEException exception) {
-                        throw new com.nimbusds.jose.KeySourceException("Invalid trusted public key");
-                    }
-                }
-            }
-            return List.of();
+            var key = keys.findKey(header.getKeyID());
+            return key == null ? List.of() : List.of(key);
         });
         // Check required raw claims before Spring's converter can supply defaults.
         // Time validation below uses the shared Clock, not Nimbus's system clock.

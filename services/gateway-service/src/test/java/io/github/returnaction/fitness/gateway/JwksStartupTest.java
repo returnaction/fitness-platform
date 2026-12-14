@@ -78,7 +78,7 @@ class JwksStartupTest {
                 assertThat(firstRequest.await(3, TimeUnit.SECONDS)).isTrue();
                 assertThat(secondRequest.await(3, TimeUnit.SECONDS)).isTrue();
                 assertThat(loader.ready()).isFalse();
-                assertThat(loader.keys()).isEmpty();
+                assertThat(loader.findKey("trusted")).isNull();
                 loader.stop();
                 run.get(3, TimeUnit.SECONDS);
                 int stoppedCalls = calls.get();
@@ -127,7 +127,7 @@ class JwksStartupTest {
     void rejectsInvalidCandidatesAndRetainsOnlyPublicKeys() throws Exception {
         var key = new ECKeyGenerator(Curve.P_256).keyID("trusted").generate();
         String valid = new JWKSet(key.toPublicJWK()).toString();
-        assertThat(TrustedJwks.parse(valid)).hasSize(1);
+        assertThat(TrustedJwks.parse(valid)).containsOnlyKeys("trusted").containsEntry("trusted", key.toECPublicKey());
         assertThatThrownBy(() -> TrustedJwks.parse("{}")).isInstanceOf(Exception.class);
         assertThatThrownBy(() -> TrustedJwks.parse("{\"keys\":[]}")).isInstanceOf(Exception.class);
         assertThatThrownBy(() -> TrustedJwks.parse(new JWKSet(key).toString(false))).isInstanceOf(Exception.class);
@@ -187,7 +187,11 @@ class JwksStartupTest {
                 var signingKey = new ECKeyGenerator(Curve.P_256).keyID("trusted").generate();
                 payload.set(new JWKSet(signingKey.toPublicJWK()).toString());
                 startup.get(10, TimeUnit.SECONDS);
-                assertThat(context.getBean(JwksInitializer.class).keys()).hasSize(1);
+                var keys = context.getBean(JwksInitializer.class);
+                var publicKey = keys.findKey("trusted");
+                assertThat(publicKey).isEqualTo(signingKey.toECPublicKey());
+                assertThat(keys.findKey("trusted")).isSameAs(publicKey);
+                assertThat(keys.findKey("unknown")).isNull();
                 assertThat(get(client, api, "/actuator/health/readiness").statusCode()).isEqualTo(200);
                 assertThat(get(client, api, "/api/v1/auth/login").statusCode()).isEqualTo(405);
                 assertThat(get(client, api, "/actuator/health").statusCode()).isEqualTo(200);

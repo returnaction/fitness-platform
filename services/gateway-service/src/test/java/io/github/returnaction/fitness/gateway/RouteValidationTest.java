@@ -20,6 +20,7 @@ import java.net.http.HttpResponse;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import io.github.returnaction.fitness.gateway.configuration.properties.UpstreamProperties;
 import io.github.returnaction.fitness.gateway.routing.GatewayRoute;
 import io.github.returnaction.fitness.gateway.routing.GatewayRouteCatalog;
@@ -92,17 +93,14 @@ class RouteValidationTest {
     }
 
     @Test
-    void rejectsInvalidPersonalChallengePagination() throws Exception {
+    void rejectsInvalidPaginationForBothChallengeLists() throws Exception {
         try (var client = HttpClient.newHttpClient()) {
             for (String path : List.of("/api/v1/challenges", "/api/v1/challenges/me")) {
-                for (int limit : List.of(1, 19, 101)) {
-                    assertError(client, "GET", path + "?limit=" + limit, "", 400, "invalid_request");
+                for (String query : List.of("limit=", "limit=0", "limit=19", "limit=101", "limit=two", "limit=1&limit=2",
+                        "cursor=", "cursor=invalid", "cursor=1-1-1-1-1", "userId=1",
+                        "cursor=00000000-0000-0000-0000-000000000001&cursor=00000000-0000-0000-0000-000000000002")) {
+                    assertError(client, "GET", path + "?" + query, "", 400, "invalid_request");
                 }
-            }
-            for (String query : List.of("limit=", "limit=0", "limit=101", "limit=two", "limit=1&limit=2",
-                    "cursor=", "cursor=invalid", "cursor=1-1-1-1-1", "userId=1",
-                    "cursor=00000000-0000-0000-0000-000000000001&cursor=00000000-0000-0000-0000-000000000002")) {
-                assertError(client, "GET", "/api/v1/challenges/me?" + query, "", 400, "invalid_request");
             }
         }
     }
@@ -139,14 +137,33 @@ class RouteValidationTest {
     }
 
     @Test
+    void clearsSelectedRouteOnFailure() {
+        var request = new MockHttpServletRequest("POST", "/api/v1/auth/login");
+        assertThatThrownBy(() -> validation.doFilter(request, new MockHttpServletResponse(), (input, output) -> {
+            assertThat(policy.publicRequests().matches(request)).isTrue();
+            throw new IllegalStateException("test failure");
+        })).isInstanceOf(IllegalStateException.class);
+        assertThat(policy.currentRoute(request)).isNull();
+        assertThat(policy.publicRequests().matches(request)).isFalse();
+        assertThat(policy.protectedRequests().matches(request)).isFalse();
+    }
+
+    @Test
     void policyMatchesOnlyCatalogOperationsAndProtectedRouteStaysClosed() throws Exception {
         assertThat(GatewayRouteCatalog.routes()).hasSize(32);
         try (var client = HttpClient.newHttpClient()) {
             for (var route : GatewayRouteCatalog.routes()) {
                 var request = new MockHttpServletRequest(route.method().name(), examplePath(route));
                 boolean protectedRoute = route.access() == RouteAccess.AUTHENTICATED;
-                assertThat(policy.protectedRequests().matches(request)).isEqualTo(protectedRoute);
-                assertThat(policy.publicRequests().matches(request)).isEqualTo(!protectedRoute);
+                var invoked = new AtomicBoolean();
+                validation.doFilter(request, new MockHttpServletResponse(), (incoming, outgoing) -> {
+                    invoked.set(true);
+                    assertThat(policy.currentRoute(request)).isSameAs(route);
+                    assertThat(policy.protectedRequests().matches(request)).isEqualTo(protectedRoute);
+                    assertThat(policy.publicRequests().matches(request)).isEqualTo(!protectedRoute);
+                });
+                assertThat(invoked).isTrue();
+                assertThat(policy.currentRoute(request)).isNull();
                 if (protectedRoute) {
                     assertError(client, route.method().name(), examplePath(route), "", 401, "invalid_access_token");
                 }

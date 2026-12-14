@@ -5,6 +5,10 @@ import io.github.returnaction.fitness.gateway.request.RequestIdResolver;
 import io.github.returnaction.fitness.gateway.timeout.HttpDeadlineScope;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.util.List;
+import java.util.concurrent.CancellationException;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.catalina.connector.ClientAbortException;
 import org.springframework.http.HttpHeaders;
@@ -15,12 +19,6 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.client.ResourceAccessException;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.net.SocketTimeoutException;
-import java.util.List;
-import java.util.concurrent.CancellationException;
-
 @Slf4j
 @RestControllerAdvice
 public class GatewayExceptionHandler {
@@ -30,11 +28,11 @@ public class GatewayExceptionHandler {
     ResponseEntity<ApiErrorResponse> transportFailure(Exception failure, HttpServletRequest request,
         HttpServletResponse response) throws Exception {
         var scope = (HttpDeadlineScope) request.getAttribute(HttpDeadlineScope.ATTRIBUTE);
-        boolean timeout = (scope != null && scope.timedOut()) || causedBy(failure, SocketTimeoutException.class);
+        boolean timeout = TransportFailure.isTimeout(scope, failure);
         if (scope != null) {
             scope.close();
         }
-        if (response.isCommitted() || (!timeout && causedBy(failure, ClientAbortException.class))) {
+        if (response.isCommitted() || (!timeout && TransportFailure.causedBy(failure, ClientAbortException.class))) {
             throw failure;
         }
         response.reset();
@@ -83,14 +81,5 @@ public class GatewayExceptionHandler {
     private ApiErrorResponse body(GatewayErrorCode code, HttpServletRequest request) {
         return new ApiErrorResponse(new ApiErrorResponse.Error(code.getCode(), code.getMessage(), List.of(),
                 RequestIdResolver.getOrCreate(request)));
-    }
-
-    private boolean causedBy(Throwable failure, Class<? extends Throwable> type) {
-        for (Throwable current = failure; current != null; current = current.getCause()) {
-            if (type.isInstance(current)) {
-                return true;
-            }
-        }
-        return false;
     }
 }

@@ -1,23 +1,18 @@
 package io.github.returnaction.fitness.gateway.routing;
 
-import static org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher.withDefaults;
-
 import jakarta.servlet.http.HttpServletRequest;
-import java.util.List;
-import org.springframework.security.web.util.matcher.OrRequestMatcher;
+import org.jspecify.annotations.Nullable;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.stereotype.Component;
 
+/** Проверяет доступ по операции, выбранной до аутентификации. Без маршрута доступ закрыт. */
 @Component
 public final class RouteAccessPolicy {
 
-    private final RequestMatcher publicRequests;
-    private final RequestMatcher protectedRequests;
+    static final String ROUTE_ATTRIBUTE = GatewayRoute.class.getName();
 
-    public RouteAccessPolicy() {
-        publicRequests = matcherFor(RouteAccess.PUBLIC);
-        protectedRequests = matcherFor(RouteAccess.AUTHENTICATED);
-    }
+    private final RequestMatcher publicRequests = request -> matches(request, RouteAccess.PUBLIC);
+    private final RequestMatcher protectedRequests = request -> matches(request, RouteAccess.AUTHENTICATED);
 
     public RequestMatcher publicRequests() {
         return publicRequests;
@@ -27,17 +22,13 @@ public final class RouteAccessPolicy {
         return protectedRequests;
     }
 
-    public boolean requiresSessionVerification(HttpServletRequest request) {
-        return protectedRequests.matches(request);
+    /** Возвращает выбранную операцию или null для запросов вне каталога. */
+    public @Nullable GatewayRoute currentRoute(HttpServletRequest request) {
+        return (GatewayRoute) request.getAttribute(ROUTE_ATTRIBUTE);
     }
 
-    private static RequestMatcher matcherFor(RouteAccess access) {
-        var paths = withDefaults();
-        List<RequestMatcher> matchers = GatewayRouteCatalog.routes()
-                .stream()
-                .filter(definition -> definition.access() == access)
-                .map(definition -> (RequestMatcher) paths.matcher(definition.method(), definition.path()))
-                .toList();
-        return matchers.isEmpty() ? request -> false : new OrRequestMatcher(matchers);
+    private boolean matches(HttpServletRequest request, RouteAccess access) {
+        GatewayRoute route = currentRoute(request);
+        return route != null && route.access() == access;
     }
 }

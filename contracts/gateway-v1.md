@@ -17,6 +17,10 @@
 | GET /api/v1/coins/me | ES256 JWT + CheckSession ACTIVE | Тот же путь Coins |
 | GET /api/v1/coins/daily-reward/status | ES256 JWT + CheckSession ACTIVE | Тот же путь Coins |
 | POST /api/v1/coins/daily-reward/claims | ES256 JWT + CheckSession ACTIVE; Idempotency-Key проверяет Coins | Тот же путь Coins |
+| GET /api/v1/exercise-catalog | ES256 JWT + CheckSession ACTIVE | Exercise Catalog |
+| GET /api/v1/challenges | ES256 JWT + CheckSession ACTIVE | Доступные челленджи |
+| GET /api/v1/challenges/{challengeId} | ES256 JWT + CheckSession ACTIVE | Карточка челленджа |
+| POST /api/v1/challenges/{challengeId}/joins | ES256 JWT + CheckSession ACTIVE | Вступление в челлендж |
 | POST /api/v1/challenges | ES256 JWT + CheckSession ACTIVE, Idempotency-Key проверяет Challenge | Тот же путь Challenge (контракт 021) |
 | GET /api/v1/challenges/me | ES256 JWT + CheckSession ACTIVE | Тот же путь Challenge (контракт 026) |
 | GET /api/v1/challenges/me/tasks | ES256 JWT + CheckSession ACTIVE | Текущие задания игрока (контракт 028), без параметров |
@@ -24,19 +28,23 @@
 
 По [контракту Challenge](openapi/challenge-v1.yaml) POST возвращает 201 после публикации или 202 со ссылкой на операцию.
 По этой ссылке автор получает 200 с состоянием PENDING, SUCCEEDED или FAILED. Для чужого и неизвестного UUID ответ одинаковый — 404 operation_not_found.
-Подключение обоих маршрутов в работающем Gateway относится к T4-13.
+Ещё 14 операций Video Proof описаны [ниже](#проект-029-управление-записью).
 
 Пример: `POST /api/v1/auth/login`, `Content-Type: application/json`,
 `{"email":"test@example.com","password":"<password>"}`. Для logout-all:
 `Authorization: Bearer <accessToken>`, без тела. DTO и ответы Identity сохраняются.
-Параметры страницы `limit` и `cursor` разрешены для GET /api/v1/challenges и GET /api/v1/challenges/me.
+Для GET /api/v1/challenges и GET /api/v1/challenges/me разрешены одиночные параметры
+`limit` (20–100) и `cursor` (UUID с дефисами, регистр букв произвольный).
+Gateway отклоняет неверные, повторные и посторонние параметры с 400 `invalid_request`.
 Другие маршруты отклоняют query string (400). Неизвестный путь — 404, другой метод
 известного пути — 405 с Allow разрешённых методов (POST для auth; GET, PUT для /accounts/me;
 GET для /coins/me и /coins/daily-reward/status; POST для /coins/daily-reward/claims). Recovery, JWKS, actuator и gRPC наружу
 не маршрутизируются. Собственный Actuator Gateway принимает разрешённые GET на том же HTTP-порту только через loopback.
 
-Gateway передаёт только Content-Type, Accept, Authorization, Idempotency-Key,
+Gateway передаёт Content-Type, Accept, Authorization для защищённых операций, Idempotency-Key,
 сгенерированный Gateway X-Request-Id и X-Forwarded-For из TCP peer.
+Для GET карточки челленджа и подготовки задания Gateway сам задаёт `X-Request-Deadline-Millis`.
+Правила передачи заголовков устройства приведены в разделе Video Proof.
 Gateway всегда создаёт новый UUID; клиентский X-Request-Id игнорируется, даже корректный. Клиентские user/role,
 Cookie, Forwarded и X-Forwarded-* не являются доверенным контекстом.
 Identity доверяет X-Forwarded-For только от настроенного IP Gateway.
@@ -82,7 +90,7 @@ JWKS загружается при старте из конфигурации; �
 
 CheckSession выполняется каждый раз, без кеша и без автоматических повторов,
 по mTLS с URI SAN `spiffe://fitness.local/gateway-service`; deadline — остаток общего бюджета запроса Gateway (7s).
-Соединение инициируется при запуске; отсутствие Identity не отключает защиту.
+Общий gRPC-канал создаётся при запуске. При недоступности Identity защищённые запросы отклоняются.
 INVALID — 401 invalid_access_token; сбой/неизвестный ответ — 503 identity_unavailable.
 Проверка до подтверждения logout может разрешить уже начатый запрос.
 
@@ -90,8 +98,8 @@ INVALID — 401 invalid_access_token; сбой/неизвестный ответ
 При deadline HTTP-вызов отменяется; до начала ответа возвращается 504,
 после начала — соединение закрывается. Регистрация при необходимости повторяется
 клиентом с тем же Idempotency-Key. Автоматических повторов Gateway нет.
-Прежние проектные значения rate limit, размера тела и HTTP timeout 15s
-не являются описанием текущей реализации; актуальная конфигурация — в
+Gateway ограничивает размер тела только для Video Proof. Собственного ограничения частоты
+запросов сейчас нет. Общий срок задан в
 [application.yaml](../services/gateway-service/src/main/resources/application.yaml).
 
 HTTP transport failure — 502 upstream_unavailable, timeout — 504 upstream_timeout.
@@ -99,20 +107,23 @@ HTTP transport failure — 502 upstream_unavailable, timeout — 504 upstream_ti
 "details":[],"requestId":"<uuid>"}}`, Cache-Control: no-store и X-Request-Id.
 401 содержит WWW-Authenticate: Bearer. Непредвиденная ошибка — 500 internal_error
 без исходного исключения. Изменяющие запросы, включая refresh, не повторяются.
-Общие коды используют сообщения Identity без изменений:
+Сообщения Gateway приведены в таблице.
 
 | Код | message |
 | --- | --- |
 | invalid_request | Check the request format. |
 | invalid_access_token | Authentication required. |
 | method_not_allowed | HTTP method is not supported. |
-| rate_limited | Try again later. |
 | identity_unavailable | Identity service is unavailable. |
 | internal_error | Unexpected server error. |
+| not_found | Resource not found. |
+| request_too_large | Request body is too large. |
+| upstream_unavailable | Service is unavailable. |
+| upstream_timeout | Service response timed out. |
+| access_denied | Access denied. |
+| unsupported_media_type | Content type is not supported. |
 
-Для собственных ошибок маршрутизации/транспорта Gateway (`not_found`,
-`payload_too_large`, `upstream_unavailable`, `upstream_timeout`) сообщение —
-`Request could not be completed.`. `details` ошибок Gateway — пустой массив.
+Для ошибок Gateway поле `details` содержит пустой массив.
 
 Ответ Identity сохраняется, включая 403 и 503. Redirect автоматически не выполняется.
 
@@ -135,7 +146,7 @@ HTTP transport failure — 502 upstream_unavailable, timeout — 504 upstream_ti
 
 | HTTP | Gateway | Video Proof |
 | --- | --- | --- |
-| 429 | `rate_limited` | `registration_rate_limit_exceeded` для операций 2 и 3, `rate_limit_exceeded` для остальных |
+| 429 | `rate_limited` (зарезервировано) | `registration_rate_limit_exceeded` для операций 2 и 3, `rate_limit_exceeded` для остальных |
 | 503 | `identity_unavailable` | `service_unavailable` для всех операций, также `attestation_unavailable` для операции 3 |
 
 Для `registration_rate_limit_exceeded` Video Proof обязательно передаёт Retry-After

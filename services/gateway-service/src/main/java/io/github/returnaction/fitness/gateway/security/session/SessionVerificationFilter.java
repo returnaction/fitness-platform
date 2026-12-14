@@ -3,6 +3,7 @@ package io.github.returnaction.fitness.gateway.security.session;
 import io.github.returnaction.fitness.gateway.error.GatewayErrorCode;
 import io.github.returnaction.fitness.gateway.error.GatewayErrorWriter;
 import io.github.returnaction.fitness.gateway.error.SecurityErrorHandler;
+import io.github.returnaction.fitness.gateway.request.RequestIdResolver;
 import io.github.returnaction.fitness.gateway.routing.RouteAccessPolicy;
 import io.github.returnaction.fitness.gateway.timeout.RequestDeadlineFilter;
 import jakarta.servlet.FilterChain;
@@ -10,7 +11,6 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
-import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -29,7 +29,7 @@ public final class SessionVerificationFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !accessPolicy.requiresSessionVerification(request);
+        return !accessPolicy.protectedRequests().matches(request);
     }
 
     @Override
@@ -40,31 +40,16 @@ public final class SessionVerificationFilter extends OncePerRequestFilter {
             rejectAuthentication(request, response);
             return;
         }
-        UUID userId;
-        UUID sessionId;
         var token = jwtAuth.getToken();
-        String subject = token.getSubject();
-        String sid = token.getClaimAsString("sid");
-        if (subject == null || sid == null) {
-            rejectAuthentication(request, response);
-            return;
-        }
-        try {
-            userId = UUID.fromString(subject);
-            sessionId = UUID.fromString(sid);
-        } catch (IllegalArgumentException exception) {
-            rejectAuthentication(request, response);
-            return;
-        }
-        UUID requestId = requireRequestId(request);
+        String requestId = RequestIdResolver.getOrCreate(request);
         final boolean active;
         try {
-            active = sessionClient.isActive(userId, sessionId, requestId,
+            active = sessionClient.isActive(token.getSubject(), token.getClaimAsString("sid"), requestId,
                     RequestDeadlineFilter.requireDeadline(request));
         } catch (SessionVerificationUnavailableException exception) {
             SecurityContextHolder.clearContext();
             errorWriter.write(response, HttpServletResponse.SC_SERVICE_UNAVAILABLE,
-                    GatewayErrorCode.IDENTITY_UNAVAILABLE, requestId.toString());
+                    GatewayErrorCode.IDENTITY_UNAVAILABLE, requestId);
             return;
         }
         if (!active) {
@@ -78,17 +63,5 @@ public final class SessionVerificationFilter extends OncePerRequestFilter {
         HttpServletResponse response) throws IOException, ServletException {
         SecurityContextHolder.clearContext();
         securityErrors.commence(request, response, new BadCredentialsException("Invalid access token"));
-    }
-
-    private static UUID requireRequestId(HttpServletRequest request) {
-        Object value = request.getAttribute("request_id");
-        if (!(value instanceof String text)) {
-            throw new IllegalStateException("RequestIdFilter must set request_id as a string before security filters");
-        }
-        try {
-            return UUID.fromString(text);
-        } catch (IllegalArgumentException exception) {
-            throw new IllegalStateException("RequestIdFilter must provide a valid request_id", exception);
-        }
     }
 }

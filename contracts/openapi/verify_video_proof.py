@@ -42,7 +42,7 @@ def validator(media):
 def check_errors(number, op, policy):
     """The public route must accept both Gateway and Video Proof errors."""
     registration = number in (2, 3)
-    gateway_errors = {**policy["errors"], "413": policy["video-proof"]["body-limit-error"]}
+    gateway_errors = {**policy["errors"], **policy["reserved-errors"], "413": policy["video-proof"]["body-limit-error"]}
     codes = {
         "413": set(),  # Только Gateway.
         "429": {"registration_rate_limit_exceeded" if registration else "rate_limit_exceeded"},
@@ -78,7 +78,10 @@ def check_operations():
     assert set(paths) == {p for p in gateway["paths"] if p.startswith(PREFIX + "/")}
     assert set(paths) <= set(policy["protected-paths"])
     assert policy["video-proof"]["preserve-body-bytes"]
-    assert policy["max-body-bytes"] == 16384
+    assert policy["request-deadline-milliseconds"] == 7000
+    assert policy["video-proof"]["max-body-bytes"] == 16384
+    assert policy["rate-limiting-enabled"] is False
+    assert policy["reserved-errors"]["429"] == "rate_limited"
     assert policy["video-proof"]["body-limit-error"] == "request_too_large"
     assert policy["video-proof"]["body-limit-overrides"][PREFIX + "/devices"]["max-body-bytes"] == 65536
     operations = {}
