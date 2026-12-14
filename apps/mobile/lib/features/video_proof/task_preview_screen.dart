@@ -251,6 +251,17 @@ class _TaskPreviewScreenState extends State<TaskPreviewScreen>
         ),
       ],
       CaptureStage.authorizing => [const Text('Checking task access…')],
+      CaptureStage.retryAuthorization => [
+        const Text('Connection lost. Retry the same recording request.'),
+        FilledButton(
+          onPressed: capture.start,
+          child: const Text('Retry start'),
+        ),
+        TextButton(
+          onPressed: () => capture.stop('USER_CANCELLED'),
+          child: const Text('Cancel'),
+        ),
+      ],
       CaptureStage.opening => [const Text('Starting camera and microphone…')],
       CaptureStage.waiting => [const Text('Getting the first action…')],
       CaptureStage.initial || CaptureStage.confirming => [

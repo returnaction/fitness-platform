@@ -40,6 +40,10 @@ public class CaptureAttemptService {
         if (replay.isPresent()) {
             return transactions.replay(request, replay.get());
         }
+        // После отмены на телефоне потерянный ответ можно только прочитать.
+        if (Boolean.TRUE.equals(request.replayOnly())) {
+            throw new CaptureException("capture_attempt_not_found");
+        }
         RegisteredDevice device = devices.findByIdAndUserId(request.deviceId(), userId)
             .orElseThrow(() -> new CaptureException("device_not_found"));
         access.requireActive(device.getStatus(), device.getAttestationMode());

@@ -271,7 +271,8 @@ components:
           deadlineAt, при достижении дедлайна приоритет у task_deadline_passed. В STRICT для регистрации LOCAL вернуть
           device_registration_required. Один игрок и ключ с теми же taskId и deviceId получают ту же попытку с текущим
           состоянием и исходными настройками без нового допуска. Срок запуска — минимум из дедлайна и времени создания
-          плюс cameraStartTimeoutSeconds.
+          плюс cameraStartTimeoutSeconds. При replayOnly=true только прочитать результат команды.
+          Если попытки нет, вернуть 404 capture_attempt_not_found без допуска и создания.
         security: [{BearerAccess: []}]
         parameters:
           - {$ref: '#/components/parameters/IdempotencyKey'}
@@ -355,14 +356,14 @@ components:
           '400': {$ref: '#/components/responses/InvalidRequest'}
           '401': {$ref: '#/components/responses/InvalidAccessToken'}
           '404':
-            description: device_not_found, task_not_found.
+            description: device_not_found, task_not_found, capture_attempt_not_found.
             headers:
               Cache-Control: {$ref: '#/components/headers/NoStore'}
             content:
               application/json:
                 schema:
                   $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
-                  properties: {error: {properties: {code: {enum: [device_not_found, task_not_found]}}}}
+                  properties: {error: {properties: {code: {enum: [device_not_found, task_not_found, capture_attempt_not_found]}}}}
           '409':
             description: device_revoked, device_registration_required, capture_already_active, submission_already_exists, insufficient_time_to_start, task_deadline_passed, task_unavailable, idempotency_conflict.
             headers:
@@ -1377,6 +1378,10 @@ components:
       properties:
         taskId: {type: string, format: uuid}
         deviceId: {type: string, format: uuid}
+        replayOnly:
+          type: boolean
+          default: false
+          description: Только сверка по исходному ключу после ухода с экрана или отмены.
     CaptureAttemptResponse:
       type: object
       additionalProperties: false

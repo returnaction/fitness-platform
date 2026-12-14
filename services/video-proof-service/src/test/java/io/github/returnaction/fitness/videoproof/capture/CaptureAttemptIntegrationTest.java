@@ -408,6 +408,45 @@ class CaptureAttemptIntegrationTest {
     }
 
     @Test
+    void replayOnlyNeverCreatesAnAttemptAfterCancellation() throws Exception {
+        Map<String, Object> lookup = Map.of("taskId", task, "deviceId", device, "replayOnly", true);
+        error(post(request("").header("Idempotency-Key", operation.toString()), lookup), 404, "capture_attempt_not_found");
+        verifyNoInteractions(challenge);
+        assertSql(1);
+
+        UUID id = authorize();
+        when(clock.instant()).thenReturn(NOW.plusSeconds(7));
+        JsonNode replay = expect(post(request("").header("Idempotency-Key", operation.toString()), lookup), 200);
+        assertSql(1);
+        assertThat(replay.get("attemptId").asString()).isEqualTo(id.toString());
+        assertThat(replay.get("cameraStartDeadlineAt").asString()).isEqualTo(NOW.plusSeconds(30).toString());
+        verify(challenge).checkTaskAccess(user, task, null);
+        expect(abort(id, "USER_CANCELLED"), 200);
+    }
+
+    @Test
+    void rejectsNumericAbortReasonEvenWithValidCancellationSignature() throws Exception {
+        UUID id = authorize();
+        String signature = sign("VIDEO_PROOF_ABORT_V1", id, null, "USER_CANCELLED");
+        error(post(request("/" + id + "/abort"), Map.of("reason", 0, "signature", signature)),
+            400, "invalid_request");
+        assertThat(expect(status(id), 200).get("state").asString()).isEqualTo("AUTHORIZED");
+        assertThat(expect(abort(id, "USER_CANCELLED"), 200).get("state").asString()).isEqualTo("ABORTED");
+    }
+
+    @Test
+    void earlyDeadlineReportLeavesCaptureOpenForReconciliation() throws Exception {
+        UUID id = authorize();
+        when(clock.instant()).thenReturn(NOW.plusSeconds(29));
+        expect(start(id), 200);
+        when(clock.instant()).thenReturn(NOW.plusSeconds(58));
+        error(abort(id, "TASK_DEADLINE_PASSED"), 409, "invalid_capture_state");
+        assertThat(expect(status(id), 200).get("state").asString()).isEqualTo("CAPTURING");
+        JsonNode failed = expect(abort(id, "CAMERA_INTERRUPTED"), 200);
+        assertThat(failed.get("failureCode").asString()).isEqualTo("CAMERA_INTERRUPTED");
+    }
+
+    @Test
     void deadlineBeatsCancellationAndRevocationAllowsOnlyRead() throws Exception {
         UUID id = authorize();
         when(clock.instant()).thenReturn(NOW.plusSeconds(60));

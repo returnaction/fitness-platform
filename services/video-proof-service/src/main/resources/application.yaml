@@ -9,6 +9,9 @@ spring:
   jackson:
     deserialization:
       fail-on-unknown-properties: true
+    datatype:
+      enum:
+        fail-on-numbers-for-enums: true
 
   datasource:
     url: ${DATABASE_URL}

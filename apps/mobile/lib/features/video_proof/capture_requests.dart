@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 
@@ -92,6 +94,11 @@ enum CaptureAction {
 
 typedef InitialPrompt = ({String id, CaptureAction action});
 
+bool isTemporaryCaptureError(Object error) =>
+    error is IdentityNetworkException ||
+    error is TimeoutException ||
+    error is IdentityApiException && (error.statusCode ?? 0) >= 500;
+
 class CaptureRequests {
   CaptureRequests(
     this.auth,
@@ -113,14 +120,45 @@ class CaptureRequests {
   bool get current => auth.sessionGeneration == _generation;
 
   Future<CaptureAttempt> create(String key, {void Function()? onSend}) async {
+    final response = await _requestAttempt(key, onSend: onSend);
+    if (response.status != 201 && response.status != 200) {
+      throw const FormatException('Unexpected capture status.');
+    }
+    if (response.body['state'] != 'AUTHORIZED') {
+      throw const RegistrationPreparationException(
+        'This recording cannot be started again.',
+      );
+    }
+    return CaptureAttempt.fromJson(response.body);
+  }
+
+  // A normal POST could create a recording after the user has left.
+  Future<String?> findAuthorization(String key) async {
+    final response = await _requestAttempt(key, replayOnly: true);
+    if (response.status != 200) {
+      throw const FormatException('Unexpected replay status.');
+    }
+    return response.body['state'] == 'AUTHORIZED'
+        ? _id(response.body['attemptId'])
+        : null;
+  }
+
+  Future<_Response> _requestAttempt(
+    String key, {
+    void Function()? onSend,
+    bool replayOnly = false,
+  }) async {
     auth.checkSession(_generation);
-    final _Response response;
     try {
-      response = await auth.authenticatedRequest((token) {
+      return await auth.authenticatedRequest((token) {
         onSend?.call();
         return _api.postWithStatus(
           _path,
-          data: {'taskId': taskId, 'deviceId': device.deviceId},
+          data: {
+            'taskId': taskId,
+            'deviceId': device.deviceId,
+            if (replayOnly) 'replayOnly': true,
+          },
           headers: {'Authorization': 'Bearer $token', 'Idempotency-Key': key},
         );
       });
@@ -136,15 +174,6 @@ class CaptureRequests {
       }
       rethrow;
     }
-    if (response.status != 201 && response.status != 200) {
-      throw const FormatException('Unexpected capture status.');
-    }
-    if (response.body['state'] != 'AUTHORIZED') {
-      throw const RegistrationPreparationException(
-        'This recording cannot be started again.',
-      );
-    }
-    return CaptureAttempt.fromJson(response.body);
   }
 
   Future<_Response> _signed(
@@ -236,19 +265,19 @@ class CaptureRequests {
     _time(body['completedAt']);
   }
 
-  Future<bool> isOpen(String id) async {
+  Future<String?> openState(String id) async {
     final body = _checked(await _signed('get', id), id);
     if (body['taskId'] != taskId) {
       throw const FormatException('Mismatched task.');
     }
     _time(body['taskDeadlineAt']);
     return switch (body['state']) {
-      'AUTHORIZED' || 'CAPTURING' => true,
+      'AUTHORIZED' || 'CAPTURING' => body['state'] as String,
       'SEALED' ||
       'UPLOAD_STARTED' ||
       'COMPLETED' ||
       'ABORTED' ||
-      'FAILED' => false,
+      'FAILED' => null,
       _ => throw const FormatException('Invalid capture state.'),
     };
   }

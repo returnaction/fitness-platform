@@ -89,6 +89,7 @@ class _Api extends Fake implements IdentityApiClient {
   final reasons = <String>[];
   final settings = {..._settings};
   Future<_Response> Function()? create;
+  Future<_Response> Function()? lookup;
   Future<_Response> Function()? start;
   Future<_Response> Function()? complete;
   bool offline = false;
@@ -119,9 +120,17 @@ class _Api extends Fake implements IdentityApiClient {
   }) async {
     expectSync(headers!['Authorization'], 'Bearer fixture');
     if (path == _path) {
-      calls.add('create');
-      expectSync(data, {'taskId': _task, 'deviceId': _device});
+      final replayOnly = data is Map && data['replayOnly'] == true;
+      calls.add(replayOnly ? 'lookup' : 'create');
+      expectSync(data, {
+        'taskId': _task,
+        'deviceId': _device,
+        if (replayOnly) 'replayOnly': true,
+      });
       keys.add(headers['Idempotency-Key']!);
+      if (replayOnly) {
+        return lookup == null ? created(status: 200) : await lookup!();
+      }
       return create == null ? created() : await create!();
     }
     expectSync(headers.containsKey('Idempotency-Key'), isFalse);
@@ -141,6 +150,7 @@ class _Api extends Fake implements IdentityApiClient {
     reasons.add(reason);
     expectSync(data, {'signature': 'signed-abort', 'reason': reason});
     if (abortError case final code?) {
+      abortError = null;
       throw IdentityApiException(statusCode: 409, code: code, message: '');
     }
     return (
@@ -290,6 +300,179 @@ void main() {
       expect(native, ['beginCapture', 'initialReceived']);
       controller.dispose();
       await tester.pump();
+    },
+  );
+
+  testWidgets('T010 Gateway 504 recovers the saved attempt with the same key', (
+    tester,
+  ) async {
+    api.create = () async {
+      if (api.keys.length == 1) {
+        throw const IdentityApiException(
+          statusCode: 504,
+          code: 'gateway_timeout',
+          message: '',
+        );
+      }
+      return api.created(status: 200);
+    };
+    await start(tester);
+    expect(api.calls, ['create', 'create', 'start']);
+    expect(api.keys.toSet(), hasLength(1));
+    expect(controller.stage, CaptureStage.initial);
+    expect(native, ['beginCapture', 'initialReceived']);
+    controller.dispose();
+    await tester.pump();
+  });
+
+  testWidgets('T010 two lost replies allow manual replay below one minute', (
+    tester,
+  ) async {
+    api.create = () async => throw const IdentityNetworkException();
+    await start(tester);
+    expect(controller.stage, CaptureStage.retryAuthorization);
+    expect(api.calls, ['create', 'create']);
+    expect(native, isEmpty);
+    await tester.pump(const Duration(seconds: 7));
+    api.create = () async =>
+        api.created(status: 200, now: '2026-12-13T16:04:07Z');
+    expectedStartMs = 23000;
+    expectedTaskMs = 53000;
+    controller.start();
+    controller.start();
+    await tester.pump();
+    expect(api.calls, ['create', 'create', 'create', 'start']);
+    expect(api.keys.toSet(), hasLength(1));
+    expect(native, ['beginCapture', 'initialReceived']);
+    controller.dispose();
+    await tester.pump();
+  });
+
+  testWidgets(
+    'T010 cancellation during lost create only looks up the original attempt',
+    (tester) async {
+      final lost = Completer<_Response>();
+      api.create = () => lost.future;
+      await start(tester);
+      controller.stop('USER_CANCELLED');
+      controller.dispose();
+      lost.completeError(const IdentityNetworkException());
+      await tester.pump();
+      expect(api.calls, ['create', 'lookup', 'abort']);
+      expect(api.keys.toSet(), hasLength(1));
+      expect(api.reasons, ['USER_CANCELLED']);
+      expect(native, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'T010 offline exit retains lookup for the same session and no missing attempt is created',
+    (tester) async {
+      api.create = () async => throw const IdentityNetworkException();
+      api.lookup = () async => throw const IdentityNetworkException();
+      await start(tester);
+      controller.interrupt('APP_BACKGROUNDED');
+      controller.dispose();
+      await tester.pump();
+      api.lookup = () async => throw const IdentityApiException(
+        statusCode: 404,
+        code: 'capture_attempt_not_found',
+        message: '',
+      );
+      await recovery.resume(_task);
+      await recovery.resume(_task);
+      expect(api.calls, ['create', 'create', 'lookup', 'lookup']);
+      expect(api.keys.toSet(), hasLength(1));
+      expect(api.reasons, isEmpty);
+      expect(native, isEmpty);
+    },
+  );
+
+  testWidgets('T010 previous player cannot replay a pending create', (
+    tester,
+  ) async {
+    api.create = () async => throw const IdentityNetworkException();
+    await start(tester);
+    auth.sessionGeneration++;
+    await controller.start();
+    controller.dispose();
+    await tester.pump();
+    await recovery.resume(_task);
+    expect(api.calls, ['create', 'create']);
+    expect(native, isEmpty);
+  });
+
+  for (final state in ['CAPTURING', 'AUTHORIZED', 'FAILED']) {
+    testWidgets('T010 deadline disagreement reads $state before deciding', (
+      tester,
+    ) async {
+      api.settings['networkTimeoutSeconds'] = 90;
+      api.abortError = 'invalid_capture_state';
+      api.state = state;
+      await start(tester);
+      await tester.pump(const Duration(seconds: 60));
+      expect(controller.stopped, isTrue);
+      expect(controller.notice!.blockStart, isFalse);
+      expect(controller.notice!.refreshTasks, isTrue);
+      expect(controller.notice!.message, isNot(contains('expired')));
+      expect(native.last, 'stopCapture');
+      expect(api.calls, [
+        'create',
+        'start',
+        'abort',
+        'get',
+        if (state != 'FAILED') 'abort',
+      ]);
+      expect(api.reasons, [
+        'TASK_DEADLINE_PASSED',
+        if (state == 'CAPTURING') 'CAMERA_INTERRUPTED',
+        if (state == 'AUTHORIZED') 'CAMERA_START_FAILED',
+      ]);
+      await recovery.resume(_task);
+      expect(signedReads, 1);
+      controller.dispose();
+    });
+  }
+
+  testWidgets(
+    'T010 restored connection closes only the abandoned authorization',
+    (tester) async {
+      api.create = () async => throw TimeoutException('lost reply');
+      api.lookup = () async => throw const IdentityNetworkException();
+      await start(tester);
+      controller.stop('USER_CANCELLED');
+      controller.dispose();
+      await tester.pump();
+      api.lookup = () async => api.created(status: 200);
+      api.state = 'AUTHORIZED';
+      await recovery.resume(_task);
+      await recovery.resume(_task);
+      expect(api.calls, [
+        'create',
+        'create',
+        'lookup',
+        'lookup',
+        'get',
+        'abort',
+      ]);
+      expect(api.keys.toSet(), hasLength(1));
+      expect(api.reasons, ['USER_CANCELLED']);
+      expect(native, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'T010 Android deadline signal also reconciles without restarting',
+    (tester) async {
+      await start(tester);
+      api.abortError = 'invalid_capture_state';
+      controller.interrupt('TASK_DEADLINE_PASSED');
+      await tester.pump();
+      expect(api.calls, ['create', 'start', 'abort', 'get', 'abort']);
+      expect(api.reasons, ['TASK_DEADLINE_PASSED', 'CAMERA_INTERRUPTED']);
+      expect(controller.notice!.blockStart, isFalse);
+      expect(native, ['beginCapture', 'initialReceived', 'stopCapture']);
+      controller.dispose();
     },
   );
 
@@ -760,10 +943,19 @@ void main() {
       );
       await tester.tap(find.text('Open'));
       await tester.pumpAndSettle();
+      api.create = () async => throw const IdentityNetworkException();
       final button = find.text('Start recording');
       await tester.ensureVisible(button);
       await tester.tap(button);
       await tester.pumpAndSettle();
+      expect(native, ['start']);
+      expect(find.text('Cancel'), findsOneWidget);
+      api.create = () async => api.created(status: 200);
+      final retry = find.text('Retry start');
+      await tester.ensureVisible(retry);
+      await tester.tap(retry);
+      await tester.pumpAndSettle();
+      expect(api.keys.toSet(), hasLength(1));
       expect(find.text('Blink twice'), findsOneWidget);
       final done = find.text('Done');
       await tester.ensureVisible(done);

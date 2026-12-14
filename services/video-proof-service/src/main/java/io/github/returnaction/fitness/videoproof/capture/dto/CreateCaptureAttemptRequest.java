@@ -8,6 +8,7 @@ import tools.jackson.databind.annotation.JsonDeserialize;
 /** Игрок определяется по сессии, турнир и срок возвращает Challenge. */
 public record CreateCaptureAttemptRequest(
     @NotNull @JsonDeserialize(using = ChallengeIdDeserializer.class) UUID taskId,
-    @NotNull @JsonDeserialize(using = ChallengeIdDeserializer.class) UUID deviceId
+    @NotNull @JsonDeserialize(using = ChallengeIdDeserializer.class) UUID deviceId,
+    Boolean replayOnly
 ) {
 }

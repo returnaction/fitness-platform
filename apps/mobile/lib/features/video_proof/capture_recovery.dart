@@ -15,14 +15,24 @@ class CaptureRecovery {
     String id,
     String reason, {
     required bool verify,
-  }) async {
-    if (!api.current) return;
-    final entry = _Interruption(api, id, reason);
-    _pending[api.taskId] = entry;
+  }) => _remember(_Interruption(api, reason, () async => id), verify);
+
+  Future<void> abandonCreation(
+    CaptureRequests api,
+    String key,
+    String reason,
+  ) => _remember(
+    _Interruption(api, reason, () => api.findAuthorization(key)),
+    false,
+  );
+
+  Future<void> _remember(_Interruption entry, bool verify) async {
+    if (!entry.api.current) return;
+    _pending[entry.api.taskId] = entry;
     try {
       await _resolve(entry, verify);
     } catch (_) {
-      // Unknown outcome. Retry signed GET when this task is opened again.
+      // An offline lookup or abort is resumed on the next visit to this task.
     }
   }
 
@@ -62,25 +72,33 @@ class CaptureRecovery {
 
   Future<void> _reconcile(_Interruption entry, bool verify) async {
     final api = entry.api;
-    final id = entry.id;
-    if (!verify || await api.isOpen(id)) {
-      try {
-        await api.abort(id, entry.reason);
-      } catch (error) {
-        if (error is IdentityNetworkException ||
-            error is IdentityApiException && (error.statusCode ?? 0) >= 500) {
-          if (await api.isOpen(id)) await api.abort(id, entry.reason);
-        } else {
-          rethrow;
-        }
-      }
+    final id = await entry.attemptId();
+    if (id == null) return;
+    if (verify && await api.openState(id) == null) return;
+    try {
+      await api.abort(id, entry.reason);
+    } catch (error) {
+      final earlyDeadline =
+          entry.reason == 'TASK_DEADLINE_PASSED' &&
+          error is IdentityApiException &&
+          error.statusCode == 409 &&
+          error.code == 'invalid_capture_state';
+      if (!earlyDeadline && !isTemporaryCaptureError(error)) rethrow;
+      final state = await api.openState(id);
+      if (state == null) return;
+      // The phone has already released both streams. The server decides
+      // whether the deadline has passed when committing this interruption.
+      final interruption = state == 'AUTHORIZED'
+          ? 'CAMERA_START_FAILED'
+          : 'CAMERA_INTERRUPTED';
+      await api.abort(id, earlyDeadline ? interruption : entry.reason);
     }
   }
 }
 
 class _Interruption {
-  _Interruption(this.api, this.id, this.reason);
+  _Interruption(this.api, this.reason, this.attemptId);
   final CaptureRequests api;
-  final String id;
+  final Future<String?> Function() attemptId;
   final String reason;
 }

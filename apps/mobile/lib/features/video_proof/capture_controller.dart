@@ -12,6 +12,7 @@ import 'task_preparation.dart';
 enum CaptureStage {
   preview,
   authorizing,
+  retryAuthorization,
   opening,
   waiting,
   initial,
@@ -31,6 +32,8 @@ class CaptureController extends ChangeNotifier {
   TaskNotice? notice;
   MethodChannel? _camera;
   CaptureAttempt? _attempt;
+  // A controller owns one recording request, including all of its retries.
+  late final String _creationKey = const Uuid().v4();
   Timer? _timer;
   void Function()? _cancelRetry;
   Duration? _startBy;
@@ -79,27 +82,16 @@ class CaptureController extends ChangeNotifier {
   }
 
   Future<void> start() async {
-    if (!canStart || _camera == null) return;
+    if (_camera == null) return;
+    if (!canStart && stage != CaptureStage.retryAuthorization) return;
     _timer?.cancel();
     _show(CaptureStage.authorizing);
-    final key = const Uuid().v4();
     try {
-      CaptureAttempt attempt;
       late Duration sentAt;
-      Future<CaptureAttempt> create() => api.create(
-        key,
-        onSend: () {
-          if (stopped) throw const CaptureStopped();
-          sentAt = _now;
-        },
-      );
-      try {
-        attempt = await create();
-      } on IdentityNetworkException {
-        if (stopped || !api.current) return;
-        // A lost 201 can only be recovered with the original command.
-        attempt = await create();
-      }
+      final attempt = await _authorize(() {
+        if (stopped) throw const CaptureStopped();
+        sentAt = _now;
+      });
       if (!api.current) return stop('APP_BACKGROUNDED');
       if (stopped) {
         unawaited(recovery.interrupt(api, attempt.id, _reason, verify: false));
@@ -137,8 +129,16 @@ class CaptureController extends ChangeNotifier {
       prompt = result;
       _show(CaptureStage.initial);
     } catch (error) {
+      if (stopped &&
+          _attempt == null &&
+          (isTemporaryCaptureError(error) || error is CaptureStopped)) {
+        unawaited(recovery.abandonCreation(api, _creationKey, _reason));
+        return;
+      }
       if (stopped) return;
-      if (_attempt == null) {
+      if (_attempt == null && api.current && isTemporaryCaptureError(error)) {
+        _show(CaptureStage.retryAuthorization);
+      } else if (_attempt == null) {
         stop('CAMERA_START_FAILED', message: _denied(error));
       } else if (error is PlatformException) {
         interrupt(error.code);
@@ -149,6 +149,15 @@ class CaptureController extends ChangeNotifier {
           verify: _sentStart,
         );
       }
+    }
+  }
+
+  Future<CaptureAttempt> _authorize(void Function() onSend) async {
+    try {
+      return await api.create(_creationKey, onSend: onSend);
+    } catch (error) {
+      if (!isTemporaryCaptureError(error) || stopped || !api.current) rethrow;
+      return api.create(_creationKey, onSend: onSend);
     }
   }
 
@@ -191,11 +200,7 @@ class CaptureController extends ChangeNotifier {
         if (!result.isCompleted) result.complete(value);
       } catch (error) {
         if (result.isCompleted) return;
-        final transient =
-            error is IdentityNetworkException ||
-            error is TimeoutException ||
-            error is IdentityApiException && (error.statusCode ?? 0) >= 500;
-        if (!transient) {
+        if (!isTemporaryCaptureError(error)) {
           result.completeError(error);
         } else if (next.isActive) {
           next.cancel();
@@ -223,14 +228,7 @@ class CaptureController extends ChangeNotifier {
     final settings = _attempt!.settings;
     final started = _started;
     if (now >= _taskEnd!) {
-      stop(
-        'TASK_DEADLINE_PASSED',
-        message: const TaskNotice(
-          'This task has expired.',
-          blockStart: true,
-          refreshTasks: true,
-        ),
-      );
+      interrupt('TASK_DEADLINE_PASSED');
     } else if (!_sentStart && now >= _startBy!) {
       stop(
         'CAMERA_START_FAILED',
@@ -302,7 +300,7 @@ class CaptureController extends ChangeNotifier {
         message: TaskNotice(
           code == 'CAPTURE_TIMEOUT'
               ? 'Recording time is up.'
-              : 'This task has expired.',
+              : 'Recording stopped. Checking task status.',
           refreshTasks: code == 'TASK_DEADLINE_PASSED',
         ),
       );
@@ -340,7 +338,9 @@ class CaptureController extends ChangeNotifier {
     _cancelRetry?.call();
     _reason = reason;
     final attempt = _attempt;
-    if (attempt != null) {
+    if (stage == CaptureStage.retryAuthorization) {
+      unawaited(recovery.abandonCreation(api, _creationKey, reason));
+    } else if (attempt != null) {
       unawaited(_stopCamera());
       unawaited(recovery.interrupt(api, attempt.id, reason, verify: verify));
     }
