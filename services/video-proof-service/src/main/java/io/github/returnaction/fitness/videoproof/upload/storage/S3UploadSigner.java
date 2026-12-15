@@ -5,7 +5,6 @@ import static software.amazon.awssdk.http.auth.aws.signer.AwsV4FamilyHttpSigner.
 import io.github.returnaction.fitness.videoproof.capture.exception.CaptureException;
 import io.github.returnaction.fitness.videoproof.upload.configuration.S3Properties;
 import java.io.IOException;
-import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
@@ -33,20 +32,23 @@ public final class S3UploadSigner {
 
     public S3UploadSigner(S3Properties properties) throws IOException {
         this.properties = properties;
-        URI endpoint = properties.presignEndpoint();
-        this.baseUrl = properties.pathStyle()
-            ? endpoint + "/" + properties.bucket()
-            : endpoint.getScheme() + "://" + properties.bucket() + "." + endpoint.getAuthority();
+        this.baseUrl = properties.bucketUrl(properties.presignEndpoint());
         this.credentials = loadCredentials(properties);
     }
 
-    private static AwsCredentialsIdentity loadCredentials(S3Properties properties) throws IOException {
+    static AwsCredentialsIdentity loadCredentials(S3Properties properties) throws IOException {
         if (properties.accessKeyFile().isBlank() && properties.secretKeyFile().isBlank()) {
             return null;
         }
         String access = Files.readString(Path.of(properties.accessKeyFile())).strip();
         String secret = Files.readString(Path.of(properties.secretKeyFile())).strip();
         return AwsCredentialsIdentity.create(access, secret);
+    }
+
+    /** Один путь для выдачи ссылки, поиска истории и проверки версии. */
+    static String objectKey(UUID submissionId, int partNumber) {
+        String suffix = partNumber == -1 ? "init.mp4" : String.format(Locale.ROOT, "parts/%05d.m4s", partNumber);
+        return "v1/submissions/" + submissionId + "/" + suffix;
     }
 
     /** SigV4 задаёт начало и длительность целыми секундами. Не округляем срок вверх. */
@@ -59,8 +61,7 @@ public final class S3UploadSigner {
         }
 
         boolean init = partNumber == -1;
-        String suffix = init ? "init.mp4" : String.format(Locale.ROOT, "parts/%05d.m4s", partNumber);
-        String url = baseUrl + "/v1/submissions/" + submissionId + "/" + suffix;
+        String url = baseUrl + "/" + objectKey(submissionId, partNumber);
         Map<String, String> headers = Map.of(
             "Content-Type", init ? "video/mp4" : "video/iso.segment",
             "Content-Length", Long.toString(sizeBytes),

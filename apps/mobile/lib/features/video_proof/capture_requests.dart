@@ -4,6 +4,7 @@ import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../config/app_config.dart';
 import '../../core/network/identity_api_client.dart';
 import '../../core/network/identity_api_error.dart';
 import '../auth/auth_repository.dart';
@@ -462,6 +463,7 @@ class CaptureRequests {
       throw const FormatException('Mismatched finish request.');
     }
     auth.checkSession(_generation);
+    final elapsed = Stopwatch()..start();
     final response = await auth.authenticatedRequest((token) {
       if (!canSend()) throw const CaptureStopped();
       // Leave room for the server's 3 s authorization RPC and a status read.
@@ -494,7 +496,29 @@ class CaptureRequests {
     }
     _id(body['submissionId']);
     _time(body['uploadStartedAt']);
-    _time(body['uploadDeadlineAt']);
+    final budget = _time(
+      body['uploadDeadlineAt'],
+    ).difference(_time(body['serverTime']));
+    if (body['submissionStatus'] == 'UPLOADING' && budget > Duration.zero) {
+      final identity = await captureIdentity(id);
+      await auth.authenticatedRequest((token) async {
+        auth.checkSession(_generation);
+        final remainingMs = (budget - elapsed.elapsed).inMilliseconds;
+        if (remainingMs <= 0) return;
+        await const MethodChannel('fitness/capture_parts').invokeMethod<void>(
+          'enqueueUpload',
+          {
+            ...identity,
+            'access': token,
+            'baseUrl': AppConfig.apiBaseUrl,
+            'submissionId': body['submissionId'],
+            'remainingMs': remainingMs,
+            'maxPartsPerRequest': body['maxPartsPerRequest'],
+            'totalParts': body['totalParts'],
+          },
+        );
+      });
+    }
     return body['state'] as String;
   }
 

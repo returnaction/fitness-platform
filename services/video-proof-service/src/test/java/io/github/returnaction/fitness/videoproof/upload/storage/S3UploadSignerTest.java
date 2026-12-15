@@ -61,7 +61,8 @@ class S3UploadSignerTest {
 
     @Test
     void neverFallsBackToDefaultCredentials() throws IOException {
-        S3UploadSigner signer = new S3UploadSigner(new S3Properties(URI.create("https://minio.test"), "us-east-1",
+        S3UploadSigner signer = new S3UploadSigner(new S3Properties(URI.create("https://internal.test"),
+            100L, 3000, URI.create("https://minio.test"), "us-east-1",
             "private-video", true, 300, "", ""));
         assertThatThrownBy(() -> signer.sign(ID, 0, 123, new byte[32], NOW, NOW.plusSeconds(300)))
             .isInstanceOf(CaptureException.class).hasMessage("service_unavailable");
@@ -70,7 +71,8 @@ class S3UploadSignerTest {
     private S3UploadSigner signer(boolean pathStyle, int ttl) throws IOException {
         Path access = Files.writeString(directory.resolve("access"), "test-only");
         Path secret = Files.writeString(directory.resolve("secret"), UUID.randomUUID().toString());
-        return new S3UploadSigner(new S3Properties(URI.create("https://minio.test"), "us-east-1",
+        return new S3UploadSigner(new S3Properties(URI.create("https://internal.test"),
+            100L, 3000, URI.create("https://minio.test"), "us-east-1",
             "private-video", pathStyle, ttl, access.toString(), secret.toString()));
     }
 }

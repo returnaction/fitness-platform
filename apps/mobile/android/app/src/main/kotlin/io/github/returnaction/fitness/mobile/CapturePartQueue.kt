@@ -167,6 +167,28 @@ internal class CapturePartQueue(
 
     fun next(): Map<String, Any?>? = description(nextNumber())
 
+    fun media(number: Int): ByteArray = try {
+        DataInputStream(part(number).inputStream()).use { input ->
+            val header = input.decrypt("description:$number")
+            val description = DataInputStream(header.inputStream())
+            val size = Math.toIntExact(description.readLong())
+            description.readInt() // duration
+            val hash = ByteArray(32).also(description::readFully)
+            val bytes = input.decrypt("media:$number", Math.addExact(size, 16))
+            if (input.read() != -1 || bytes.size != size || !CaptureCommitment.hash(bytes).contentEquals(hash)) {
+                throw IncompleteCapture()
+            }
+            bytes
+        }
+    } catch (_: AEADBadTagException) {
+        throw IncompleteCapture()
+    }
+
+    fun removeConfirmed(number: Int) {
+        val file = part(number)
+        if (file.exists() && !file.delete()) throw IOException("Could not remove confirmed part")
+    }
+
     fun description(number: Int): Map<String, Any?>? {
         val file = part(number)
         if (!file.exists()) return null

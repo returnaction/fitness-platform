@@ -91,6 +91,9 @@ video-proof:
     max-parts-per-request: ${VIDEO_PROOF_MAX_PARTS_PER_REQUEST}
 
   s3:
+    endpoint: ${VIDEO_PROOF_S3_ENDPOINT}
+    clock-error-millis: ${VIDEO_PROOF_S3_CLOCK_ERROR_MILLIS}
+    timeout-millis: ${VIDEO_PROOF_S3_TIMEOUT_MILLIS}
     presign-endpoint: ${VIDEO_PROOF_S3_PRESIGN_ENDPOINT}
     region: ${VIDEO_PROOF_S3_REGION}
     bucket: ${VIDEO_PROOF_S3_BUCKET}

@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:uuid/uuid.dart';
@@ -28,6 +31,8 @@ final authRepositoryProvider = Provider<AuthRepository>(
     ref.watch(tokenStorageProvider),
     ref.watch(sessionOperationCoordinatorProvider),
     invalidateSessionData: () {
+      unawaited(const OptionalMethodChannel('fitness/capture_parts')
+          .invokeMethod<void>('pauseUploads'));
       profileStore.invalidate();
       walletStore.invalidate();
     },

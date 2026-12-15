@@ -49,11 +49,14 @@ internal object CaptureProof {
                 encode("VIDEO_PROOF_ABORT_V1", attempt, device) + reason.toByteArray(Charsets.US_ASCII)
             }
             // Operation 11 signs its single-byte number, device, resource and SHA-256 of the empty body.
-            "get" -> encode("VIDEO_PROOF_REQUEST_V1\u000b", device, attempt) +
-                MessageDigest.getInstance("SHA-256").digest()
+            "get" -> request(11, device, attempt, byteArrayOf())
             else -> throw IllegalArgumentException("Unsupported capture command")
         }
     }
+
+    fun request(operation: Int, device: UUID, resource: UUID, body: ByteArray): ByteArray =
+        encode("VIDEO_PROOF_REQUEST_V1" + operation.toChar(), device, resource) +
+            MessageDigest.getInstance("SHA-256").digest(body)
 
     private fun encode(prefix: String, vararg ids: UUID): ByteArray {
         val bytes = prefix.toByteArray(Charsets.US_ASCII)

@@ -289,7 +289,9 @@ void main() {
       'serverTime': _opened,
     },
   );
+  final uploads = <Map>[];
   setUp(() {
+    uploads.clear();
     auth = _Auth();
     api = _Api();
     recovery = CaptureRecovery();
@@ -332,6 +334,8 @@ void main() {
       if (call.method == 'interruptedAttempts') return interrupted;
       expectSync(call.arguments['attemptId'], _attempt);
       switch (call.method) {
+        case 'enqueueUpload':
+          uploads.add(call.arguments as Map);
         case 'saveAbort':
           savedReason = screenLocked
               ? 'SCREEN_LOCKED'
@@ -786,9 +790,13 @@ void main() {
     },
   );
 
-  for (final submission in ['UPLOADING', 'VERIFYING']) {
+  for (final (submission, deadline, enqueue) in [
+    ('UPLOADING', _deadline, true),
+    ('VERIFYING', _deadline, false),
+    ('UPLOADING', '2026-12-13T16:04:28.000001Z', false),
+  ]) {
     testWidgets(
-      'T012 lost finish retries identical request, no PUT permission claimed for $submission',
+      'T014 lost finish retries identical request, enqueues once only with time left ($submission $deadline)',
       (tester) async {
         await finalAction(tester);
         api.finish = () async {
@@ -802,7 +810,7 @@ void main() {
               'submissionId': _key,
               'submissionStatus': submission,
               'uploadStartedAt': _opened,
-              'uploadDeadlineAt': _deadline,
+              'uploadDeadlineAt': deadline,
               'totalParts': 3,
               'totalBytes': 120,
               'maxPartsPerRequest': 5,
@@ -817,6 +825,15 @@ void main() {
         expect(api.calls.skip(7), ['finish', 'get', 'finish']);
         expect(api.finishKeys, [_key, _key]);
         expect(api.finishes[0], api.finishes[1]);
+        if (enqueue) {
+          expect(uploads.single['submissionId'], _key);
+          expect(uploads.single['maxPartsPerRequest'], 5);
+          expect(uploads.single['totalParts'], 3);
+          expect(uploads.single['remainingMs'], greaterThan(0));
+          expect(uploads.single['access'], 'fixture');
+        } else {
+          expect(uploads, isEmpty);
+        }
         expect(
           controller.notice!.message,
           'Recording confirmed. Checking upload status.',

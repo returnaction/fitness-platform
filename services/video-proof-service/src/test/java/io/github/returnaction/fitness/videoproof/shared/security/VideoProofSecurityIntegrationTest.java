@@ -33,6 +33,7 @@ import io.github.returnaction.fitness.videoproof.capture.repository.CapturePromp
 import io.github.returnaction.fitness.videoproof.capture.repository.VideoCaptureAttemptRepository;
 import io.github.returnaction.fitness.videoproof.preparation.repository.TaskPreparationRepository;
 import io.github.returnaction.fitness.videoproof.submission.repository.VideoSubmissionRepository;
+import io.github.returnaction.fitness.videoproof.upload.repository.ConfirmationRepository;
 import io.github.returnaction.fitness.videoproof.upload.repository.UploadUrlRepository;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.ByteArrayInputStream;
@@ -111,6 +112,8 @@ class VideoProofSecurityIntegrationTest {
     @MockitoBean
     private UploadUrlRepository uploadUrls;
     @MockitoBean
+    private ConfirmationRepository confirmations;
+    @MockitoBean
     private ChallengeAccessClient challengeAccessClient;
     @MockitoBean
     private DeviceRegistrationService deviceRegistrationService;
@@ -157,7 +160,6 @@ class VideoProofSecurityIntegrationTest {
 
     @ParameterizedTest
     @CsvSource({
-            "POST, /submissions/{id}/confirm-parts",
             "GET, /submissions/{id}"
     })
     void onlyBearerSubjectAuthenticatesTheExactOperation(String method, String template) throws Exception {
@@ -177,6 +179,7 @@ class VideoProofSecurityIntegrationTest {
             "POST, /capture-attempts/{id}/final-prompt",
             "POST, /capture-attempts/{id}/finish",
             "POST, /submissions/{id}/upload-urls",
+            "POST, /submissions/{id}/confirm-parts",
             "POST, /capture-attempts/{id}/prompts/{id}/complete",
             "POST, /capture-attempts/{id}/abort",
             "GET, /capture-attempts/{id}"
@@ -378,24 +381,23 @@ class VideoProofSecurityIntegrationTest {
     }
 
     @Test
-    void passesRemainingConfirmAndStatusSignatureVectorsToMvcUnchanged() throws Exception {
+    void passesStatusSignatureVectorToMvcUnchanged() throws Exception {
         Path vectors = Path.of("../../contracts/examples/video-proof-v1/vectors.json");
         int checked = 0;
         for (JsonNode vector : objectMapper.readTree(vectors.toFile()).get("vectors")) {
-            if (vector.get("operation").asInt() < 13) {
+            if (vector.get("operation").asInt() != 14) {
                 continue;
             }
             String method = vector.get("method").asString();
             byte[] body = vector.get("rawBody").asString().getBytes(UTF_8);
-            if (method.equals("GET")) {
-                assertThat(body).isEmpty();
-            }
+            assertThat(method).isEqualTo("GET");
+            assertThat(body).isEmpty();
             String path = vector.get("path").asString();
             assertAccepted(send(method, path, body, false, bearer), body);
             assertAccepted(send(method, path, body, true, bearer), body);
             checked++;
         }
-        assertThat(checked).isEqualTo(2);
+        assertThat(checked).isOne();
     }
 
     private HttpResponse<byte[]> issue(String key) throws Exception {
@@ -473,7 +475,7 @@ class VideoProofSecurityIntegrationTest {
     static class Probe {
 
         /** Возвращает результаты наблюдения в MVC без данных авторизации и исходного JSON. */
-        @RequestMapping({"/submissions/{id}/confirm-parts", "/submissions/{id}", "/unknown"})
+        @RequestMapping({"/submissions/{id}", "/unknown"})
         ResponseEntity<byte[]> inspect(@AuthenticationPrincipal UUID player, Authentication authentication,
                                        @PathVariable(name = "id", required = false) UUID id,
                                        @RequestBody(required = false) byte[] body, HttpServletRequest request)

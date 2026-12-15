@@ -1,3 +1,4 @@
 <resources>
     <integer name="min_battery_percent">10</integer>
+    <integer name="parallel_video_uploads">3</integer>
 </resources>
