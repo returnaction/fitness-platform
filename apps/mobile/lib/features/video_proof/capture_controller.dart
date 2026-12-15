@@ -217,7 +217,7 @@ class CaptureController extends ChangeNotifier {
       final result = await recovery.finish(
         api,
         queue.identity,
-        _withinFinishWindow,
+        _finishRemaining,
       );
       if (finishing) _closeFinished(api.current ? result : null);
     } on PlatformException catch (error) {
@@ -252,17 +252,21 @@ class CaptureController extends ChangeNotifier {
     }
   }
 
-  bool _withinFinishWindow() {
+  Duration _finishRemaining() {
+    if (!finishing || !api.current) return Duration.zero;
     final settings = _attempt!.settings;
-    final now = _now;
-    return finishing &&
-        api.current &&
-        now < _taskEnd! &&
-        (now - _started!).inSeconds <
-            settings['maxDurationSeconds']! +
-                settings['finishGracePeriodSeconds']! &&
-        (now - (_commitments!.lastAcceptedAt ?? _started!)).inSeconds <
-            settings['networkTimeoutSeconds']!;
+    final captureEnd =
+        _started! +
+        Duration(
+          seconds:
+              settings['maxDurationSeconds']! +
+              settings['finishGracePeriodSeconds']!,
+        );
+    final networkEnd =
+        (_commitments!.lastAcceptedAt ?? _started!) +
+        Duration(seconds: settings['networkTimeoutSeconds']!);
+    final end = captureEnd < networkEnd ? captureEnd : networkEnd;
+    return (end < _taskEnd! ? end : _taskEnd!) - _now;
   }
 
   void _closeFinished(TaskNotice? result) {
@@ -380,7 +384,7 @@ class CaptureController extends ChangeNotifier {
   bool _active() {
     if (stopped) return false;
     if (finishing) {
-      if (!_withinFinishWindow()) {
+      if (_finishRemaining() <= Duration.zero) {
         _closeFinished(api.current ? CaptureRecovery.unknown : null);
       }
       return finishing;

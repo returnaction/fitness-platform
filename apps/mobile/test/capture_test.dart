@@ -96,6 +96,7 @@ class _Api extends Fake implements IdentityApiClient {
   Future<_Response> Function(Map)? commitment;
   CancelToken? currentPost;
   CancelToken? currentFinal;
+  CancelToken? currentFinish;
   Future<_Response> Function()? finalPrompt;
   Future<_Response> Function()? finish;
   final finishes = <Object?>[];
@@ -149,6 +150,7 @@ class _Api extends Fake implements IdentityApiClient {
     }
     if (path == '$_path/$_attempt/finish') {
       calls.add('finish');
+      currentFinish = cancelToken;
       finishes.add(data);
       finishKeys.add(headers['Idempotency-Key']);
       return finish!();
@@ -205,6 +207,7 @@ class _Api extends Fake implements IdentityApiClient {
   Future<_Response> getWithStatus(
     String path, {
     required Map<String, String> headers,
+    CancelToken? cancelToken,
   }) async {
     calls.add('get');
     expectSync(path, '$_path/$_attempt');
@@ -512,6 +515,219 @@ void main() {
     };
   }
 
+  const throttle = IdentityApiException(
+    statusCode: 429,
+    code: 'rate_limited',
+    retryAfterSeconds: 2,
+    message: '',
+  );
+  const busy = IdentityApiException(
+    statusCode: 503,
+    code: 'service_unavailable',
+    message: '',
+  );
+
+  for (final stage in [
+    CaptureStage.exercise,
+    CaptureStage.waitingFinal,
+    CaptureStage.finishing,
+  ]) {
+    testWidgets('T012 429 on a part during $stage keeps the recording', (
+      tester,
+    ) async {
+      if (stage == CaptureStage.finishing) {
+        await finalAction(tester);
+        api.finish = () async {
+          api.state = 'SEALED';
+          return pending;
+        };
+      } else {
+        await exercise(tester);
+        if (stage == CaptureStage.waitingFinal) controller.finishExercise();
+      }
+      final sent = <Map>[];
+      api.commitment = (part) async {
+        sent.add(part);
+        if (sent.length == 1) throw throttle;
+        return accepted(part);
+      };
+      if (stage == CaptureStage.finishing) {
+        controller.confirmFinal();
+        await tester.pump();
+      } else {
+        await closePart(tester);
+      }
+      controller.partReady();
+      await tester.pump(const Duration(milliseconds: 1999));
+      expect(controller.stage, stage);
+      expect(controller.offline, isFalse);
+      expect(api.finishKeys, isEmpty);
+      expect(sent, hasLength(1));
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(sent, [sent.first, sent.first]);
+      expect(api.reasons, isEmpty);
+      expect(deleted, 0);
+      if (stage == CaptureStage.finishing) {
+        expect(controller.notice, CaptureRecovery.waiting);
+        expect(api.finishKeys, [_key]);
+      } else {
+        expect(controller.recording, isTrue);
+        expect(
+          controller.stage,
+          stage == CaptureStage.exercise ? stage : CaptureStage.finalAction,
+        );
+      }
+      controller.dispose();
+      await tester.pump();
+    });
+  }
+
+  testWidgets(
+    'T012 finish survives a 1.2 s outage with one signature and one key',
+    (tester) async {
+      await finalAction(tester);
+      final start = tester.binding.clock.now();
+      final times = <int>[];
+      api.finish = () async {
+        final ms = tester.binding.clock.now().difference(start).inMilliseconds;
+        times.add(ms);
+        if (ms < 1200) throw busy;
+        api.state = 'SEALED';
+        return pending;
+      };
+      final done = controller.confirmFinal();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 3));
+      await done;
+      expect(times, [0, 1000, 3000]);
+      expect(api.calls.skip(7), [
+        'finish',
+        'get',
+        'finish',
+        'get',
+        'finish',
+        'get',
+      ]);
+      expect(api.finishKeys, [_key, _key, _key]);
+      expect(api.finishes, List.filled(3, api.finishes.first));
+      expect(prepared, 1);
+      expect(controller.notice, CaptureRecovery.waiting);
+      expect(deleted, 0);
+      controller.dispose();
+    },
+  );
+
+  testWidgets(
+    'T012 finish honors Retry-After on restart without reopening camera',
+    (tester) async {
+      savedRecording(tester);
+      api.finish = () async {
+        if (api.finishes.length == 1) throw throttle;
+        api.state = 'SEALED';
+        return pending;
+      };
+      final done = recovery.restore(controller.api);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 1999));
+      expect(api.calls, ['get', 'part1', 'finish', 'get']);
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(await done, CaptureRecovery.waiting);
+      expect(api.finishKeys, [_key, _key]);
+      expect(api.finishes.first, api.finishes.last);
+      expect(prepared, 1);
+      expect(native, isEmpty);
+      controller.dispose();
+    },
+  );
+
+  testWidgets('T012 stalled finish is cancelled before GET and replay', (
+    tester,
+  ) async {
+    await finalAction(tester);
+    api.finish = () async {
+      if (api.finishes.length == 1) {
+        await api.currentFinish!.whenCancel;
+        throw const IdentityNetworkException();
+      }
+      api.state = 'SEALED';
+      return pending;
+    };
+    final done = controller.confirmFinal();
+    await tester.pump();
+    final first = api.currentFinish!;
+    await tester.pump(const Duration(milliseconds: 4999));
+    expect(first.isCancelled, isFalse);
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(first.isCancelled, isTrue);
+    expect(api.calls.skip(7), ['finish', 'get']);
+    await tester.pump(const Duration(seconds: 1));
+    await done;
+    expect(api.currentFinish!.isCancelled, isFalse);
+    expect(api.finishKeys, [_key, _key]);
+    expect(controller.notice, CaptureRecovery.waiting);
+    controller.dispose();
+  });
+
+  testWidgets('T012 failed status read retries GET only until SEALED', (
+    tester,
+  ) async {
+    await finalAction(tester);
+    api.offline = true;
+    api.finish = () async => throw busy;
+    final done = controller.confirmFinal();
+    await tester.pump();
+    api.offline = false;
+    api.state = 'SEALED';
+    await tester.pump(const Duration(seconds: 1));
+    await done;
+    expect(api.calls.skip(7), ['finish', 'get', 'get']);
+    expect(controller.notice, CaptureRecovery.waiting);
+    expect(deleted, 0);
+    controller.dispose();
+  });
+
+  testWidgets('T012 Retry-After cannot outlive network deadline', (
+    tester,
+  ) async {
+    await finalAction(tester);
+    api.finish = () async => throw const IdentityApiException(
+      statusCode: 429,
+      code: 'rate_limited',
+      retryAfterSeconds: 30,
+      message: '',
+    );
+    await controller.confirmFinal();
+    await tester.pump(const Duration(seconds: 31));
+    expect(controller.notice, CaptureRecovery.unknown);
+    expect(api.calls.skip(7), ['finish', 'get']);
+    expect(deleted, 0);
+    controller.dispose();
+  });
+
+  testWidgets(
+    'T012 interrupted background close is reported once to its owner',
+    (tester) async {
+      savedRecording(tester);
+      corrupt = true;
+      await recovery.checkStoredAttempts(auth, api, 'test-owner');
+      expect(api.reasons, ['CAMERA_INTERRUPTED']);
+      expect(deleted, 1);
+      interrupted.clear();
+      expect(recovery.takeNotice(auth, 'different-task'), isNull);
+      expect(recovery.takeNotice(_Auth(), _task), isNull);
+      final notice = await recovery.checkStoredAttempts(
+        auth,
+        api,
+        'test-owner',
+        taskId: _task,
+      );
+      expect(notice!.message, contains('interrupted'));
+      expect(recovery.takeNotice(auth, _task), isNull);
+      expect(api.finishes, isEmpty);
+      controller.dispose();
+    },
+  );
+
   testWidgets(
     'T012 confirmation closes once then waits for final ACK and sends one signed finish',
     (tester) async {
@@ -593,7 +809,11 @@ void main() {
             },
           );
         };
-        await controller.confirmFinal();
+        final done = controller.confirmFinal();
+        await tester.pump();
+        expect(api.calls.skip(7), ['finish', 'get']);
+        await tester.pump(const Duration(seconds: 1));
+        await done;
         expect(api.calls.skip(7), ['finish', 'get', 'finish']);
         expect(api.finishKeys, [_key, _key]);
         expect(api.finishes[0], api.finishes[1]);
@@ -609,12 +829,15 @@ void main() {
   }
 
   testWidgets(
-    'T012 offline after finish keeps recording and checks GET only on restart when sealed',
+    'T012 offline finish retries only GET, restart reconciles SEALED',
     (tester) async {
       await finalAction(tester);
       api.offline = true;
       api.finish = () async => throw const IdentityNetworkException();
-      await controller.confirmFinal();
+      final done = controller.confirmFinal();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 30));
+      await done;
       expect(controller.notice, CaptureRecovery.unknown);
       expect(api.calls.last, 'get');
       controller.dispose();
@@ -622,7 +845,7 @@ void main() {
       api.offline = false;
       api.state = 'SEALED';
       await CaptureRecovery().checkStoredAttempts(auth, api, 'test-owner');
-      expect(api.calls.skip(7), ['finish', 'get', 'get']);
+      expect(api.calls.skip(7), ['finish', ...List.filled(9, 'get')]);
       expect(deleted, 0);
     },
   );

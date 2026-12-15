@@ -1147,6 +1147,81 @@ void main() {
       });
     }
 
+    for (final openDuringScan in [false, true]) {
+      testWidgets(
+        'T012 shows a background refusal once, card already open=$openDuringScan',
+        (tester) async {
+          await open(tester);
+          if (!openDuringScan) {
+            await tester.pageBack();
+            await tester.pumpAndSettle();
+          }
+          const parts = MethodChannel('fitness/capture_parts');
+          const signing = MethodChannel('fitness/capture_signature');
+          var deleted = false;
+          messenger.setMockMethodCallHandler(parts, (call) async {
+            if (call.method == 'deleteParts') {
+              expectSync(call.arguments['attemptId'], nextId);
+              deleted = true;
+              return null;
+            }
+            expectSync(call.method, 'storedAttempts');
+            return [
+              if (!deleted)
+                {
+                  'attemptId': nextId,
+                  'deviceId': device,
+                  'taskId': taskId,
+                  'registrationChallengeId': id,
+                },
+            ];
+          });
+          messenger.setMockMethodCallHandler(
+            signing,
+            (call) async => 'signed-get',
+          );
+          addTearDown(() => messenger.setMockMethodCallHandler(signing, null));
+          gateway.attemptStatus = response(200, {
+            'attemptId': nextId,
+            'taskId': taskId,
+            'state': 'FAILED',
+            'startedAt': '2026-12-13T04:59:23Z',
+            'sealedAt': '2026-12-13T05:00:00Z',
+            'serverTime': '2026-12-13T05:00:01Z',
+            'taskDeadlineAt': '2026-12-13T05:10:00Z',
+            'finishedAt': '2026-12-13T05:00:01Z',
+            'lastAcceptedPartNumber': 3,
+            'failureCode': 'TASK_UNAVAILABLE',
+          });
+          final recovery = container.read(captureRecoveryProvider);
+          final scan = recovery.checkStoredAttempts(auth, api, 'boris');
+          await tester.pumpAndSettle();
+          await scan;
+          expect(deleted, isTrue);
+          if (!openDuringScan) await tester.tap(find.text('Open'));
+          await tester.pumpAndSettle();
+          final reason = find.textContaining(
+            'You cannot record this task again.',
+          );
+          expect(reason, findsOneWidget);
+          expect(
+            tester
+                .widget<FilledButton>(
+                  find.widgetWithText(FilledButton, 'Start task'),
+                )
+                .onPressed,
+            isNull,
+          );
+          expect(permissionCalls, 0);
+          await tester.pageBack();
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Open'));
+          await tester.pumpAndSettle();
+          expect(reason, findsNothing);
+        },
+      );
+    }
+
     testWidgets(
       'T012 hidden camera returns its interruption to the current player',
       (tester) async {

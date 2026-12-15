@@ -139,6 +139,25 @@ bool isTemporaryCaptureError(Object error) =>
     error is TimeoutException ||
     error is IdentityApiException && (error.statusCode ?? 0) >= 500;
 
+// A throttle is a temporary delivery failure, not a network outage.
+// Creation, start and abort have separate replay rules.
+bool canRetryDelivery(Object error) =>
+    isTemporaryCaptureError(error) ||
+    error is IdentityApiException && error.statusCode == 429;
+
+class CaptureBackoff {
+  int _seconds = 1;
+
+  Duration next(Object error) {
+    final minimum = error is IdentityApiException
+        ? error.retryAfterSeconds
+        : null;
+    final seconds = minimum != null && minimum > _seconds ? minimum : _seconds;
+    _seconds = _seconds < 4 ? _seconds * 2 : 5;
+    return Duration(seconds: seconds);
+  }
+}
+
 class CaptureRequests {
   CaptureRequests(
     this.auth,
@@ -274,14 +293,19 @@ class CaptureRequests {
       final path = '$_path/$attemptId';
       final headers = {'Authorization': 'Bearer $token'};
       if (method == 'get') {
-        return _api.getWithStatus(
-          path,
-          headers: {
-            ...headers,
-            'X-Device-Id': device.deviceId,
-            'X-Device-Signature': signature,
-          },
-        );
+        final read = CancelToken();
+        final timeout = Timer(const Duration(seconds: 3), read.cancel);
+        return _api
+            .getWithStatus(
+              path,
+              cancelToken: read,
+              headers: {
+                ...headers,
+                'X-Device-Id': device.deviceId,
+                'X-Device-Signature': signature,
+              },
+            )
+            .whenComplete(timeout.cancel);
       }
       final suffix = promptId == null ? method : 'prompts/$promptId/complete';
       return _post(
@@ -293,17 +317,17 @@ class CaptureRequests {
     });
   }
 
-  // Only commitments and FINAL use a short per-send timeout. Start it after
-  // signing and authentication, including on a resend after a token refresh.
+  // Start the timeout after signing and authentication, including on token refresh.
   Future<_Response> _post(
     String path, {
     required Map<String, String> headers,
     required Map<String, dynamic> data,
     CancelToken? cancelToken,
+    Duration timeoutAfter = const Duration(seconds: 3),
   }) async {
     final timeout = cancelToken == null
         ? null
-        : Timer(const Duration(seconds: 3), cancelToken.cancel);
+        : Timer(timeoutAfter, cancelToken.cancel);
     try {
       return await _api.postWithStatus(
         path,
@@ -440,8 +464,11 @@ class CaptureRequests {
     auth.checkSession(_generation);
     final response = await auth.authenticatedRequest((token) {
       if (!canSend()) throw const CaptureStopped();
-      return _api.postWithStatus(
+      // Leave room for the server's 3 s authorization RPC and a status read.
+      return _post(
         '$_path/$id/finish',
+        cancelToken: CancelToken(),
+        timeoutAfter: const Duration(seconds: 5),
         headers: {'Authorization': 'Bearer $token', 'Idempotency-Key': key},
         data: {'manifest': manifest, 'signature': saved['signature']},
       );

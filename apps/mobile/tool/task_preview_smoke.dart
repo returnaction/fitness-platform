@@ -5,6 +5,8 @@ import 'dart:convert';
 import 'package:dio/dio.dart' show CancelToken;
 import 'package:fitness_app/core/network/identity_api_client.dart';
 import 'package:fitness_app/core/network/identity_api_error.dart';
+import 'package:fitness_app/core/security/durable_secure_storage.dart';
+import 'package:fitness_app/core/security/token_storage.dart';
 import 'package:fitness_app/features/auth/auth_controller.dart';
 import 'package:fitness_app/features/auth/auth_repository.dart';
 import 'package:fitness_app/features/challenges/my_task_screen.dart';
@@ -13,6 +15,7 @@ import 'package:fitness_app/features/challenges/my_tasks_controller.dart';
 import 'package:fitness_app/features/challenges/my_tasks_list.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:uuid/uuid.dart';
 
 const _device = '00000000-0000-4000-8000-000000000002';
@@ -31,7 +34,31 @@ class _Commitments {
   String? sealedAt;
   int? get lastAccepted => _accepted.isEmpty ? null : _accepted.length - 2;
 
-  _Reply finish(String id, Map data, String? key, String time) {
+  Map<String, Object?> snapshot() => {
+    'requests': _requests.map((n, body) => MapEntry('$n', body)),
+    'accepted': _accepted.map((n, time) => MapEntry('$n', time)),
+    'lost': _lost,
+    'finalBody': _finalBody,
+    'prompt': _prompt,
+    'finish': _finishRequest,
+    'sealedAt': sealedAt,
+  };
+
+  void restore(Map data) {
+    for (final entry in (data['requests'] as Map).entries) {
+      _requests[int.parse(entry.key)] = entry.value;
+    }
+    for (final entry in (data['accepted'] as Map).entries) {
+      _accepted[int.parse(entry.key)] = entry.value;
+    }
+    _lost = data['lost'];
+    _finalBody = data['finalBody'];
+    _prompt = (data['prompt'] as Map?)?.cast<String, String>();
+    _finishRequest = data['finish'];
+    sealedAt = data['sealedAt'];
+  }
+
+  _Reply finish(String id, Map data, String? key, String time, bool loseFirst) {
     final manifest = data['manifest'] as Map;
     final parts = manifest['parts'] as List;
     final request = jsonEncode([key, data]);
@@ -64,7 +91,7 @@ class _Commitments {
     }
     final first = _finishRequest == null;
     _finishRequest = request;
-    if (first && const bool.fromEnvironment('T012_RETRY')) {
+    if (first && loseFirst) {
       debugPrint('T012 simulated network failure before finish');
       throw const IdentityNetworkException();
     }
@@ -160,8 +187,16 @@ class _Session implements AuthRepository {
       throw UnsupportedError('Offline');
 }
 
-class _Preparation implements IdentityApiClient {
-  _Preparation(this.tasks);
+// This test-only server has to outlive the client process. Keep a separate
+// encrypted snapshot per attempt and flush it before acknowledging a write.
+class SmokeCaptureApi implements IdentityApiClient {
+  SmokeCaptureApi(
+    this.tasks,
+    this._storage, {
+    this.loseFirstFinish = const bool.fromEnvironment('T012_RETRY'),
+  });
+  final SecureValueStore _storage;
+  final bool loseFirstFinish;
   final MyTasksResponse tasks;
   String? _task;
   String? _attempt;
@@ -169,10 +204,49 @@ class _Preparation implements IdentityApiClient {
   DateTime? _started;
   late DateTime _deadline;
   late _Commitments _parts;
+  Map<String, dynamic>? _termination;
+
+  Future<void> _save() => _storage.write(
+    'smoke.t012.$_attempt',
+    jsonEncode({
+      'task': _task,
+      'prompt': _prompt,
+      'started': _started?.toIso8601String(),
+      'deadline': _deadline.toIso8601String(),
+      'parts': _parts.snapshot(),
+      'termination': _termination,
+    }),
+  );
+
+  Future<_Reply> _record(_Reply Function() command) async {
+    try {
+      return command();
+    } finally {
+      // A deliberately lost ACK/FINAL/finish must survive force-stop too.
+      await _save();
+    }
+  }
+
+  Future<SmokeCaptureApi> _forAttempt(String id) async {
+    if (id == _attempt) return this;
+    final raw = await _storage.read('smoke.t012.$id');
+    if (raw == null) throw StateError('Unknown smoke attempt');
+    final saved = jsonDecode(raw) as Map;
+    return SmokeCaptureApi(tasks, _storage, loseFirstFinish: loseFirstFinish)
+      .._attempt = id
+      .._task = saved['task']
+      .._prompt = saved['prompt']
+      .._started = saved['started'] == null
+          ? null
+          : DateTime.parse(saved['started'])
+      .._deadline = DateTime.parse(saved['deadline'])
+      .._termination = saved['termination']
+      .._parts = (_Commitments()..restore(saved['parts']));
+  }
 
   // Use the real Android Keystore and capture channels. No HTTP, no proof logs.
   @override
-  Future<_Reply> postWithStatus(
+  Future<({int? status, Map<String, dynamic> body})> postWithStatus(
     String path, {
     Object? data,
     Map<String, String>? headers,
@@ -199,6 +273,8 @@ class _Preparation implements IdentityApiClient {
       _prompt = const Uuid().v4();
       _started = null;
       _parts = _Commitments();
+      _termination = null;
+      await _save();
       return (
         status: 201,
         body: {
@@ -244,9 +320,22 @@ class _Preparation implements IdentityApiClient {
         body: {'deviceId': _device, 'status': 'ACTIVE', 'registeredAt': time},
       );
     }
+    if (path.startsWith('$_attempts/')) {
+      final id = path.substring(_attempts.length + 1).split('/').first;
+      if (id != _attempt) {
+        final saved = await _forAttempt(id);
+        return saved.postWithStatus(
+          path,
+          data: data,
+          headers: headers,
+          cancelToken: cancelToken,
+        );
+      }
+    }
     if (path == '$_attempts/$_attempt/start') {
       debugPrint('T010 fixture: signed start');
       _started ??= now;
+      await _save();
       final issued = _started!.toIso8601String();
       final attempt = _attempt;
       final prompt = _prompt;
@@ -283,13 +372,29 @@ class _Preparation implements IdentityApiClient {
       );
     }
     if (path == '$_attempts/$_attempt/commitments') {
-      return _parts.accept(_attempt!, data, time);
+      return _record(() => _parts.accept(_attempt!, data, time));
     }
     if (path == '$_attempts/$_attempt/final-prompt') {
-      return _parts.issue(_attempt!, data, time);
+      return _record(() => _parts.issue(_attempt!, data, time));
     }
     if (path == '$_attempts/$_attempt/finish') {
-      return _parts.finish(_attempt!, data, headers?['Idempotency-Key'], time);
+      final first = _parts._finishRequest == null;
+      try {
+        return await _record(
+          () => _parts.finish(
+            _attempt!,
+            data,
+            headers?['Idempotency-Key'],
+            time,
+            loseFirstFinish,
+          ),
+        );
+      } finally {
+        if (first && const bool.fromEnvironment('T012_PAUSE')) {
+          debugPrint('T012 ready for force-stop before finish reply');
+          await Future<void>.delayed(const Duration(seconds: 12));
+        }
+      }
     }
     if (path == '$_attempts/$_attempt/abort') {
       debugPrint('T011 abort ${data['reason']}');
@@ -297,14 +402,19 @@ class _Preparation implements IdentityApiClient {
         debugPrint('T010 fixture: signed abort INITIAL_PROMPT_TIMEOUT');
       }
       final cancelled = data['reason'] == 'USER_CANCELLED';
+      _termination ??= {
+        'state': cancelled ? 'ABORTED' : 'FAILED',
+        'finishedAt': time,
+        if (!cancelled) 'failureCode': data['reason'],
+      };
+      await _save();
       return (
         status: 200,
         body: {
           'attemptId': _attempt,
-          'state': cancelled ? 'ABORTED' : 'FAILED',
-          'finishedAt': time,
+          ..._termination!,
           'serverTime': time,
-          if (!cancelled) ...{'failureCode': data['reason'], 'sealedAt': null},
+          if (_termination!['state'] == 'FAILED') 'sealedAt': null,
         },
       );
     }
@@ -315,11 +425,21 @@ class _Preparation implements IdentityApiClient {
   Future<({int? status, Map<String, dynamic> body})> getWithStatus(
     String path, {
     required Map<String, String> headers,
+    CancelToken? cancelToken,
   }) async {
     final now = DateTime.now().toUtc();
-    if (path == '$_attempts/$_attempt' &&
+    if (path.startsWith('$_attempts/') &&
         headers['X-Device-Id'] == _device &&
         headers['X-Device-Signature']?.isNotEmpty == true) {
+      final id = path.substring(_attempts.length + 1);
+      if (id != _attempt) {
+        final saved = await _forAttempt(id);
+        return saved.getWithStatus(
+          path,
+          headers: headers,
+          cancelToken: cancelToken,
+        );
+      }
       debugPrint('T010 fixture: signed GET');
       return (
         status: 200,
@@ -336,14 +456,15 @@ class _Preparation implements IdentityApiClient {
           'finishedAt': null,
           'sealedAt': _parts.sealedAt,
           'lastAcceptedPartNumber': _parts.lastAccepted,
+          ...?_termination,
         },
       );
     }
     final id = path.split('/').reversed.elementAt(1);
-    final selected = tasks.findTask(id)!;
     if (path != '/api/v1/video-proof/tasks/$id/preparation') {
       throw UnsupportedError('Unexpected request');
     }
+    final selected = tasks.findTask(id)!;
     _task = id;
     _deadline = now.add(selected.group.deadlineAt.difference(tasks.serverTime));
     return (
@@ -378,7 +499,14 @@ void main() {
     ProviderScope(
       overrides: [
         authRepositoryProvider.overrideWithValue(_Session()),
-        identityApiClientProvider.overrideWithValue(_Preparation(tasks)),
+        identityApiClientProvider.overrideWithValue(
+          SmokeCaptureApi(
+            tasks,
+            DurableSecureStorage(
+              FlutterSecureValueStore(const FlutterSecureStorage()),
+            ),
+          ),
+        ),
       ],
       child: MaterialApp(
         home: Builder(

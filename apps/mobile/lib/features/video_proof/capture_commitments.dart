@@ -34,7 +34,7 @@ class CaptureCommitments {
   bool _ready = false;
   Timer? _retry;
   CancelToken? _partInFlight;
-  int _retrySeconds = 1;
+  CaptureBackoff _backoff = CaptureBackoff();
 
   bool _disconnected = false;
   bool get disconnected => _disconnected;
@@ -94,7 +94,7 @@ class CaptureCommitments {
       }
     } catch (error) {
       if (!active()) return;
-      if (!isTemporaryCaptureError(error)) {
+      if (!canRetryDelivery(error)) {
         final drained = _drained;
         if (drained != null && !drained.isCompleted) {
           drained.completeError(error);
@@ -103,12 +103,11 @@ class CaptureCommitments {
         }
         return;
       }
-      connectionLost();
-      _retry = Timer(Duration(seconds: _retrySeconds), () {
+      if (isTemporaryCaptureError(error)) connectionLost();
+      _retry = Timer(_backoff.next(error), () {
         _retry = null;
         partReady();
       });
-      _retrySeconds = _retrySeconds < 4 ? _retrySeconds * 2 : 5;
     } finally {
       _sending = false;
     }
@@ -149,7 +148,7 @@ class CaptureCommitments {
     // Use request time as a conservative local bound. A delayed or repeated
     // response must never grant a new full network timeout.
     lastAcceptedAt = sentAt - receipt.age;
-    _retrySeconds = 1;
+    _backoff = CaptureBackoff();
     await requestSucceeded(sentDuring);
     if (!active()) return;
     await channel.invokeMethod<void>('ackPart', {
@@ -244,8 +243,7 @@ class CaptureCommitments {
           error.code == 'fresh_commitment_required') {
         _sentFinal = false;
         if (requestedAfter > _mustExceed) _mustExceed = requestedAfter;
-      } else if (isTemporaryCaptureError(error) ||
-          error is IdentityApiException && error.statusCode == 429) {
+      } else if (canRetryDelivery(error)) {
         // The server might already have issued FINAL. Repeat that operation
         // without waiting for another part or issuing a separate GET.
         _rateLimited = error is IdentityApiException && error.statusCode == 429;

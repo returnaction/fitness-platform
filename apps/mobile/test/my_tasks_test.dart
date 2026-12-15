@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:dio/dio.dart' show CancelToken;
 import 'package:fitness_app/app/fitness_app.dart';
 import 'package:fitness_app/features/auth/auth_controller.dart';
 import 'package:fitness_app/features/challenges/catalog.dart';
@@ -32,6 +33,7 @@ class _TasksApi extends DiscoveryApi {
   Future<({int? status, Json body})> getWithStatus(
     String path, {
     required Map<String, String> headers,
+    CancelToken? cancelToken,
   }) async => (status: 200, body: await get(path, headers: headers));
 }
 

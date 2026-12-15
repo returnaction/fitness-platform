@@ -64,7 +64,8 @@ class IdentityApiClient implements AuthApiClient {
   Future<({int? status, Map<String, dynamic> body})> getWithStatus(
     String path, {
     required Map<String, String> headers,
-  }) => _request('GET', path, headers: headers);
+    CancelToken? cancelToken,
+  }) => _request('GET', path, headers: headers, cancelToken: cancelToken);
 
   Future<Map<String, dynamic>> put(
     String path, {

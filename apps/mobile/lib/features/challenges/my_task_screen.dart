@@ -34,11 +34,28 @@ class _MyTaskScreenState extends ConsumerState<MyTaskScreen>
   bool _interrupted = false;
   bool _cameraPresented = false;
   TaskNotice? _notice;
+  late final CaptureRecovery _recovery;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _recovery = ref.read(captureRecoveryProvider);
+    _notice = _recovery.takeNotice(
+      ref.read(authRepositoryProvider),
+      widget.taskId,
+    );
+    _recovery.addListener(_onRecovered);
+  }
+
+  void _onRecovered() {
+    // An in-flight Start already awaits the same recovery result.
+    if (_preparing) return;
+    final notice = _recovery.takeNotice(
+      ref.read(authRepositoryProvider),
+      widget.taskId,
+    );
+    if (notice != null) setState(() => _notice = notice);
   }
 
   @override
@@ -51,6 +68,7 @@ class _MyTaskScreenState extends ConsumerState<MyTaskScreen>
 
   @override
   void dispose() {
+    _recovery.removeListener(_onRecovered);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -74,13 +92,12 @@ class _MyTaskScreenState extends ConsumerState<MyTaskScreen>
     });
     TaskNotice? result;
     try {
-      final recovery = ref.read(captureRecoveryProvider);
-      await recovery.resume(widget.taskId);
+      await _recovery.resume(widget.taskId);
       if (!active()) return;
       final client = ref.read(identityApiClientProvider);
       final account = await auth.profileAccountId();
       if (!active()) return;
-      result = await recovery.checkStoredAttempts(
+      result = await _recovery.checkStoredAttempts(
         auth,
         client,
         account,
@@ -153,13 +170,12 @@ class _MyTaskScreenState extends ConsumerState<MyTaskScreen>
       device,
       registration: registration,
     );
-    final recovery = ref.read(captureRecoveryProvider);
-    final restored = await recovery.restore(api);
+    final restored = await _recovery.restore(api);
     if (restored != null) return restored;
     await tasks.refreshing;
     if (!mounted || !available()) return null;
     final selected = tasks.value.requireData.findTask(taskId)!;
-    final capture = CaptureController(preview, api, recovery);
+    final capture = CaptureController(preview, api, _recovery);
     _cameraPresented = true;
     return Navigator.push<TaskNotice>(
       context,
