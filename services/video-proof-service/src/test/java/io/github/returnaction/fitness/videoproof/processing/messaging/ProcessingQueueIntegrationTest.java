@@ -4,13 +4,16 @@ import static io.github.returnaction.fitness.videoproof.processing.messaging.Pro
 import static io.github.returnaction.fitness.videoproof.processing.service.ProcessingFixtures.pendingJob;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.when;
 import static org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive;
 
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeAccessClient;
 import io.github.returnaction.fitness.videoproof.processing.scheduler.ProcessingScheduler;
 import io.github.returnaction.fitness.videoproof.processing.service.ProcessingClaim;
 import io.github.returnaction.fitness.videoproof.processing.service.ProcessingWorker;
+import io.github.returnaction.fitness.videoproof.processing.workspace.ProcessingWorkspace;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.UUID;
@@ -28,6 +31,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestComponent;
 import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.scheduling.config.FixedDelayTask;
@@ -89,6 +93,8 @@ class ProcessingQueueIntegrationTest {
     private SimpleMessageListenerContainer listener;
     @Autowired
     private Worker worker;
+    @MockitoBean
+    private ProcessingWorkspace workspace;
 
     @BeforeEach
     void reset() {
@@ -96,6 +102,38 @@ class ProcessingQueueIntegrationTest {
         admin.purgeQueue(QUEUE, false);
         jdbc.execute("truncate table trusted_capture_devices cascade");
         worker.reset();
+        when(workspace.clean(any())).thenReturn(true);
+        scheduler.recover();
+        listener.stop();
+    }
+
+    @Test
+    void pausesAfterTimeoutAndResumesWithoutExpiredJobs() throws Exception {
+        UUID timedOut = pendingJob(jdbc);
+        scheduler.dispatch();
+        when(workspace.clean(any())).thenReturn(false);
+        worker.finish.countDown();
+        listener.start();
+        await().atMost(Duration.ofSeconds(15)).until(() -> !listener.isRunning() && queueDepth().equals("0\t0"));
+        UUID waiting = pendingJob(jdbc);
+        scheduler.recover();
+        scheduler.dispatch();
+        assertThat(jdbc.queryForObject("""
+            select state='PENDING' and attempt_count=0 and next_dispatch_at=created_at
+              from video_processing_jobs where id=?
+            """, Boolean.class, waiting)).isTrue();
+        assertThat(listener.isRunning()).isFalse();
+        assertThat(publisher.publish(waiting)).isTrue();
+        assertThat(queueDepth()).isEqualTo("1\t0");
+        when(workspace.clean(any())).thenReturn(true);
+        await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> {
+            scheduler.recover();
+            assertThat(worker.calls.get()).isEqualTo(2);
+        });
+        await().atMost(Duration.ofSeconds(15)).until(() -> queueDepth().equals("0\t0"));
+        assertThat(jdbc.queryForObject("""
+            select count(*) from video_processing_jobs where id in (?,?) and state='RETRY_WAIT' and attempt_count=1
+            """, Integer.class, timedOut, waiting)).isEqualTo(2);
     }
 
     @Test
@@ -239,6 +277,7 @@ class ProcessingQueueIntegrationTest {
     }
 
     @TestComponent
+    @Primary
     @RequiredArgsConstructor
     static class Worker implements ProcessingWorker {
         private final JdbcTemplate jdbc;

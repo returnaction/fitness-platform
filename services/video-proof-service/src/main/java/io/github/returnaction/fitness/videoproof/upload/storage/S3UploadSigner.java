@@ -46,7 +46,7 @@ public final class S3UploadSigner {
     }
 
     /** Один путь для выдачи ссылки, поиска истории и проверки версии. */
-    static String objectKey(UUID submissionId, int partNumber) {
+    public static String objectKey(UUID submissionId, int partNumber) {
         String suffix = partNumber == -1 ? "init.mp4" : String.format(Locale.ROOT, "parts/%05d.m4s", partNumber);
         return "v1/submissions/" + submissionId + "/" + suffix;
     }

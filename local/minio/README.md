@@ -10,11 +10,24 @@
 python -m pip install -r local/minio/requirements.txt
 docker compose -p fitness-s3 -f local/minio/compose.yaml build minio
 $env:MINIO_BIND_IP = '127.0.0.1'
-python -B local/minio/start.py --video-proof
+python -B local/minio/start.py --video-proof --processing
 docker port fitness-s3-minio-1
 ```
 
 [Скрипт](start.py) создаёт внешний том `fitness-s3_video`, закрытый бакет `fitness-video` с версиями и шифрованием, а также файлы `root_user`, `root_password` и `kms` в `local/minio/secrets/`. Сохраните исходные ключи вместе с данными стенда. Флаг `--video-proof` создаёт отдельную учётную запись для сервиса. В корневом `secrets/` появятся `video-proof-s3-access-key` и `video-proof-s3-secret-key`. Оставьте в [настройках сервиса](../../services/video-proof-service/.env.example) пути к этим файлам. Административные ключи сервису не нужны.
+
+Для [сборки 031](../video-processing/README.md) флаг `--processing` создаёт
+отдельную пару `secrets/video-processing-access-key` и `secrets/video-processing-secret-key`.
+На готовом стенде 029 выполните `python -B local/minio/start.py --processing` до запуска Java.
+Сохраните существующие ключи, том и привязки портов. При прерывании повторите ту же команду.
+У сборщика есть чтение версий частей и право создавать и читать версии в `v1/playback/`.
+История доступна только в этом префиксе. Удаление запрещено. У ключей 029 доступа к MP4 нет.
+
+Сборщик подписывает `If-None-Match: *` на каждый PUT. В этой версии MinIO нельзя потребовать
+такой заголовок через условие IAM `s3:if-none-match`. Обладатель ключей сборки может
+самостоятельно создать другую версию того же ключа. Храните их только у Video Proof.
+При восстановлении ключ с неоднозначной версией отклоняется. Принятая запись ссылается
+на конкретную неизменяемую версию.
 
 Проверьте вывод `docker port`. При подключении по USB все три порта привязаны к `127.0.0.1`.
 

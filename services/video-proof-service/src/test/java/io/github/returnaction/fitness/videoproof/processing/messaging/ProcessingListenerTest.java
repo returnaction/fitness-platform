@@ -2,6 +2,7 @@ package io.github.returnaction.fitness.videoproof.processing.messaging;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -13,18 +14,21 @@ import com.rabbitmq.client.Channel;
 import io.github.returnaction.fitness.videoproof.processing.service.ProcessingClaim;
 import io.github.returnaction.fitness.videoproof.processing.service.ProcessingJobTransactions;
 import io.github.returnaction.fitness.videoproof.processing.service.ProcessingWorker;
+import io.github.returnaction.fitness.videoproof.processing.workspace.ProcessingWorkspace;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.MessageDeliveryMode;
 import org.springframework.amqp.core.MessageProperties;
+import org.springframework.amqp.rabbit.listener.SimpleMessageListenerContainer;
 import org.springframework.dao.DataAccessResourceFailureException;
 
 class ProcessingListenerTest {
@@ -32,7 +36,25 @@ class ProcessingListenerTest {
     private final Channel channel = mock(Channel.class);
     private final ProcessingWorker worker = mock(ProcessingWorker.class);
     private final ProcessingJobTransactions transactions = mock(ProcessingJobTransactions.class);
-    private final ProcessingListener listener = new ProcessingListener(transactions, worker);
+    private final ProcessingWorkspace workspace = mock(ProcessingWorkspace.class);
+    private final SimpleMessageListenerContainer container = mock(SimpleMessageListenerContainer.class);
+    private final ProcessingListener listener = new ProcessingListener(transactions, worker, workspace, container);
+
+    @BeforeEach
+    void resume() {
+        when(workspace.clean(any())).thenReturn(true);
+        listener.resume();
+    }
+
+    @Test
+    void returnsDeliveryWithoutClaimWhenOldRequestStillHasNoAnswer() throws IOException {
+        ProcessingListener restarted = new ProcessingListener(transactions, worker, workspace, container);
+        when(workspace.clean(any())).thenReturn(false);
+        restarted.resume();
+        restarted.onMessage(delivery(), channel);
+        verify(channel).basicReject(17, true);
+        verifyNoInteractions(transactions, worker);
+    }
 
     private Message delivery() {
         Message message = ProcessingMessage.create(id);

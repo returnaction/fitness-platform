@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component;
 
 /** Сверяет манифест с фазами и упорядоченными описаниями одной заблокированной попытки. */
 @Component
-class CaptureManifestValidator {
+public class CaptureManifestValidator {
     private static final int HASH_BYTES = 32;
     private static final Base64.Decoder BASE64_URL = Base64.getUrlDecoder();
 
@@ -54,7 +54,8 @@ class CaptureManifestValidator {
     }
 
     /** Сверяет весь комплект за один проход. Для init база гарантирует нулевую длительность. */
-    void validateParts(CaptureManifest manifest, List<CommitmentPartRow> accepted, int maxDurationSeconds) {
+    public void validateParts(CaptureManifest manifest, List<? extends CommitmentPartRow> accepted,
+                              int maxDurationSeconds) {
         List<Part> parts = manifest.parts();
         if (parts.size() != accepted.size() || manifest.mediaPartCount() != parts.size() - 1
             || !manifest.lastCommitmentHash().equals(parts.getLast().commitmentHash())) {

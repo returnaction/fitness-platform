@@ -8,6 +8,7 @@ import os
 import secrets
 import subprocess
 import time
+from contextlib import closing
 from pathlib import Path
 
 from botocore.exceptions import ClientError, EndpointConnectionError, ConnectionClosedError
@@ -46,35 +47,36 @@ def check_port_bindings(bindings):
                          "and 127.0.0.1:19002. Container unchanged.")
 
 
-def provision_video_proof():
-    """Create credentials once, only for the local fragments bucket."""
-    directory = HERE.parents[1] / "secrets"
-    access = directory / "video-proof-s3-access-key"
-    secret = directory / "video-proof-s3-secret-key"
-    pending = directory / "video-proof-s3-secret-key.pending"
+def provision_video_proof(*, processing=False, directory=HERE.parents[1] / "secrets"):
+    """Keep upload and processing credentials separate, including after interrupted setup."""
+    stem = "video-processing" if processing else "video-proof-s3"
+    access = directory / f"{stem}-access-key"
+    secret = directory / f"{stem}-secret-key"
+    pending = directory / f"{stem}-secret-key.pending"
     creating = pending.exists() or not (access.exists() or secret.exists())
     if creating:
-        create_video_proof_account(access, secret, pending)
+        create_video_proof_account(access, secret, pending, processing)
     else:
         if not all(path.is_file() and path.read_text().strip() for path in (access, secret)):
             raise SystemExit("Incomplete Video Proof credentials. Restore the original pair.")
         if access.read_text().strip() == (SECRETS / "root_user").read_text().strip():
             raise SystemExit("Video Proof must use a separate account.")
-    client(credentials=(access, pending if creating else secret)).list_object_versions(
-        Bucket=BUCKET, Prefix="v1/submissions/", MaxKeys=1)
+    prefix = "v1/playback/" if processing else "v1/submissions/"
+    with closing(client(credentials=(access, pending if creating else secret))) as s3:
+        s3.list_object_versions(Bucket=BUCKET, Prefix=prefix, MaxKeys=1)
     if creating:
         pending.rename(secret)
-    print("Video Proof key files ready. Access to fragment version history verified.")
+    print(f"Video Proof key files ready. Version history verified for {prefix}")
 
 
-def create_video_proof_account(access, secret, pending):
+def create_video_proof_account(access, secret, pending, processing):
     from minio.credentials import StaticProvider
     from minio.minioadmin import MinioAdmin
 
     admin = MinioAdmin(endpoint="127.0.0.1:19000", region="us-east-1", secure=False,
                        credentials=StaticProvider((SECRETS / "root_user").read_text().strip(),
                                                   (SECRETS / "root_password").read_text().strip()))
-    name = "video-proof-local-parts"
+    name = "video-proof-local-playback" if processing else "video-proof-local-parts"
     existing = json.loads(admin.policy_list()).get(name)
     bucket = f"arn:aws:s3:::{BUCKET}"
     policy = {"Version": "2012-10-17", "Statement": [
@@ -83,6 +85,15 @@ def create_video_proof_account(access, secret, pending):
         {"Effect": "Allow", "Action": ["s3:ListBucketVersions"], "Resource": [bucket],
          "Condition": {"StringLike": {"s3:prefix": ["v1/submissions/*"]}}},
     ]}
+    if processing:
+        policy = {"Version": "2012-10-17", "Statement": [
+            {"Effect": "Allow", "Action": ["s3:GetObjectVersion"],
+             "Resource": [bucket + "/v1/submissions/*"]},
+            {"Effect": "Allow", "Action": ["s3:GetObjectVersion", "s3:PutObject"],
+             "Resource": [bucket + "/v1/playback/*"]},
+            {"Effect": "Allow", "Action": ["s3:ListBucketVersions"], "Resource": [bucket],
+             "Condition": {"StringLike": {"s3:prefix": ["v1/playback/*"]}}},
+        ]}
     if existing is not None:
         # MinIO returns IAM action sets in arbitrary order.
         for statement in existing.get("Statement", []):
@@ -178,11 +189,14 @@ def configure_bucket(s3):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--video-proof", action="store_true", help="Provision local Video Proof credentials once")
+    parser.add_argument("--processing", action="store_true", help="Provision separate playback credentials")
     args = parser.parse_args()
     try:
         setup()
         if args.video_proof:
             provision_video_proof()
+        if args.processing:
+            provision_video_proof(processing=True)
     except ClientError as error:
         raise SystemExit(f"MinIO setup failed: {error.operation_name} HTTP {error.response['ResponseMetadata']['HTTPStatusCode']}") from None
     except Exception as error:

@@ -2,8 +2,10 @@ package io.github.returnaction.fitness.videoproof.processing.messaging;
 
 import com.rabbitmq.client.Channel;
 import io.github.returnaction.fitness.videoproof.processing.service.ProcessingClaim;
+import io.github.returnaction.fitness.videoproof.processing.service.ProcessingError;
 import io.github.returnaction.fitness.videoproof.processing.service.ProcessingJobTransactions;
 import io.github.returnaction.fitness.videoproof.processing.service.ProcessingWorker;
+import io.github.returnaction.fitness.videoproof.processing.workspace.ProcessingWorkspace;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.NoSuchElementException;
@@ -13,21 +15,63 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.springframework.amqp.core.Message;
+import org.springframework.amqp.rabbit.listener.SimpleMessageListenerContainer;
 import org.springframework.amqp.rabbit.listener.api.ChannelAwareMessageListener;
 
 /** Только проверенный дубль или зафиксированный исход обработки разрешает ACK. */
 @RequiredArgsConstructor
 @Slf4j
-final class ProcessingListener implements ChannelAwareMessageListener {
-    private final ProcessingJobTransactions transactions;
-    private final ProcessingWorker worker;
+public final class ProcessingListener implements ChannelAwareMessageListener {
+    private final ProcessingJobTransactions processingJobTransactions;
+    private final ProcessingWorker processingWorker;
+    private final ProcessingWorkspace processingWorkspace;
+    private final SimpleMessageListenerContainer processingListener;
+    private volatile boolean paused = true;
+    private volatile boolean stopping;
 
+    /** Диспетчер пропускает проходы до первой проверки папки и пока нет подтверждения остановки. */
+    public boolean paused() {
+        return paused;
+    }
+
+    /** Не запускает нового потребителя до полной остановки старого и уборки файлов. */
+    public synchronized void resume() {
+        if (stopping || (paused && !cleanWorkspace())) {
+            return;
+        }
+        paused = false;
+        processingListener.start();
+    }
+
+    /** Подтверждение нехватки места могло поступить уже после фиксации повтора. */
+    private boolean cleanWorkspace() {
+        return processingWorkspace.clean(owner -> processingJobTransactions.fail(owner, ProcessingError.NO_SPACE, false));
+    }
+
+    /** Останавливает потребителя без ожидания собственного завершения в потоке обработки. */
+    private synchronized void release() {
+        paused = true;
+        try {
+            paused = !cleanWorkspace();
+        } finally {
+            if (paused) {
+                stopping = true;
+                processingListener.stop(() -> stopping = false);
+            }
+        }
+    }
+
+    /** Проверяет барьер до захвата задачи и снимает запрос только после завершения обработки. */
     @Override
     public void onMessage(Message message, @Nullable Channel channel) throws IOException {
         if (channel == null) {
             throw new IllegalStateException("Для ручного подтверждения требуется канал RabbitMQ");
         }
         long tag = message.getMessageProperties().getDeliveryTag();
+        if (paused) {
+            channel.basicReject(tag, true);
+            return;
+        }
         Optional<UUID> jobId = ProcessingMessage.read(message);
         if (jobId.isEmpty()) {
             channel.basicReject(tag, false);
@@ -36,12 +80,18 @@ final class ProcessingListener implements ChannelAwareMessageListener {
         try {
             Optional<ProcessingClaim> claim;
             try {
-                claim = transactions.claim(jobId.get());
+                claim = processingJobTransactions.claim(jobId.get());
             } catch (NoSuchElementException unknown) {
                 channel.basicReject(tag, false);
                 return;
             }
-            claim.ifPresent(worker::process);
+            if (claim.isPresent()) {
+                try {
+                    processingWorker.process(claim.get());
+                } finally {
+                    release();
+                }
+            }
             channel.basicAck(tag, false);
         } catch (RuntimeException failure) {
             // После abort контейнер сразу открывает новый канал. При длительном отказе БД ограничим повторы.

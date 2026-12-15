@@ -21,9 +21,7 @@ services:
 
   media:
     build: ./media
-    image: fitness-local-media:8.0.1-r1
-    # T001 — разовая проверка через compose exec. Обработчик запросов подключается в T003.
-    command: ["sleep", "infinity"]
+    image: fitness-local-media:8.0.1-r1-031
     init: true
     restart: unless-stopped
     network_mode: none

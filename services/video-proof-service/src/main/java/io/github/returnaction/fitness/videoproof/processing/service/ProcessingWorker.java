@@ -4,6 +4,6 @@ package io.github.returnaction.fitness.videoproof.processing.service;
 public interface ProcessingWorker {
     void process(ProcessingClaim claim);
 
-    /** До освобождения рабочего места проверяет владельца и подтверждение остановки. */
+    /** Восстанавливает истёкшего владельца в БД независимо от готовности папки. */
     void recover(ProcessingClaim expired);
 }

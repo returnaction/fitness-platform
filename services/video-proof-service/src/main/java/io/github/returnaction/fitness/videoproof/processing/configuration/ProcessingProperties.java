@@ -7,7 +7,7 @@ import org.hibernate.validator.constraints.time.DurationMin;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
 
-/** Ключи будущего сборщика задаются отдельно от ключей загрузки телефона. */
+/** Ключи сборщика задаются отдельно от ключей загрузки телефона. */
 @ConfigurationProperties("video-proof.processing")
 @Validated
 public record ProcessingProperties(

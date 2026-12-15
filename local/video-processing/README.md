@@ -1,9 +1,9 @@
 # Локальный стенд сборки
 
 [031 T001](../../specs/031-video-assembly/T001-verification.md) проверяет RabbitMQ и инструменты
-FFmpeg на Windows 11 с Docker Desktop (Linux containers). Медиаконтейнер ждёт ручной команды
-`compose exec`. Автоматическое чтение запросов появится в T003. [MinIO](../minio/README.md)
-запускается отдельно. Java и телефон для запуска этих двух контейнеров не нужны.
+FFmpeg на Windows 11 с Docker Desktop (Linux containers). В T003 медиаконтейнер
+автоматически читает запросы Video Proof. [MinIO и отдельные ключи сборки](../minio/README.md#первый-запуск)
+подготовьте до старта Java. Телефон для работы очереди не нужен.
 
 ## Первый запуск
 
@@ -47,7 +47,7 @@ docker compose -f local/video-processing/compose.yaml exec -T media ffprobe -ver
 Постоянный том — `fitness-video-processing_rabbit-data`. Для остановки без удаления данных
 используйте `docker compose -f local/video-processing/compose.yaml stop`.
 
-## Перед разовой проверкой записи
+## Изоляция и рабочая папка
 
 ```powershell
 $media = docker inspect fitness-video-processing-media-1 | ConvertFrom-Json
@@ -64,5 +64,22 @@ docker compose -f local/video-processing/compose.yaml exec -T media ls -la /work
 сеть `none`, интерфейс только `lo`,
 корневая ФС доступна только для чтения, все capabilities сняты, включён
 `no-new-privileges`. При расхождениях остановите проверку до копирования записи.
-[Методика T001](../../specs/031-video-assembly/T001-verification.md#проверка-записи)
-предполагает разрешённую запись в состоянии `UPLOADED` и удаление временных копий после сверки.
+После старта Java не меняйте содержимое рабочей папки вручную. Если контейнер остановлен
+с активным запросом, запустите его снова. После ответа именно этой попытки Video Proof
+удалит запрос и временные файлы и возобновит очередь. Пока ответа нет, очередь ждёт.
+Файл `out/no-space` сохраняет причину ошибки между перезапусками, когда не удалось записать ответ.
+
+## Изолированная проверка T003
+
+Нужны образы из этого Compose и [локального MinIO](../minio/README.md), свободный
+`127.0.0.1:19000`, Python с [зависимостями](../minio/requirements.txt), JDK и Docker Desktop.
+Из корня репозитория выполните
+
+```powershell
+docker compose -f local/video-processing/compose.yaml build media
+python -B -u local/video-processing/verify.py
+```
+
+[Сценарий](verify.py) запускает MinIO с временными ключами и tmpfs, отдельный
+медиаконтейнер и через Maven Wrapper тест с PostgreSQL и RabbitMQ в Testcontainers.
+Проверка использует синтетическую запись. Не подключайте к ней постоянный том или реальные ключи.

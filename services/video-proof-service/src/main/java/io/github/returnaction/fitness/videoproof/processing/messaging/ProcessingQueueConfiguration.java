@@ -2,7 +2,7 @@ package io.github.returnaction.fitness.videoproof.processing.messaging;
 
 import io.github.returnaction.fitness.videoproof.processing.service.ProcessingJobTransactions;
 import io.github.returnaction.fitness.videoproof.processing.service.ProcessingWorker;
-import java.util.Optional;
+import io.github.returnaction.fitness.videoproof.processing.workspace.ProcessingWorkspace;
 import org.springframework.amqp.core.AcknowledgeMode;
 import org.springframework.amqp.core.Queue;
 import org.springframework.amqp.core.QueueBuilder;
@@ -20,18 +20,31 @@ class ProcessingQueueConfiguration {
             .maxLength(100).overflow(QueueBuilder.Overflow.rejectPublish).build();
     }
 
-    /** До подключения обработчика T003 оставляем сообщения в очереди и не расходуем попытки. */
+    /** Первую выдачу разрешает проверка папки в расписании восстановления. */
     @Bean
-    SimpleMessageListenerContainer processingListener(ConnectionFactory connectionFactory,
-            ProcessingJobTransactions transactions, Optional<ProcessingWorker> worker) {
+    SimpleMessageListenerContainer processingListener(ConnectionFactory connectionFactory) {
         SimpleMessageListenerContainer container = new SimpleMessageListenerContainer(connectionFactory);
         container.setQueueNames(ProcessingMessage.QUEUE);
         container.setAcknowledgeMode(AcknowledgeMode.MANUAL);
         container.setPrefetchCount(1);
         container.setDeBatchingEnabled(false);
         container.setMissingQueuesFatal(false);
-        container.setAutoStartup(worker.isPresent());
-        worker.ifPresent(handler -> container.setMessageListener(new ProcessingListener(transactions, handler)));
+        container.setAutoStartup(false);
         return container;
+    }
+
+    /** Назначает синхронного обработчика с ручным подтверждением доставки. */
+    @Bean
+    ProcessingListener processingMessageListener(ProcessingJobTransactions processingJobTransactions,
+            ProcessingWorker processingWorker, ProcessingWorkspace processingWorkspace,
+            SimpleMessageListenerContainer processingListener) {
+        ProcessingListener listener = new ProcessingListener(
+            processingJobTransactions,
+            processingWorker,
+            processingWorkspace,
+            processingListener
+        );
+        processingListener.setMessageListener(listener);
+        return listener;
     }
 }
