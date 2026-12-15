@@ -95,6 +95,10 @@ were accepted through c13d4b0, including the Challenge migration from T013.
 [T008.5](specs/029-task-camera/mobile-registration-verification.md) was accepted through 0d83ee4.
 [T008.6](specs/029-task-camera/android-registration-e2e-verification.md) fixes were accepted through b8674d4. Samsung passed LOCAL and STRICT.
 The two-phone P11 scenario moved to T020. The emulator did not pass attestation.
+[T006](specs/029-task-camera/T006-verification.md) remains open for capture command rate limits,
+the same-database mode switch check and the separately authorized image build.
+[T008](specs/029-task-camera/T008-verification.md) confirms the automated key and revocation checks.
+T008.6 still needs P12–P14 and the updated key and binding checks on one phone.
 [T009](specs/029-task-camera/T009-verification.md) covers the Android preview only.
 [T010](specs/029-task-camera/T010-verification.md) covers capture start and INITIAL confirmation.
 [T011](specs/029-task-camera/T011-verification.md) covers encrypted fragments and signed metadata.
@@ -104,19 +108,19 @@ recovery and signed manifest validation.
 Challenge authorization, server recovery and signed PUT URLs. Verified without a phone.
 [T014](specs/029-task-camera/T014-verification.md) covers part confirmation and Android delivery.
 Verified on Samsung SM-S938B with WorkManager, Gateway, Video Proof, MinIO and PostgreSQL.
-[T015](specs/029-task-camera/T015-verification.md) covers transfer recovery and scheduled verification.
+[T015](specs/029-task-camera/T015-verification.md) is complete for LOCAL recovery and scheduled verification.
 T020 covers autonomous delivery after reboot and verification of the S3 provider’s PUT timing.
 [T016](specs/029-task-camera/T016-verification.md) covers delivery progress, the final result
 and local cleanup after a confirmed refusal. Verified with automated tests and an Android emulator.
 [T017](specs/029-task-camera/T017-verification.md) covers the automated camera checks,
 including two-instance races, registration and Kotlin-to-Java signatures.
-[T018](specs/029-task-camera/T018-verification.md) remains open. Physical LOCAL recording and delivery
-across the deadline passed on Samsung, including owner sign-in. See the report for remaining checks.
+[T018](specs/029-task-camera/T018-verification.md) is complete for LOCAL based on the Samsung run
+in 050810a5 and automated boundary tests. The audit did not use a phone.
 For local development and acceptance of 029 (including T018 and T019), use LOCAL on the
 isolated stand. Do not run live STRICT registration or require Google connectivity for these
 checks. Verify STRICT on a physical Android before production release as specified in
 [029](specs/029-task-camera/spec.md#режимы-проверки-ключа-android).
-T006 and T008 remain open. T019 assesses local readiness only.
+T019 assesses local readiness only and has not started.
 [T020](specs/029-task-camera/tasks.md#перед-выпуском-в-production) tracks deferred checks
 required before production release. They do not block T019 or later specifications.
 Do not mark deferred checks as passed. Do not start T019 or other work without explicit user approval.
