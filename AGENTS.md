@@ -76,7 +76,7 @@ For every new or revised specification, describe each new database table and eac
 
 ### Active specification
 
-Specification 029 — Task Camera remains in progress. No further development step is authorized.
+Specification 029 — Task Camera passed local acceptance. Continue application development only as requested.
 
 - [Specification](specs/029-task-camera/spec.md)
 - [Implementation plan](specs/029-task-camera/plan.md)
@@ -124,7 +124,7 @@ checks. Verify STRICT on a physical Android before production release as specifi
 The regular Samsung app uploaded one recording to persistent MinIO. All 17 versions
 matched the signed recording before and after a cold app restart. Keep the recording private.
 [T020](specs/029-task-camera/tasks.md#перед-выпуском-в-production) tracks deferred work
-required before production release. This work does not block T019 or later specifications.
+for the release phase after application development. It does not block later specifications.
 Do not mark deferred checks as passed. Do not start T020 or other work without explicit user approval.
 
 [Completed specification 028 and Android verification](specs/028-my-tasks/verification.md).

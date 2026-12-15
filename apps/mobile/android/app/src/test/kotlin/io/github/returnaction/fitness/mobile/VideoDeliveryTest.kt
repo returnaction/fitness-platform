@@ -206,6 +206,32 @@ class VideoDeliveryTest {
     }
 
     @Test
+    fun fresh43SecondRecordingSendsEachPartOnceAndConfirmsBothBatches() {
+        val durations = listOf(0, 10_000, 10_000, 10_000, 10_000, 3_000)
+        durations.forEachIndexed { index, duration ->
+            val previous = if (index == 0) null else ByteArray(32)
+            queue.save(index - 1, duration, payload, CaptureCommitment.hash(payload), previous, "signed")
+        }
+        val journal = DeliveryJournal(queue, durations.size)
+        journal.start(null)
+        val api = Gateway()
+        val puts = ConcurrentLinkedQueue<Int>()
+        val delivery = VideoDelivery(api, journal, 5, { true }, { link ->
+            assertArrayEquals(payload, queue.media(link.number))
+            puts.add(link.number)
+            "version-${link.number}"
+        }, { error("Unexpected retry") })
+
+        assertTrue(delivery.run(parallelism = 3, quickRetries = true))
+
+        val batches = listOf(listOf(-1, 0, 1, 2, 3), listOf(4))
+        assertEquals(batches, api.requests)
+        assertEquals((-1..4).toList(), puts.sorted())
+        assertEquals(batches.map { batch -> batch.associateWith { "version-$it" } }, api.receipts)
+        assertTrue(DeliveryJournal(queue, durations.size).pending.isEmpty())
+    }
+
+    @Test
     fun recovered43SecondsVerifiesUnknownPart2BeforeRequestingSecondBatch() {
         for (missing in listOf(false, true)) {
             val directory = folder.newFolder()
