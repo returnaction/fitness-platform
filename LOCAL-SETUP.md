@@ -88,13 +88,19 @@ Video Proof. Сервер слушает `127.0.0.1:9093` и проверяет 
 в строке `DATABASE_PASSWORD` файла `.env` соответствующего сервиса.
 
 Gateway работает без собственной базы. В файле `services/gateway-service/.env`
-проверьте адреса Exercise Catalog, Challenge и Video Proof.
+проверьте HTTP-адреса всех шести подключённых сервисов по [шаблону Gateway](services/gateway-service/.env.example).
 
 ```dotenv
-EXERCISE_CATALOG_HTTP_BASE_URL=http://127.0.0.1:8086
+IDENTITY_HTTP_BASE_URL=http://127.0.0.1:8080
+ACCOUNT_HTTP_BASE_URL=http://127.0.0.1:8081
+COINS_HTTP_BASE_URL=http://127.0.0.1:8082
 CHALLENGE_HTTP_BASE_URL=http://127.0.0.1:8083
 VIDEO_PROOF_HTTP_BASE_URL=http://127.0.0.1:8084
+EXERCISE_CATALOG_HTTP_BASE_URL=http://127.0.0.1:8086
 ```
+
+[Moderation](services/moderation-service/README.md) и [Notifications](services/notifications-service/README.md)
+пока существуют как заготовки. Для них не нужно создавать базы или добавлять адреса в Gateway.
 
 ### 4.3. Собрать сервисы
 
