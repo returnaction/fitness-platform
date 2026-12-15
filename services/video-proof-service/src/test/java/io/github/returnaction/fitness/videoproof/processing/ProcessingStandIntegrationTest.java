@@ -98,7 +98,64 @@ class ProcessingStandIntegrationTest {
         recoverExisting(fixtures[1], 2);
         recoverExisting(fixtures[2], 5);
         assertThat(jdbc.queryForObject("select count(*) from video_assets", Integer.class)).isEqualTo(3);
+        verifyNoSpace(fixtures[3], fixtures[4], fixtures[5], fixtures[6]);
         Files.createFile(ROOT.resolve("passed"));
+    }
+
+    /** После двух немедленных отказов и одного позднего ответа очередь продолжает обработку. */
+    private void verifyNoSpace(Fixture s3, Fixture partial, Fixture renamed, Fixture healthy) throws IOException {
+        signalAndWait("set-quota", "quota-ready");
+        dispatchAndCheckBlocked(s3);
+        signalAndWait("clear-quota", "media-stopped");
+        dispatchAndCheckBlocked(partial);
+        Files.createFile(ROOT.resolve("partial-blocked"));
+
+        UUID late = prepare(renamed);
+        processingScheduler.dispatch();
+        await().atMost(Duration.ofSeconds(25)).untilAsserted(() -> checkState(late, "RETRY_WAIT", 1));
+        assertThat(ROOT.resolve("work/out/no-space")).isRegularFile();
+        assertThat(ROOT.resolve("work/out/result.json")).doesNotExist();
+        UUID next = prepare(healthy);
+        processingScheduler.recover();
+        processingScheduler.dispatch();
+        checkState(next, "PENDING", 0);
+        assertThat(ROOT.resolve("work/in/request.json")).isRegularFile();
+        Files.createFile(ROOT.resolve("resume-after-space"));
+        await().atMost(Duration.ofSeconds(40)).pollInterval(Duration.ofMillis(500)).untilAsserted(() -> {
+            processingScheduler.recover();
+            processingScheduler.dispatch();
+            checkState(next, "SUCCEEDED", 1);
+        });
+        checkAsset(next, 1);
+        for (UUID blocked : new UUID[]{s3.jobId(), partial.jobId(), late}) {
+            checkBlocked(blocked);
+            assertThat(processingJobTransactions.claim(blocked)).isEmpty();
+        }
+        assertThat(jdbc.queryForObject("select count(*) from video_assets", Integer.class)).isEqualTo(4);
+    }
+
+    /** Синхронизирует смену условий стенда с verify.py вне рабочей папки. */
+    private void signalAndWait(String signal, String ready) throws IOException {
+        Files.createFile(ROOT.resolve(signal));
+        await().atMost(Duration.ofSeconds(30)).until(() -> Files.exists(ROOT.resolve(ready)));
+    }
+
+    /** Следующий запрос можно выдавать после уборки предыдущей попытки. */
+    private void dispatchAndCheckBlocked(Fixture fixture) {
+        UUID job = prepare(fixture);
+        processingScheduler.dispatch();
+        await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
+            checkBlocked(job);
+            assertThat(ROOT.resolve("work/out/result.json")).doesNotExist();
+        });
+    }
+
+    /** Проверяет зафиксированную причину и отсутствие автоматического повтора. */
+    private void checkBlocked(UUID job) {
+        assertThat(jdbc.queryForObject("""
+            select state || '/' || last_error_code || '/' || attempt_count from video_processing_jobs
+             where id=? and next_dispatch_at is null and next_attempt_at is null
+            """, String.class, job)).isEqualTo("BLOCKED/NO_SPACE/1");
     }
 
     private UUID prepare(Fixture fixture) {

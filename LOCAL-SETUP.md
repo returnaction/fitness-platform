@@ -14,7 +14,7 @@ docker compose -p fitness-s3 -f local/minio/compose.yaml start minio
 
 Дождитесь [готовности MinIO](http://127.0.0.1:19000/minio/health/ready) (HTTP 200). [Консоль MinIO](http://127.0.0.1:19002) · [Порты и восстановление](local/minio/README.md) · [Где найти видео](services/video-proof-service/README.md#где-найти-видео)
 
-Для отправки задач сборки [запустите RabbitMQ](local/video-processing/README.md#обычный-запуск). Если брокер недоступен, Video Proof сохранит задачи в PostgreSQL и повторит отправку позже.
+Для сборки MP4 [запустите RabbitMQ и медиаконтейнер](local/video-processing/README.md#обычный-запуск). При недоступном брокере Video Proof сохранит задачи в PostgreSQL и повторит отправку позже. После подтверждения загрузки телефон можно отключить. [Как проверить результат сборки](services/video-proof-service/README.md#проверка-результата-сборки).
 
 ### Микросервисы в IntelliJ IDEA
 

@@ -76,16 +76,13 @@ For every new or revised specification, describe each new database table and eac
 
 ### Active specification
 
-[031 — Video Assembly](specs/031-video-assembly/spec.md) is active on
-`53-challenge-drafts-spec` (`in-progress`).
-[Implementation plan](specs/031-video-assembly/plan.md) · [Tasks](specs/031-video-assembly/tasks.md).
-
-The first version runs locally on Windows. Video Proof assembles one private MP4
-with audio from the confirmed versions of an `UPLOADED` submission. A submission
-in `VERIFYING` must wait. Work only on the task the user requests.
-Clear the active scope after completion and keep its history in the specification directory.
+No specification is active. Wait for the user to select the next scope.
 
 ### Previous specifications
+
+[031 — Video Assembly](specs/031-video-assembly/spec.md) passed
+[local acceptance on Windows and Samsung](specs/031-video-assembly/T004-verification.md).
+Keep the assembled MP4 private. [Tasks and limitations](specs/031-video-assembly/tasks.md).
 
 [029 — Task Camera](specs/029-task-camera/tasks.md) passed [local acceptance on Samsung](specs/029-task-camera/T019-verification.md).
 Keep the recording private and preserve all 17 source objects. Use LOCAL on the

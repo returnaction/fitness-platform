@@ -1,4 +1,4 @@
-"""Run 031 T003 on disposable loopback services. Requires the two local images and minio/requirements.txt."""
+"""Run 031 T003/T004 on disposable loopback services. Requires both local images and minio/requirements.txt."""
 
 import base64
 import hashlib
@@ -15,6 +15,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from botocore.exceptions import ClientError
+from minio.credentials import StaticProvider
+from minio.minioadmin import MinioAdmin
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
@@ -179,7 +181,8 @@ def check_media(work, compose):
 def fixtures(root, upload, processing, source, playback, duration):
     split = source.index(b"moof") - 4
     cases = []
-    for attempts in ([], [1, 2], [1, 5]):
+    # Outage, two recoveries, S3 quota, two result publication failures, healthy successor.
+    for attempts in ([], [1, 2], [1, 5], [], [], [], []):
         job, submission = str(uuid.uuid4()), str(uuid.uuid4())
         parts = []
         for suffix, data in zip(("init.mp4", "parts/00000.m4s"), (source[:split], source[split:])):
@@ -214,6 +217,35 @@ def fixtures(root, upload, processing, source, playback, duration):
     return cases
 
 
+def check_no_space(root, compose, test):
+    """Apply faults only inside the disposable stand, between requests from the Java test."""
+    def wait(relative):
+        end = time.monotonic() + 60
+        while not (root / relative).exists():
+            require(test.poll() is None and time.monotonic() < end, f"Stand failed before {relative}")
+            time.sleep(0.1)
+
+    wait("set-quota")
+    keys = root / "keys"
+    admin = MinioAdmin(endpoint="127.0.0.1:19000", region="us-east-1", secure=False,
+                       credentials=StaticProvider((keys / "root_user").read_text(),
+                                                  (keys / "root_password").read_text()))
+    admin.bucket_quota_set(BUCKET, 1)
+    (root / "quota-ready").touch()
+    wait("clear-quota")
+    admin.bucket_quota_clear(BUCKET)
+    compose("stop", "-t", "1", "media")
+    (root / "media-stopped").touch()
+    for boundary in ("before", "after"):
+        if boundary == "after":
+            wait("partial-blocked")
+        wait("work/in/request.json")
+        compose("run", "--rm", "--no-deps", "-T", "media", "python3", "-B", "-", boundary,
+                input=(HERE / "no_space.py").read_bytes(), timeout=30)
+    wait("resume-after-space")
+    compose("start", "media")
+
+
 def verify_stand(root, compose, processing, cases, original):
     env = dict(os.environ, VIDEO_STAND_031=str(root))
     run("docker", "info", "--format", "{{.ServerVersion}}")
@@ -226,15 +258,17 @@ def verify_stand(root, compose, processing, cases, original):
         history = processing.list_object_versions(Bucket=BUCKET, Prefix=f"v1/playback/{cases[0]['jobId']}/")
         require(not history.get("Versions"), "PUT before container restart")
         compose("start", "media")
+        check_no_space(root, compose, test)
         require(test.wait() == 0 and (root / "passed").exists(), "Java stand test failed")
-    for case, numbers in zip(cases, ([2], [1, 2], [1, 5])):
+    for case, numbers in zip(cases, ([2], [1, 2], [1, 5], [], [], [], [1]), strict=True):
         for part in case["source"]["parts"]:
             response = processing.get_object(Bucket=BUCKET, Key=part["objectKey"], VersionId=part["objectVersion"])
             with response["Body"] as body:
                 require(hashlib.sha256(body.read()).hexdigest() == part["sha256"], "Source changed")
         prefix = f"v1/playback/{case['jobId']}/"
         history = processing.list_object_versions(Bucket=BUCKET, Prefix=prefix)
-        versions = history["Versions"]
+        versions = history.get("Versions", [])
+        require(not history.get("DeleteMarkers"), "Deleted playback")
         require(sorted(v["Key"] for v in versions) == [f"{prefix}{n}.mp4" for n in numbers], "Extra PUT")
         for version in versions:
             response = processing.get_object(Bucket=BUCKET, Key=version["Key"], VersionId=version["VersionId"])
@@ -243,7 +277,9 @@ def verify_stand(root, compose, processing, cases, original):
                         and response["ServerSideEncryption"] == "AES256", "Stored bytes or headers")
     for folder in ("in", "out"):
         require(not any((root / "work" / folder).iterdir()), "Workspace not empty")
-    print("PASS stopped beyond lease, resumed, newest of two versions twice, five MP4s, clean workspace")
+    print("PASS stopped beyond lease, resumed, newest of two versions twice")
+    print("PASS MinIO quota and ENOSPC before/after rename, late NO_SPACE, no retry, healthy successor,"
+          " 14 source versions unchanged, 6 MP4s, clean workspace")
 
 
 def verify(root):

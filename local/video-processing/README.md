@@ -69,7 +69,7 @@ docker compose -f local/video-processing/compose.yaml exec -T media ls -la /work
 удалит запрос и временные файлы и возобновит очередь. Пока ответа нет, очередь ждёт.
 Файл `out/no-space` сохраняет причину ошибки между перезапусками, когда не удалось записать ответ.
 
-## Изолированная проверка T003
+## Изолированная проверка T003 и T004
 
 Нужны образы из этого Compose и [локального MinIO](../minio/README.md), свободный
 `127.0.0.1:19000`, Python с [зависимостями](../minio/requirements.txt), JDK и Docker Desktop.
@@ -77,9 +77,14 @@ docker compose -f local/video-processing/compose.yaml exec -T media ls -la /work
 
 ```powershell
 docker compose -f local/video-processing/compose.yaml build media
+docker info --format '{{.ServerVersion}}'
 python -B -u local/video-processing/verify.py
 ```
 
 [Сценарий](verify.py) запускает MinIO с временными ключами и tmpfs, отдельный
 медиаконтейнер и через Maven Wrapper тест с PostgreSQL и RabbitMQ в Testcontainers.
 Проверка использует синтетическую запись. Не подключайте к ней постоянный том или реальные ключи.
+На время проверки квота одноразового бакета уменьшается до одного байта.
+[Тестовый процесс](no_space.py) имитирует отказ записи ответа до и после
+переименования MP4. Диск заполнять не требуется. После восстановления проверяются
+причины блокировки, обработка следующей задачи и сохранность исходных версий.

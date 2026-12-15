@@ -1,6 +1,6 @@
 # План реализации: сборка видео из фрагментов и сохранение в S3
 
-> **Спецификация:** [031](spec.md) · **Статус:** in-progress
+> **Спецификация:** [031](spec.md) · **Статус:** implemented
 >
 > **Связанные документы system-design:** [Video Proof](../../system-design/services/video-proof/40-video-proof-service.md#согласованная-основа-обработки) · [Очередь](../../system-design/architecture/messaging/13-rabbitmq-video-jobs-draft.md#первый-стенд-java) · [Хранение](../../system-design/services/video-proof/23-video-storage-access.md)
 

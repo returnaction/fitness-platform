@@ -71,7 +71,7 @@ specs/
 
 ## Текущий статус
 
-Активна [031 — Сборка видео из фрагментов и сохранение в S3](031-video-assembly/spec.md) — `in-progress`. Первую версию разрабатываем локально на Windows. [План](031-video-assembly/plan.md) · [Задачи T001–T004](031-video-assembly/tasks.md).
+[031 — Сборка видео из фрагментов и сохранение в S3](031-video-assembly/spec.md) — `implemented`. [Локальная приёмка на Windows и Samsung](031-video-assembly/T004-verification.md) пройдена. [План](031-video-assembly/plan.md) · [Задачи T001–T004](031-video-assembly/tasks.md).
 
 [030 — Упрощение микросервисов](030-service-simplification/spec.md) — `in-progress`. Изменения T001–T015 включены в `53-challenge-drafts-spec`. T016 отложена, T017 открыта. [План](030-service-simplification/plan.md) · [Задачи](030-service-simplification/tasks.md) · [Проверки](030-service-simplification/verification.md).
 
