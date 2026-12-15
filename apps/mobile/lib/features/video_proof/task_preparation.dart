@@ -113,19 +113,26 @@ class TaskNotice {
 // Only Video Proof can establish completion. The byte counters merely
 // describe progress, including the init fragment, at the last confirmation.
 class UploadNotice extends TaskNotice {
-  const UploadNotice(this.action, {this.progress, this.localQueue = true})
-    : assert(action != TaskAction.waiting),
-      super(
-        action == TaskAction.uploaded
-            ? 'Фрагменты загружены'
-            : action == TaskAction.verifying
-            ? 'Проверяем доставку видео'
-            : 'Загружаем видео',
-        blockStart: true,
-      );
+  const UploadNotice(
+    this.action, {
+    this.progress,
+    this.localQueue = true,
+    this.partLost = false,
+  }) : assert(action != TaskAction.waiting),
+       super(
+         action == TaskAction.uploaded
+             ? 'Фрагменты загружены'
+             : action == TaskAction.verifying
+             ? 'Проверяем доставку видео'
+             : partLost
+             ? 'Фрагмент утрачен. Завершить загрузку невозможно.'
+             : 'Загружаем видео',
+         blockStart: true,
+       );
 
   final TaskAction action;
   final bool localQueue;
+  final bool partLost;
   final ({int bytes, int totalBytes, int parts, int totalParts})? progress;
 
   static UploadNotice? fromWorker(Map args) {

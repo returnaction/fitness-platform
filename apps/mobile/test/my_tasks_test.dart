@@ -88,6 +88,73 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets(
+    'T016 an offline My Tasks refresh cannot hide progress or completion',
+    (tester) async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      const channel = MethodChannel('fitness/capture_parts');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      var online = true;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'hasUploadNetwork') return online;
+        if (call.method == 'storedAttempts') return [];
+        throw StateError(call.method);
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await start(tester, fullApp: true);
+      final boris = fixture('boris');
+      await answer(tester, boris);
+      final taskId =
+          boris['items'][0]['currentDay']['tasks'][0]['taskId'] as String;
+      final row = find.byKey(ValueKey(taskId));
+      await tester.ensureVisible(row);
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      Future<void> worker(String status, int bytes) async {
+        final event = channel.codec.encodeMethodCall(
+          MethodCall('uploadProgress', {
+            'accountId': session.owner,
+            'taskId': taskId,
+            'attemptId': 'a',
+            'status': status,
+            'totalParts': 3,
+            'confirmedParts': bytes == 100 ? 3 : 2,
+            'confirmedBytes': bytes,
+            'totalBytes': 100,
+          }),
+        );
+        await messenger.handlePlatformMessage(channel.name, event, (_) {});
+        await tester.pumpAndSettle();
+      }
+
+      await worker('UPLOADING', 75);
+      expect(find.text('75%'), findsOneWidget);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      online = false;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(api.requests.last, path);
+      api.pages.last.completeError(Exception('offline'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 4));
+      expect(find.text('Ожидаем подключения к интернету'), findsOneWidget);
+      expect(find.text('75%'), findsOneWidget);
+      expect(find.text('Start task'), findsNothing);
+      online = true;
+      await worker('UPLOADED', 100);
+      expect(find.text('Фрагменты загружены'), findsOneWidget);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      await answer(tester, fixture('next_day'));
+      expect(find.text('Фрагменты загружены'), findsNothing);
+      expect(find.text('This task has expired.'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   testWidgets('returning from tasks preserves the previous list and cursor', (
     tester,
   ) async {

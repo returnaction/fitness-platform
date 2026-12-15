@@ -98,7 +98,9 @@ class _UploadSummaryState extends ConsumerState<UploadSummary>
       if (current()) _status = Timer(const Duration(seconds: 15), refresh);
     }
 
-    if (widget.notice.action == TaskAction.resume && widget.notice.localQueue) {
+    if (widget.notice.action == TaskAction.resume &&
+        widget.notice.localQueue &&
+        !widget.notice.partLost) {
       unawaited(checkNetwork());
     } else {
       _offline = false;
@@ -121,7 +123,7 @@ class _UploadSummaryState extends ConsumerState<UploadSummary>
     final progress = notice.progress;
     final complete = notice.action == TaskAction.uploaded;
     final checking = notice.action == TaskAction.verifying;
-    final offline = !complete && !checking && _offline;
+    final offline = !complete && !checking && !notice.partLost && _offline;
     final fraction = complete
         ? 1.0
         : progress == null
@@ -135,6 +137,10 @@ class _UploadSummaryState extends ConsumerState<UploadSummary>
       TaskAction.verifying => (
         Icons.fact_check_outlined,
         'Сервер сверяет фрагменты. Приложение можно закрыть.',
+      ),
+      _ when notice.partLost => (
+        Icons.warning_amber_outlined,
+        'Ждём окончательного ответа сервера. Повторная запись недоступна.',
       ),
       _ when !notice.localQueue => (
         Icons.phone_android_outlined,

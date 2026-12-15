@@ -1652,6 +1652,143 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    testWidgets('T016 progress while GET is pending respects the 429 delay', (
+      tester,
+    ) async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await open(tester);
+      final recovery = container.read(captureRecoveryProvider);
+      recovery.attach(auth, api, (_, _) {});
+      await tester.pump();
+      await workerStatus(tester, 'UPLOADING', 1000000000);
+      final delayed = Completer<ResponseBody>();
+      gateway.preparation = () => delayed.future;
+      await tester.pump(const Duration(seconds: 15));
+      expect(gateway.requests, hasLength(1));
+      await workerStatus(tester, 'UPLOADING', 3000000000);
+      delayed.complete(failure(429, 'rate_limited'));
+      await tester.pumpAndSettle();
+      gateway.preparation = () => action('RESUME_UPLOAD');
+      await tester.pump(const Duration(seconds: 59));
+      expect(gateway.requests, hasLength(1));
+      expect(find.text('30%'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(gateway.requests, hasLength(2));
+      tasks.reset();
+      await tester.pump();
+    });
+
+    testWidgets(
+      'T016 a lost part keeps polling until the signed final refusal',
+      (tester) async {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await open(tester);
+        final recovery = container.read(captureRecoveryProvider);
+        recovery.attach(auth, api, (_, _) {});
+        await tester.pump();
+        await workerStatus(tester, 'UPLOADING', 6000000000);
+        final receipts = <(String, String)>[];
+        var scanUnavailable = false;
+        const signing = MethodChannel('fitness/capture_signature');
+        messenger.setMockMethodCallHandler(
+          signing,
+          (call) async => 'signed-get',
+        );
+        addTearDown(() => messenger.setMockMethodCallHandler(signing, null));
+        messenger.setMockMethodCallHandler(uploadChannel, (call) async {
+          switch (call.method) {
+            case 'storedAttempts':
+              if (scanUnavailable) throw PlatformException(code: 'unavailable');
+              return [
+                {
+                  'attemptId': nextId,
+                  'deviceId': device,
+                  'taskId': taskId,
+                  'registrationChallengeId': id,
+                },
+              ];
+            case 'saveUploadFailure':
+              receipts.add((
+                call.arguments['attemptId'],
+                call.arguments['uploadFailureCode'],
+              ));
+              return null;
+            case 'hasUploadNetwork':
+              return true;
+            default:
+              throw StateError(call.method);
+          }
+        });
+        gateway.attemptStatus = response(200, {
+          'attemptId': nextId,
+          'taskId': taskId,
+          'state': 'FAILED',
+          'startedAt': '2026-12-13T04:59:23Z',
+          'sealedAt': '2026-12-13T05:00:00Z',
+          'serverTime': '2026-12-13T06:02:01Z',
+          'taskDeadlineAt': '2026-12-13T10:00:00Z',
+          'finishedAt': '2026-12-13T06:00:01Z',
+          'lastAcceptedPartNumber': 1,
+          'failureCode': 'UPLOAD_DEADLINE_PASSED',
+          'submissionId': id,
+          'submissionStatus': 'FAILED',
+          'uploadDeadlineAt': '2026-12-13T06:00:00Z',
+        });
+        final lost = uploadChannel.codec.encodeMethodCall(
+          MethodCall('uploadPartLost', {
+            'accountId': 'boris',
+            'attemptId': nextId,
+            'taskId': taskId,
+          }),
+        );
+        await messenger.handlePlatformMessage(uploadChannel.name, lost, (_) {});
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Фрагмент утрачен'), findsOneWidget);
+        gateway.preparation = () => action('RESUME_UPLOAD');
+        await tester.pump(const Duration(seconds: 15));
+        await tester.pumpAndSettle();
+        expect(gateway.requests, hasLength(1));
+        expect(find.text('60%'), findsOneWidget);
+        expect(find.textContaining('Фрагмент утрачен'), findsOneWidget);
+        expect(receipts, isEmpty);
+        // Returning to the open card must restart polling even if the
+        // foreground scan cannot restore the local attempt this time.
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        recovery.background();
+        await tester.pump(const Duration(minutes: 1));
+        expect(gateway.requests, hasLength(1));
+        scanUnavailable = true;
+        recovery.foreground();
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pumpAndSettle();
+        scanUnavailable = false;
+        gateway.preparation = () => failure(409, 'upload_deadline_passed');
+        await tester.pump(const Duration(seconds: 15));
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining('Не удалось загрузить видео'),
+          findsOneWidget,
+        );
+        expect(receipts, [(nextId, 'UPLOAD_DEADLINE_PASSED')]);
+        expect(
+          gateway.requests.last.path,
+          '/api/v1/video-proof/capture-attempts/$nextId',
+        );
+        expect(
+          gateway.requests.last.headers['X-Device-Signature'],
+          'signed-get',
+        );
+        await tester.pump(const Duration(minutes: 1));
+        expect(gateway.requests, hasLength(3));
+        expect(permissionCalls, 0);
+      },
+    );
+
     testWidgets(
       'T016 progress follows confirmed bytes, survives a pause and reopens only for its owner',
       (tester) async {
@@ -1724,6 +1861,35 @@ void main() {
         await workerStatus(tester, 'UPLOADED', 10000000000);
         expect(find.text('Фрагменты загружены'), findsNothing);
         expect(start, findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'T016 fresh session reads UPLOADED only on Start without opening the camera',
+      (tester) async {
+        gateway.preparation = () => action('UPLOADED');
+        await open(tester);
+        await tester.tap(start);
+        await tester.pumpAndSettle();
+        expect(find.text('Фрагменты загружены'), findsOneWidget);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        await tester.pumpWidget(const SizedBox());
+        // open recreates the provider container, including CaptureRecovery.
+        await open(tester);
+        expect(start, findsOneWidget);
+        expect(gateway.requests, hasLength(1));
+        await tester.tap(start);
+        await tester.pumpAndSettle();
+        expect(find.text('Фрагменты загружены'), findsOneWidget);
+        expect(start, findsNothing);
+        expect(gateway.requests.map((r) => r.method), ['GET', 'GET']);
+        expect(
+          gateway.requests.map((r) => r.path),
+          everyElement('/api/v1/video-proof/tasks/$taskId/preparation'),
+        );
+        expect(permissionCalls, 0);
+        expect(preview, findsNothing);
       },
     );
 

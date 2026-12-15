@@ -41,7 +41,7 @@ class CaptureRecovery extends ChangeNotifier {
   TaskNotice? takeNotice(AuthRepository auth, String taskId) {
     final key = (auth, auth.sessionGeneration, taskId);
     final notice = _notices[key];
-    if (notice is! UploadNotice && notice != lost) _notices.remove(key);
+    if (notice is! UploadNotice) _notices.remove(key);
     return uploadFailure(auth, taskId) ?? notice;
   }
 
@@ -81,10 +81,7 @@ class CaptureRecovery extends ChangeNotifier {
     'Recording saved on this device. Waiting for upload authorization…',
     blockStart: true,
   );
-  static const lost = TaskNotice(
-    'Фрагмент утрачен. Завершить загрузку невозможно.',
-    blockStart: true,
-  );
+  static const lost = UploadNotice(TaskAction.resume, partLost: true);
   static const rejected = TaskNotice(
     'Recording could not be submitted. Files kept until the server confirms the result.',
   );
@@ -221,16 +218,23 @@ class CaptureRecovery extends ChangeNotifier {
   void _publish(AuthRepository auth, String task, TaskNotice notice) {
     final key = (auth, auth.sessionGeneration, task);
     final current = _notices[key];
-    if (current == lost &&
-        notice is UploadNotice &&
-        notice.action == TaskAction.resume) {
-      return;
-    }
     if (current is UploadNotice) {
       if (current.action == TaskAction.uploaded) return;
+      // The worker can confirm other parts after reporting a loss. Keep
+      // both the warning and the server's byte count until the next state.
+      if (notice is UploadNotice &&
+          notice.action == TaskAction.resume &&
+          (current.partLost || notice.partLost)) {
+        notice = UploadNotice(
+          TaskAction.resume,
+          partLost: true,
+          progress: notice.progress ?? current.progress,
+        );
+      }
       if (notice is UploadNotice &&
           current.action == notice.action &&
           current.localQueue == notice.localQueue &&
+          current.partLost == notice.partLost &&
           current.progress == notice.progress) {
         return;
       }
@@ -256,10 +260,17 @@ class CaptureRecovery extends ChangeNotifier {
   ) async {
     final generation = auth.sessionGeneration;
     final key = (auth, generation, task);
-    bool current() =>
-        visible() &&
-        auth.sessionGeneration == generation &&
-        identical(_notices[key], previous);
+    bool current() {
+      if (!visible() || auth.sessionGeneration != generation) return false;
+      final latest = _notices[key];
+      // Backgrounding drops the cached loss warning for the next visit.
+      // An open card still needs a verdict if the foreground scan failed.
+      if (latest == null && previous.partLost) {
+        return _owns(auth, generation) && !_failures.containsKey(task);
+      }
+      return identical(latest, previous);
+    }
+
     if (!current() || _throttled.containsKey(key)) return;
     TaskNotice next;
     try {
@@ -278,15 +289,20 @@ class CaptureRecovery extends ChangeNotifier {
         return;
       }
     } on IdentityApiException catch (error) {
-      if (!current()) return;
+      // A newer progress event invalidates the response for display, but
+      // Retry-After still applies to this session's requests for the task.
       final retry = error.retryAfterSeconds;
-      if (retry != null && retry > 0) {
+      if (retry != null &&
+          retry > 0 &&
+          (_owns(auth, generation) || current())) {
+        _throttled[key]?.cancel();
         _throttled[key] = Timer(
           Duration(seconds: retry),
           () => _throttled.remove(key),
         );
       }
-      if (error.statusCode != 409 ||
+      if (!current() ||
+          error.statusCode != 409 ||
           !const {
             'upload_deadline_passed',
             'integrity_check_failed',
@@ -358,7 +374,9 @@ class CaptureRecovery extends ChangeNotifier {
   void background() {
     _active = false;
     // A previous MISSING can become CONFIRMED while the app is away.
-    _notices.removeWhere((_, notice) => notice == lost);
+    _notices.removeWhere(
+      (_, notice) => notice is UploadNotice && notice.partLost,
+    );
     for (final timer in _polls.values) {
       timer.cancel();
     }

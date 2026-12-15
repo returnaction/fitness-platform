@@ -36,17 +36,34 @@ class _MyTaskScreenState extends ConsumerState<MyTaskScreen>
   bool _cameraPresented = false;
   TaskNotice? _notice;
   late final CaptureRecovery _recovery;
+  late final int _generation;
+  ({String title, String goal})? _uploadLabels;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    final auth = ref.read(authRepositoryProvider);
+    _generation = auth.sessionGeneration;
+    _rememberTask();
+    widget.controller.addListener(_rememberTask);
     _recovery = ref.read(captureRecoveryProvider);
-    _notice = _recovery.takeNotice(
-      ref.read(authRepositoryProvider),
-      widget.taskId,
-    );
+    _notice = _recovery.takeNotice(auth, widget.taskId);
     _recovery.addListener(_onRecovered);
+  }
+
+  // A list refresh can fail while delivery continues. Only a successful
+  // refresh can establish that this task has disappeared.
+  void _rememberTask() {
+    final state = widget.controller.value;
+    if (state.connectionState != ConnectionState.done || !state.hasData) return;
+    final selected = state.requireData.findTask(widget.taskId);
+    _uploadLabels = selected == null
+        ? null
+        : (
+            title: selected.group.title,
+            goal: '${selected.task.exercise} · ${selected.task.goal}',
+          );
   }
 
   void _onRecovered() {
@@ -69,6 +86,7 @@ class _MyTaskScreenState extends ConsumerState<MyTaskScreen>
 
   @override
   void dispose() {
+    widget.controller.removeListener(_rememberTask);
     _recovery.removeListener(_onRecovered);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -205,6 +223,24 @@ class _MyTaskScreenState extends ConsumerState<MyTaskScreen>
       child: ValueListenableBuilder(
         valueListenable: widget.controller,
         builder: (context, state, _) {
+          final auth = ref.read(authRepositoryProvider);
+          if (auth.sessionGeneration != _generation) {
+            return const SizedBox.shrink();
+          }
+          if (_uploadLabels case final labels?) {
+            if (_notice case UploadNotice notice) {
+              return UploadSummary(
+                taskId: widget.taskId,
+                title: labels.title,
+                goal: labels.goal,
+                notice: notice,
+              );
+            }
+            if (_recovery.uploadFailure(auth, widget.taskId) case final failure?
+                when !state.hasData) {
+              return Center(child: Text(failure.message));
+            }
+          }
           if (state.connectionState != ConnectionState.done) {
             return const Center(child: CircularProgressIndicator());
           }
@@ -233,14 +269,6 @@ class _MyTaskScreenState extends ConsumerState<MyTaskScreen>
           }
 
           final (:group, :task) = selected;
-          if (_notice case UploadNotice notice) {
-            return UploadSummary(
-              taskId: task.taskId,
-              title: group.title,
-              goal: '${task.exercise} · ${task.goal}',
-              notice: notice,
-            );
-          }
           final styles = Theme.of(context).textTheme;
           final due = taskDeadline(context, group.deadlineAt);
           return ListView(

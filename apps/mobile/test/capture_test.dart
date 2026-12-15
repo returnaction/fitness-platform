@@ -930,7 +930,9 @@ void main() {
       await report('uploadPartLost');
       expect(recovery.takeNotice(auth, _task), CaptureRecovery.lost);
       await report('uploadProgress');
-      expect(recovery.takeNotice(auth, _task), CaptureRecovery.lost);
+      final partial = recovery.takeNotice(auth, _task) as UploadNotice;
+      expect(partial.partLost, isTrue);
+      expect(partial.progress?.bytes, 110);
       await report('uploadProgress', true);
       final notice = recovery.resolveNotice(
         auth,
