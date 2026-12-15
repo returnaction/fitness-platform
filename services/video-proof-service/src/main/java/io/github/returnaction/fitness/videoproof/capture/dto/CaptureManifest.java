@@ -4,9 +4,9 @@ import static io.github.returnaction.fitness.videoproof.capture.dto.CaptureCommi
 
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.annotation.Nulls;
-import io.github.returnaction.fitness.videoproof.capture.dto.CaptureCommitmentRequest.Int32;
 import io.github.returnaction.fitness.videoproof.capture.dto.CaptureCommitmentRequest.Int64;
 import io.github.returnaction.fitness.videoproof.device.dto.BinaryTextDeserializer;
+import io.github.returnaction.fitness.videoproof.shared.web.json.StrictIntegerDeserializer;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
@@ -22,7 +22,7 @@ public record CaptureManifest(
     @NotNull UUID attemptId,
     @NotNull UUID deviceId,
     @NotNull UUID finalPromptId,
-    @NotNull @Positive @JsonDeserialize(using = Int32.class) Integer mediaPartCount,
+    @NotNull @Positive @JsonDeserialize(using = StrictIntegerDeserializer.class) Integer mediaPartCount,
     @NotNull @Positive @JsonDeserialize(using = Int64.class) Long totalDurationMs,
     @NotNull @Positive @JsonDeserialize(using = Int64.class) Long totalBytes,
     @NotNull @Pattern(regexp = HASH) @JsonDeserialize(using = BinaryTextDeserializer.class) String lastCommitmentHash,
@@ -35,7 +35,7 @@ public record CaptureManifest(
 
     /** Ссылка на принятое описание по номеру и хешу. */
     public record Part(
-        @NotNull @Min(-1) @JsonDeserialize(using = Int32.class) Integer partNumber,
+        @NotNull @Min(-1) @JsonDeserialize(using = StrictIntegerDeserializer.class) Integer partNumber,
         @NotNull @Pattern(regexp = HASH) @JsonDeserialize(using = BinaryTextDeserializer.class) String commitmentHash
     ) {
         /** Не включает хеш в диагностическое сообщение. */

@@ -90,6 +90,10 @@ class CaptureManifestValidatorTest {
             FinishCaptureRequest.class)).isInstanceOf(DatabindException.class);
         assertThatThrownBy(() -> mapper.readValue(body.replace("\"totalDurationMs\":500", "\"totalDurationMs\":500.1"),
             FinishCaptureRequest.class)).isInstanceOf(DatabindException.class);
+        assertThatThrownBy(() -> mapper.readValue(body.replace("\"mediaPartCount\":1", "\"mediaPartCount\":1.5"),
+            FinishCaptureRequest.class)).isInstanceOf(DatabindException.class);
+        assertThatThrownBy(() -> mapper.readValue(body.replace("\"partNumber\":0", "\"partNumber\":0.5"),
+            FinishCaptureRequest.class)).isInstanceOf(DatabindException.class);
         try (ValidatorFactory factory = Validation.buildDefaultValidatorFactory()) {
             assertThat(factory.getValidator().validate(request)).isEmpty();
             FinishCaptureRequest invalid = mapper.readValue(body.replace(INIT.commitmentHash(), "bad"),

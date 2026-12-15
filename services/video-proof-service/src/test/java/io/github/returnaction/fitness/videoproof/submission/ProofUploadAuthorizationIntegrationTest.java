@@ -317,7 +317,7 @@ class ProofUploadAuthorizationIntegrationTest {
             grant.toBuilder().setChallengeId(UUID.randomUUID().toString()),
             grant.toBuilder().setTaskId(UUID.randomUUID().toString()),
             grant.toBuilder().setSubmissionId(UUID.randomUUID().toString()),
-            grant.toBuilder().setAuthorizationId("1-2-3-4-5"),
+            grant.toBuilder().clearAuthorizationId(),
             grant.toBuilder().clearParticipantId(),
             grant.toBuilder().clearUploadStartedAt(),
             grant.toBuilder().setUploadStartedAt(Timestamp.newBuilder().setNanos(-1)),

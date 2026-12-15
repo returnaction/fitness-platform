@@ -60,8 +60,8 @@ sealed interface AuthorizationDecision {
                 return new Blocked("INVALID_AUTHORIZATION_RESPONSE");
             }
             return new Granted(
-                uuid(grant.getAuthorizationId()),
-                uuid(grant.getParticipantId()),
+                UUID.fromString(grant.getAuthorizationId()),
+                UUID.fromString(grant.getParticipantId()),
                 startedAt,
                 deadlineAt,
                 JsonFormat.printer().print(grant.getTaskSnapshot())
@@ -78,15 +78,6 @@ sealed interface AuthorizationDecision {
             && !snapshot.getDescription().isBlank() && !snapshot.getInstructions().isBlank()
             && !snapshot.getTarget().getMetric().isBlank() && snapshot.getTarget().getValue() > 0
             && !snapshot.getTarget().getUnit().isBlank();
-    }
-
-    /** UUID.fromString принимает и сокращённые группы, которых нет в контракте. */
-    private static UUID uuid(String text) {
-        UUID id = UUID.fromString(text);
-        if (!id.toString().equalsIgnoreCase(text)) {
-            throw new IllegalArgumentException("Некорректный UUID разрешения");
-        }
-        return id;
     }
 
     /** До преобразования исключает нормализацию некорректных наносекунд методом Instant.ofEpochSecond. */
