@@ -72,22 +72,40 @@ C:\development\flutter\bin\flutter.bat run --dart-define=API_BASE_URL=http://10.
 
 Ask the owner to connect and unlock the phone and approve USB debugging before
 device tests. The device must appear as `device`, not `unauthorized` or `offline`.
-For the local SDK layout used by this project:
+For one USB phone, follow the [Windows startup guide](../../LOCAL-SETUP.md#samsung-и-flutter).
+Keep Wi-Fi or mobile data connected for WorkManager. The two USB ports reach
+Gateway and the [local MinIO upload endpoint](../../local/minio/README.md#первый-запуск).
+Keep both bound to host loopback.
+
+If several devices are connected, select the phone explicitly. Run the following
+from `apps/mobile` after each USB connection. Add only missing port mappings.
+Check any conflict before changing an existing mapping.
 
 ```powershell
-$adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
+$adb = "$env:USERPROFILE\AppData\Local\Android\Sdk\platform-tools\adb.exe"
 & $adb devices -l
 $deviceId = '<device ID from the previous command>'
-& $adb -s $deviceId reverse tcp:8088 tcp:8088
-& $adb -s $deviceId reverse tcp:19001 tcp:19001
-C:\development\flutter\bin\flutter.bat run -d $deviceId --dart-define=API_BASE_URL=http://127.0.0.1:8088
+& $adb -s $deviceId reverse --list
+& $adb -s $deviceId reverse --no-rebind tcp:8088 tcp:8088
+& $adb -s $deviceId reverse --no-rebind tcp:19001 tcp:19001
+flutter run -d $deviceId --dart-define=API_BASE_URL=http://127.0.0.1:8088
 ```
 
-The two mappings reach Gateway and the [local MinIO upload endpoint](../../LOCAL-SETUP.md#video-proof-и-minio-для-samsung-по-usb).
-Keep both bound to host loopback. Repeat both commands after reconnecting USB.
-Keep Wi-Fi or mobile data connected so WorkManager can run the upload.
-The URL is a build-time setting: an emulator APK with `10.0.2.2` is not the
-USB-phone build. Rebuild with the appropriate `--dart-define` when changing it.
+### Install the USB build
+
+The API URL is set at build time. An emulator build uses `10.0.2.2`.
+For a phone, use the [USB port mappings](../../LOCAL-SETUP.md#samsung-и-flutter)
+and the debug APK from [camera setup](../../services/video-proof-service/README.md#настройка-камеры-для-local).
+If the current USB build is already installed, open it directly.
+
+To install or update that APK with app data intact, run the following in
+`apps/mobile` for one USB phone. For multiple devices, replace `-d` with
+`-s $deviceId`. Stop on build or installation failure. Preserve the app and its keys.
+
+```powershell
+$adb = "$env:USERPROFILE\AppData\Local\Android\Sdk\platform-tools\adb.exe"
+& $adb -d install -r build/app/outputs/flutter-apk/app-debug.apk
+```
 
 ## Failure behavior
 

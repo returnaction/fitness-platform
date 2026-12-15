@@ -342,6 +342,10 @@ server does not make separate servers fault tolerant.
 
 ## Documentation
 
+Keep [LOCAL-SETUP.md](LOCAL-SETUP.md) focused on first-time setup and routine
+startup. Link to the owning README for service configuration and troubleshooting,
+and to the specification for acceptance scenarios. Avoid duplicating instructions.
+
 For architecture context outside the active SDD workflow, start with
 [the System Design README](system-design/README.md) and the
 [readiness map](system-design/overview/37-service-contracts-worklist.md).

@@ -50,3 +50,23 @@ Identity и Gateway разрешают служебные GET только че�
 Для внутренних gRPC-вызовов подготовьте сертификаты mTLS и задайте пути к ним в `.env` соответствующих сервисов. Accounts, Coins и Challenge проверяют свои файлы при запуске. [Подготовка окружения и порядок запуска](../LOCAL-SETUP.md)
 
 В спецификации 011 изменились имена gRPC-методов создания профиля и кошелька. При переходе со старых сборок пересоберите и перезапустите Identity, Accounts и Coins вместе, чтобы клиенты и серверы использовали одинаковые имена методов.
+
+### Запуск через PowerShell
+
+После [сборки и первоначальной настройки](../LOCAL-SETUP.md#сборка-и-камера)
+убедитесь, что PostgreSQL и MinIO работают. Запускайте каждый JAR из корня проекта
+в отдельном окне PowerShell. Дождитесь готовности сервиса перед следующей командой.
+Если сервис уже работает в IDEA, пропустите его.
+
+```powershell
+java -jar services/accounts-service/target/accounts-service-0.1.3.jar --spring.profiles.active=local
+java -jar services/coins-service/target/coins-service-0.1.4.jar --spring.profiles.active=local
+java -jar services/identity-service/target/identity-service-0.1.2.jar --spring.profiles.active=local
+java -jar services/exercise-catalog-service/target/exercise-catalog-service-0.1.2.jar --spring.profiles.active=local
+java -jar services/challenge-service/target/challenge-service-0.1.2.jar --spring.profiles.active=local
+java -jar services/video-proof-service/target/video-proof-service-0.1.1.jar --spring.profiles.active=local
+java -jar services/gateway-service/target/gateway-service-0.1.5.jar --spring.profiles.active=local
+```
+
+Если версия модуля изменилась, укажите имя собранного JAR из его каталога `target`.
+[Проверка готовности и запуск приложения](../LOCAL-SETUP.md#микросервисы-в-intellij-idea).

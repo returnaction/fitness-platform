@@ -256,26 +256,16 @@ Spring Security подключает фильтр аутентификации �
 
 ## Локальный запуск
 
-1. [Создайте отдельную базу и роль](../../docs/database-setup.md#video-proof-service) в PostgreSQL 17 вне Docker.
-2. Выполните `.\scripts\initialize-local-env.ps1` из корня проекта в PowerShell.
-   Скрипт дополнит `.env` и выпустит недостающий клиентский сертификат Video Proof.
-   Укажите пароль своей роли в `DATABASE_PASSWORD`.
-   Проверьте `DATABASE_URL` и `DATABASE_USERNAME`. При старте Liquibase изменяет указанную базу.
-   Не указывайте базы других сервисов. Проверьте также значения переменных процесса, они имеют приоритет.
-3. Выполните [настройку MinIO и подписанта APK](../../LOCAL-SETUP.md#video-proof-и-minio-для-samsung-по-usb).
-   При первом запуске `python -B local/minio/start.py --video-proof` создаёт в корневом `secrets/`
-   файлы `video-proof-s3-access-key` и `video-proof-s3-secret-key`. В .env должны стоять
-   относительные пути из шаблона. Для обычного запуска достаточно работающего контейнера с этими ключами.
+1. [Подготовьте окружение и ключи](../../LOCAL-SETUP.md#окружение-и-ключи). Скрипт дополнит `.env` и выпустит недостающий клиентский сертификат Video Proof.
+2. [Создайте базу и роль](../../docs/database-setup.md#video-proof-service) в PostgreSQL 17 вне Docker и заполните `DATABASE_PASSWORD`. Проверьте `DATABASE_URL`, `DATABASE_USERNAME` и переменные процесса, которые имеют приоритет. При старте Liquibase изменяет указанную базу.
+3. [Подготовьте MinIO](../../local/minio/README.md#первый-запуск) и [настройте камеру](#настройка-камеры-для-local).
 4. Запустите Challenge, затем в IntelliJ IDEA укажите для `VideoProofServiceApplication`
    рабочую папку `$PROJECT_DIR$` и единственный профиль `local`.
    [Spring](src/main/resources/application-local.yaml) импортирует `services/video-proof-service/.env`
    из корня без плагинов. Оттуда же разрешаются пути обоих ключей S3,
    `secrets/video-proof-client.crt`, `secrets/video-proof-client-pkcs8.key` и `secrets/ca.crt`.
    При запуске из папки модуля относительные пути шаблона не подходят.
-5. [Запустите Gateway и Flutter](../../LOCAL-SETUP.md#45-запустить-android-приложение).
-   Через USB передаются запросы Gateway на 8088 и подписанные PUT на 19001.
-   Внутренние 8084 и 19000 оставьте на ПК. В консоли на 19002 проверьте
-   `fitness-video/v1/submissions/<submissionId>/`. Ожидаются init и медиафрагменты.
+5. [Запустите Gateway](../../LOCAL-SETUP.md#микросервисы-в-intellij-idea) и [подключите Samsung](../../LOCAL-SETUP.md#samsung-и-flutter).
 
 Вариант запуска Video Proof через PowerShell из корня проекта
 
@@ -296,6 +286,28 @@ SELECT id, author, dateexecuted FROM databasechangelog ORDER BY orderexecuted;
 `001-create-video-proof`.
 Для Hibernate задано `ddl-auto: validate`. Репозиторий использует сущность с первичным
 ключом попытки и скалярную проекцию. Полную схему проверяют интеграционные тесты.
+
+### Настройка камеры для LOCAL
+
+Используйте изолированный ПК и тестовые аккаунты. В каталоге `apps/mobile` соберите debug APK и получите отпечаток сертификата. При другом пути к Android SDK или другой версии Build Tools поправьте `$tools`.
+
+```powershell
+flutter build apk --debug --dart-define=API_BASE_URL=http://127.0.0.1:8088
+$tools = "$env:USERPROFILE\AppData\Local\Android\Sdk\build-tools\36.0.0"
+& "$tools\apksigner.bat" verify --print-certs build/app/outputs/flutter-apk/app-debug.apk
+```
+
+В `services/video-proof-service/.env` проверьте значения по [шаблону](.env.example). Скрипт инициализации сохраняет существующие значения, включая пустые.
+
+- В `VIDEO_PROOF_ATTESTATION_DEBUG_SIGNERS` скопируйте только 64 строчных шестнадцатеричных символа из строки `Signer #1 certificate SHA-256 digest`. Используйте сертификат именно установленной сборки. Не публикуйте отпечаток в шаблоне и не пересоздавайте `debug.keystore` при каждом запуске.
+- Для [проверки ключа](#проверка-android-ключа-до-сохранения) используйте `MODE=LOCAL`, `ISOLATED=true` и `REVOCATION_ENABLED=false` с префиксом `VIDEO_PROOF_ATTESTATION_`. В этом сценарии `RELEASE_SIGNERS` и `LOCAL_ROOT` оставьте пустыми. Эти настройки допустимы только на изолированном стенде.
+- Проверьте пути к [обоим ключам S3](../../local/minio/README.md#первый-запуск). Задайте оценку погрешности часов Challenge и Video Proof в `VIDEO_PROOF_S3_CLOCK_ERROR_MILLIS`. На [проверенном локальном стенде](../../specs/029-task-camera/minio.md) использовали 1100 мс. Это значение относится к тому ПК. Без оценки [проверка срока](src/main/java/io/github/returnaction/fitness/videoproof/upload/storage/S3PartVerifier.java) может оставить передачу в `VERIFYING`. HTTP Date MinIO не определяет погрешность серверных часов.
+
+При изменении `.env` перезапустите Video Proof. После [запуска сервисов](../../LOCAL-SETUP.md#микросервисы-в-intellij-idea) установите [уже собранный APK](../../apps/mobile/README.md#install-the-usb-build).
+
+### Где найти видео
+
+В «Моих заданиях» выберите доступное задание текущего дня активного челленджа. Разрешите камеру и микрофон, выполните оба действия и дождитесь подтверждения загрузки. В [консоли MinIO](http://127.0.0.1:19002) откройте `fitness-video/v1/submissions/<submissionId>/`. Здесь хранятся `init.mp4` и фрагменты `parts/00000.m4s`, `parts/00001.m4s` и далее. [Сквозная проверка доставки](../../specs/029-task-camera/tasks.md#локальная-приёмка-на-samsung).
 
 ## Проверка
 
