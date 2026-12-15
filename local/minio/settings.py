@@ -10,7 +10,7 @@ import boto3
 from botocore.config import Config
 
 SECRETS = Path(__file__).parent / "secrets"
-BUCKET = "fitness-t005-video"
+BUCKET = "fitness-video"
 ENDPOINT = "http://127.0.0.1:19000"
 host = IPv4Address(os.environ.get("MINIO_BIND_IP", "127.0.0.1"))
 if not any(host in IPv4Network(net) for net in ("127.0.0.1/32", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")):

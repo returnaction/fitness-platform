@@ -1,4 +1,4 @@
-"""Start only the local T005 project, preserving its volume, container and secrets."""
+"""Start the local fitness-s3 project, preserving its volume, container and secrets."""
 
 import base64
 import json
@@ -12,6 +12,7 @@ from botocore.exceptions import ClientError, EndpointConnectionError, Connection
 from settings import BUCKET, SECRETS, client, host
 
 HERE = Path(__file__).resolve().parent
+VOLUME = "fitness-s3_video"
 
 
 def prepare_secrets():
@@ -19,7 +20,7 @@ def prepare_secrets():
     if all((SECRETS / name).is_file() and (SECRETS / name).stat().st_size for name in files):
         return
     volumes = subprocess.check_output(["docker", "volume", "ls", "--format", "{{.Name}}"], text=True)
-    if "fitness-t005_video" in volumes.splitlines() or SECRETS.exists():
+    if VOLUME in volumes.splitlines() or SECRETS.exists():
         raise SystemExit("Incomplete secrets. Restore the original key files before starting.")
     SECRETS.mkdir(mode=0o700)
     values = (secrets.token_hex(10), secrets.token_urlsafe(36),
@@ -27,19 +28,25 @@ def prepare_secrets():
     for name, value in zip(files, values):
         with (SECRETS / name).open("x", encoding="ascii") as f:
             f.write(value)
+    subprocess.run(["docker", "volume", "create", VOLUME], check=True)
 
 
 def check_port_bindings(bindings):
-    expected = [("9000/tcp", "127.0.0.1", "19000"), ("9000/tcp", str(host), "19001")]
+    expected = [
+        ("9000/tcp", "127.0.0.1", "19000"),
+        ("9000/tcp", str(host), "19001"),
+        ("9001/tcp", "127.0.0.1", "19002"),
+    ]
     actual = [(port, item["HostIp"], item["HostPort"])
               for port, items in bindings.items() for item in items]
     if sorted(actual) != sorted(expected):
-        raise SystemExit("Unexpected MinIO ports. Check 127.0.0.1:19000 and MINIO_BIND_IP:19001. Container unchanged.")
+        raise SystemExit("Unexpected MinIO ports. Check 127.0.0.1:19000, MINIO_BIND_IP:19001 "
+                         "and 127.0.0.1:19002. Container unchanged.")
 
 
 def setup():
     env = dict(os.environ, MINIO_BIND_IP=str(host))
-    compose = ["docker", "compose", "-p", "fitness-t005", "-f", "compose.yaml"]
+    compose = ["docker", "compose", "-p", "fitness-s3", "-f", "compose.yaml"]
     containers = subprocess.check_output(compose + ["ps", "-aq", "minio"], cwd=HERE, env=env, text=True)
     running = False
     if containers.strip():

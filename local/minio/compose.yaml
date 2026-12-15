@@ -1,12 +1,13 @@
-name: fitness-t005
+name: fitness-s3
 services:
   minio:
     build: .
     image: fitness-local-minio:2025-10-15
-    command: ["server", "/data", "--address", ":9000", "--quiet"]
+    command: ["server", "/data", "--address", ":9000", "--console-address", ":9001", "--quiet"]
     environment:
       HOME: /tmp
-      MINIO_BROWSER: "off"
+      MINIO_BROWSER: "on"
+      MINIO_BROWSER_REDIRECT_URL: "http://127.0.0.1:19002"
       MINIO_ROOT_USER_FILE: /run/secrets/root_user
       MINIO_ROOT_PASSWORD_FILE: /run/secrets/root_password
       MINIO_KMS_SECRET_KEY_FILE: /run/secrets/kms
@@ -15,6 +16,7 @@ services:
     ports:
       - "127.0.0.1:19000:9000"
       - "${MINIO_BIND_IP:-127.0.0.1}:19001:9000"
+      - "127.0.0.1:19002:9001"
     volumes:
       - video:/data
     tmpfs:
@@ -24,6 +26,8 @@ services:
 
 volumes:
   video:
+    external: true
+    name: fitness-s3_video
 
 secrets:
   root_user:

@@ -65,7 +65,7 @@ def start_services(container, directory, ports, environment, gateway_env):
         VIDEO_PROOF_S3_TIMEOUT_MILLIS="3000",
         VIDEO_PROOF_S3_PRESIGN_ENDPOINT="http://127.0.0.1:19001",
         VIDEO_PROOF_S3_REGION="us-east-1",
-        VIDEO_PROOF_S3_BUCKET="fitness-t005-video",
+        VIDEO_PROOF_S3_BUCKET="fitness-video",
         VIDEO_PROOF_S3_PATH_STYLE="true",
         VIDEO_PROOF_S3_PRESIGN_TTL_SECONDS="300",
         VIDEO_PROOF_S3_ACCESS_KEY_FILE="",
