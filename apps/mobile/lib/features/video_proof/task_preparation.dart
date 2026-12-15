@@ -110,6 +110,66 @@ class TaskNotice {
   final bool showSettings;
 }
 
+// Only Video Proof can establish completion. The byte counters merely
+// describe progress, including the init fragment, at the last confirmation.
+class UploadNotice extends TaskNotice {
+  const UploadNotice(this.action, {this.progress, this.localQueue = true})
+    : assert(action != TaskAction.waiting),
+      super(
+        action == TaskAction.uploaded
+            ? 'Фрагменты загружены'
+            : action == TaskAction.verifying
+            ? 'Проверяем доставку видео'
+            : 'Загружаем видео',
+        blockStart: true,
+      );
+
+  final TaskAction action;
+  final bool localQueue;
+  final ({int bytes, int totalBytes, int parts, int totalParts})? progress;
+
+  static UploadNotice? fromWorker(Map args) {
+    final action = switch (args['status']) {
+      'UPLOADING' => TaskAction.resume,
+      'VERIFYING' => TaskAction.verifying,
+      'UPLOADED' => TaskAction.uploaded,
+      _ => null,
+    };
+    final bytes = args['confirmedBytes'];
+    final totalBytes = args['totalBytes'];
+    final parts = args['confirmedParts'];
+    final totalParts = args['totalParts'];
+    if (action == null ||
+        bytes is! int ||
+        totalBytes is! int ||
+        parts is! int ||
+        totalParts is! int ||
+        totalBytes <= 0 ||
+        bytes < 0 ||
+        bytes > totalBytes ||
+        totalParts < 2 ||
+        parts < 0 ||
+        parts > totalParts ||
+        (bytes == 0) != (parts == 0) ||
+        (bytes == totalBytes) != (parts == totalParts) ||
+        action == TaskAction.uploaded && parts != totalParts) {
+      return null;
+    }
+    return UploadNotice(
+      action,
+      progress: (
+        bytes: bytes,
+        totalBytes: totalBytes,
+        parts: parts,
+        totalParts: totalParts,
+      ),
+    );
+  }
+}
+
+const uploadDeadlineFailure = 'Не удалось загрузить видео в установленный срок';
+const uploadIntegrityFailure = 'Не удалось подтвердить целостность записи';
+
 TaskNotice preparationError(Object error) => switch (error) {
   RegistrationPreparationException(:final message) => TaskNotice(message),
   IdentityApiException(statusCode: 429, retryAfterSeconds: final seconds?) =>
@@ -131,17 +191,17 @@ TaskNotice preparationError(Object error) => switch (error) {
     ),
   IdentityApiException(statusCode: 409, code: 'upload_deadline_passed') =>
     const TaskNotice(
-      'The upload deadline has passed. You cannot record this task again.',
+      '$uploadDeadlineFailure. Повторная запись недоступна.',
       blockStart: true,
     ),
   IdentityApiException(statusCode: 409, code: 'integrity_check_failed') =>
     const TaskNotice(
-      'The video failed the integrity check. You cannot record this task again.',
+      '$uploadIntegrityFailure. Повторная запись недоступна.',
       blockStart: true,
     ),
   IdentityApiException(statusCode: 409, code: 'proof_upload_denied') =>
     const TaskNotice(
-      'The upload was denied. You cannot record this task again.',
+      'Загрузка отклонена. Повторная запись недоступна.',
       blockStart: true,
     ),
   IdentityApiException(statusCode: 409, code: 'capture_already_active') =>

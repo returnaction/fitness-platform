@@ -1,6 +1,7 @@
 package io.github.returnaction.fitness.mobile
 
 import android.content.Context
+import android.net.ConnectivityManager
 import android.os.SystemClock
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -9,6 +10,11 @@ import java.util.UUID
 internal class CapturePartsChannel(private val context: Context) : MethodChannel.MethodCallHandler {
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         try {
+            if (call.method == "hasUploadNetwork") {
+                // A local Gateway does not require public Internet validation.
+                result.success(context.getSystemService(ConnectivityManager::class.java)?.activeNetwork != null)
+                return
+            }
             // У FlutterEngine разные фоновые очереди. Изменяем позицию на диске последовательно.
             val receivedAt = SystemClock.elapsedRealtime()
             result.success(synchronized(CapturePartsChannel::class.java) { execute(call, receivedAt) })

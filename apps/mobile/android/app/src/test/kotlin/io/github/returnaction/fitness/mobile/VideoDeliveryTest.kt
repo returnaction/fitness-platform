@@ -160,6 +160,38 @@ class VideoDeliveryTest {
     }
 
     @Test
+    fun lostConfirmationAtDeadlineRetainsUnconfirmedMediaAcrossRestartAndVerification() {
+        val directory = folder.newFolder()
+        val recording = files(directory)
+        recording.saveOrigin("task", "registration", "device")
+        (-1..1).forEach { save(recording, it) }
+        val journal = DeliveryJournal(recording, 3)
+        (-1..1).forEach { journal.uncertain[it] = "version$it" }
+        journal.start(null)
+        var online = true
+        val api = Gateway().apply {
+            verdict = {
+                online = false
+                throw java.net.SocketTimeoutException()
+            }
+        }
+        val delivery = VideoDelivery(api, journal, 5, { online }, { error("Repeated PUT") })
+        assertFalse(delivery.run(3, false))
+        assertFalse(online)
+        val restarted = files(directory)
+        (-1..1).forEach { assertArrayEquals(payload, restarted.media(it)) }
+        val verifying = UploadState(
+            SubmissionStatus.VERIFYING, 0, 5, 3, listOf(-1), listOf(0, 1), 1, 10, 30, null,
+        )
+        DeliveryJournal(restarted, 3).start(verifying)
+        assertNull(restarted.description(-1))
+        assertEquals(setOf(0, 1), DeliveryJournal(files(directory), 3).uncertain.keys)
+        assertArrayEquals(payload, restarted.media(0))
+        assertArrayEquals(payload, restarted.media(1))
+        assertFalse(restarted.failureRecorded())
+    }
+
+    @Test
     fun restartCompletesInterruptedFailureCleanupBeforeAnyUpload() {
         val directory = folder.newFolder()
         val recording = files(directory)

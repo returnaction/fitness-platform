@@ -100,6 +100,7 @@ typedef CapturePrompt = ({String id, CaptureAction action});
 typedef CaptureStatus = ({
   String state,
   String? submissionId,
+  String? submissionStatus,
   bool authorizationBlocked,
   DateTime serverTime,
   DateTime deadline,
@@ -519,7 +520,7 @@ class CaptureRequests {
         await recoverUpload(id, body['submissionId']);
       }
     }
-    return body['state'] as String;
+    return body['submissionStatus'] as String;
   }
 
   // GET 11 gives us only the submission identity. The worker reads GET 14
@@ -608,6 +609,7 @@ class CaptureRequests {
     return (
       state: state,
       submissionId: body['submissionId'] as String?,
+      submissionStatus: body['submissionStatus'] as String?,
       authorizationBlocked: body['authorizationRecoveryBlocked'] == true,
       serverTime: _time(body['serverTime']),
       deadline: _time(body['taskDeadlineAt']),

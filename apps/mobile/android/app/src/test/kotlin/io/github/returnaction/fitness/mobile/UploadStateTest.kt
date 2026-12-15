@@ -5,6 +5,57 @@ import org.junit.Test
 
 class UploadStateTest {
     @Test
+    fun progressCarriesAuthoritativeTotalsWithoutKeysOrLocalAccumulation() {
+        val origin = mapOf(
+            "taskId" to "task", "attemptId" to "attempt", "registrationChallengeId" to "registration",
+            "deviceId" to "device",
+        )
+        val batch = UploadProgress(SubmissionStatus.UPLOADING, 3, 2, 2_370_000_000L, 4_720_000_000L)
+        val expected = mapOf(
+            "accountId" to "owner", "taskId" to "task", "attemptId" to "attempt", "status" to "UPLOADING",
+            "confirmedParts" to 2, "totalParts" to 3, "confirmedBytes" to 2_370_000_000L,
+            "totalBytes" to 4_720_000_000L,
+        )
+        repeat(2) {
+            batch.checkBatch(setOf(0, 1), mapOf(0 to Receipt.CONFIRMED, 1 to Receipt.VERIFYING))
+            assertEquals(expected, batch.event("owner", origin))
+        }
+        val read = UploadState(
+            SubmissionStatus.VERIFYING, 0, 5, 3, listOf(-1, 0), listOf(1), 2,
+            2_370_000_000L, 4_720_000_000L, null,
+        )
+        assertEquals(expected + ("status" to "VERIFYING"), read.progress.event("owner", origin))
+    }
+
+    @Test
+    fun completeCountersAloneNeverReportSuccessAndIncompleteBatchesCannotClaimIt() {
+        val origin = mapOf("taskId" to "task", "attemptId" to "attempt")
+        val verifying = UploadProgress(SubmissionStatus.VERIFYING, 2, 2, 100, 100)
+        assertEquals("VERIFYING", verifying.event("owner", origin)["status"])
+        val success = UploadProgress(SubmissionStatus.UPLOADED, 2, 2, 100, 100)
+        success.checkBatch(setOf(0), mapOf(0 to Receipt.CONFIRMED))
+        assertEquals("UPLOADED", success.event("owner", origin)["status"])
+        assertThrows(IllegalArgumentException::class.java) {
+            UploadProgress(SubmissionStatus.UPLOADED, 2, 1, 30, 100)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            UploadProgress(SubmissionStatus.UPLOADED, 2, 2, 99, 100)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            success.checkBatch(setOf(-1, 0), mapOf(-1 to Receipt.CONFIRMED, 0 to Receipt.MISSING))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            success.checkBatch(setOf(-1), mapOf(0 to Receipt.CONFIRMED))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            success.checkBatch(setOf(1), mapOf(1 to Receipt.CONFIRMED))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            UploadProgress(SubmissionStatus.FAILED, 2, 0, 0, 100).event("owner", origin)
+        }
+    }
+
+    @Test
     fun restartUsesServerTimeAndRoundsRemainingBudgetDown() {
         val deadline = "2026-12-13T20:05:00Z"
         assertEquals(2010L, uploadDeadline(10, "2026-12-13T20:04:58Z", deadline))

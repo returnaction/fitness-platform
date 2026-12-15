@@ -36,6 +36,15 @@ internal object UploadFlutter {
         return reply.await { channel === target && active() }
     }
 
+    fun progress(owner: String, origin: Map<String, String>, progress: UploadProgress, active: () -> Boolean) {
+        val target = channel ?: return
+        main.post {
+            if (channel === target && active()) {
+                target.invokeMethod("uploadProgress", progress.event(owner, origin))
+            }
+        }
+    }
+
     fun failed(owner: String, origin: Map<String, String>, code: String, active: () -> Boolean) {
         val target = channel ?: return
         main.post {

@@ -153,8 +153,15 @@ class VideoUploadWorker(context: Context, parameters: WorkerParameters) : Worker
             UploadFlutter.failed(current.owner, origin, code, ::valid)
         }
         if (!valid() || !DeviceRegistrationKeys.android.hasKey(current.owner, registration)) return Result.success()
+        // The manifest cannot shrink between finish (or the recovery GET) and the last batch.
+        var total = start?.total
+        fun report(progress: UploadProgress) {
+            require(total == null || total == progress.totalParts)
+            total = progress.totalParts
+            UploadFlutter.progress(current.owner, origin, progress) { valid() && !failed }
+        }
         fun gateway(client: UploadConnections, allowed: () -> Boolean) = UploadGateway(
-            client, current.baseUrl, submission, device, { current.access }, { refresh(current, it, allowed) },
+            client, current.baseUrl, submission, device, { current.access }, { refresh(current, it, allowed) }, ::report,
         ) {
             DeviceRegistrationKeys.android.signCapture(current.owner, registration, it)
         }

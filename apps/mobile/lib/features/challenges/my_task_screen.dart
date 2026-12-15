@@ -8,6 +8,7 @@ import '../video_proof/capture_requests.dart';
 import '../video_proof/registration_preparation.dart';
 import '../video_proof/task_preparation.dart';
 import '../video_proof/task_preview_screen.dart';
+import '../video_proof/upload_summary.dart';
 import 'challenge_detail_screen.dart';
 import 'my_tasks_controller.dart';
 import 'my_tasks_list.dart';
@@ -113,12 +114,7 @@ class _MyTaskScreenState extends ConsumerState<MyTaskScreen>
       result = switch (action) {
         TaskPreview() => await _prepareDevice(active, action),
         TaskAction.waiting => const TaskNotice('Waiting for authorization.'),
-        TaskAction.resume => const TaskNotice('Resume upload.'),
-        TaskAction.verifying => const TaskNotice('Verification in progress.'),
-        TaskAction.uploaded => const TaskNotice(
-          'Video uploaded.',
-          blockStart: true,
-        ),
+        TaskAction() => UploadNotice(action, localQueue: false),
       };
       if (active() && result?.refreshTasks == true) {
         await widget.controller.refresh();
@@ -134,7 +130,7 @@ class _MyTaskScreenState extends ConsumerState<MyTaskScreen>
           // A pause cancels preparation, but it can also be the reason an
           // already opened recording ended. Show that result to its owner.
           _notice = currentOwner() && (!_interrupted || _cameraPresented)
-              ? _recovery.uploadFailure(auth, widget.taskId) ?? result
+              ? _recovery.resolveNotice(auth, widget.taskId, result)
               : null;
         });
       }
@@ -237,6 +233,14 @@ class _MyTaskScreenState extends ConsumerState<MyTaskScreen>
           }
 
           final (:group, :task) = selected;
+          if (_notice case UploadNotice notice) {
+            return UploadSummary(
+              taskId: task.taskId,
+              title: group.title,
+              goal: '${task.exercise} · ${task.goal}',
+              notice: notice,
+            );
+          }
           final styles = Theme.of(context).textTheme;
           final due = taskDeadline(context, group.deadlineAt);
           return ListView(

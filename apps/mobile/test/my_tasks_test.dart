@@ -209,28 +209,6 @@ void main() {
           expect(find.text(group['title']), findsOneWidget);
           expect(find.text('Goal: $goal'), findsOneWidget);
           expect(find.text(task['instructions']), findsOneWidget);
-          await tester.scrollUntilVisible(
-            find.text('Start task').hitTestable(),
-            100,
-          );
-          await tester.pumpAndSettle();
-          await tester.tap(find.text('Start task'));
-          await tester.pump();
-          expect(api.requests.skip(before), [
-            '/api/v1/video-proof/tasks/${task['taskId']}/preparation',
-          ]);
-          await answer(tester, {
-            'taskId': task['taskId'],
-            'nextAction': 'UPLOADED',
-            'serverTime': boris['serverTime'],
-            'deadlineAt': group['currentDay']['deadlineAt'],
-          });
-          expect(find.text('Video uploaded.'), findsOneWidget);
-          expect(api.requests.length, before + 1);
-          expect(api.posts, isEmpty);
-          expect(api.gets, isEmpty);
-          await tester.pump(const Duration(seconds: 5));
-          await tester.pumpAndSettle();
           if (goal == '60 seconds') {
             expect(scroll, greaterThan(0));
             await tester.scrollUntilVisible(
@@ -240,7 +218,7 @@ void main() {
             await tester.pumpAndSettle();
             await tester.tap(find.text('Full program'));
             await tester.pump();
-            expect(api.requests.skip(before + 1), [
+            expect(api.requests.skip(before), [
               '$listPath/${group['challengeId']}',
             ]);
             await answer(tester, fixture('program'));
@@ -257,6 +235,31 @@ void main() {
             await tester.pumpAndSettle();
             expect(find.text('Goal: $goal'), findsOneWidget);
           }
+          final beforeStart = api.requests.length;
+          await tester.scrollUntilVisible(
+            find.text('Start task').hitTestable(),
+            100,
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Start task'));
+          await tester.pump();
+          expect(api.requests.skip(beforeStart), [
+            '/api/v1/video-proof/tasks/${task['taskId']}/preparation',
+          ]);
+          await answer(tester, {
+            'taskId': task['taskId'],
+            'nextAction': 'UPLOADED',
+            'serverTime': boris['serverTime'],
+            'deadlineAt': group['currentDay']['deadlineAt'],
+          });
+          expect(find.text('Фрагменты загружены'), findsOneWidget);
+          expect(api.requests.length, beforeStart + 1);
+          expect(api.posts, isEmpty);
+          expect(api.gets, isEmpty);
+          await tester.pump(const Duration(seconds: 5));
+          await tester.pumpAndSettle();
+          expect(find.text('Start task'), findsNothing);
+          expect(find.text('К моим заданиям'), findsOneWidget);
           await tester.pageBack();
           await tester.pumpAndSettle();
           expect(tester.getTopLeft(row), position);

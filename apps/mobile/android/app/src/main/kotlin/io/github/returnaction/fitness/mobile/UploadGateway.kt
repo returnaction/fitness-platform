@@ -13,6 +13,7 @@ internal class UploadGateway(
     private val device: UUID,
     private val token: () -> String,
     private val refresh: (String) -> String?,
+    private val onProgress: (UploadProgress) -> Unit,
     private val sign: (ByteArray) -> String,
 ) : UploadApi {
     private val path = baseUrl.trimEnd('/') + "/api/v1/video-proof/submissions/$submission"
@@ -44,15 +45,28 @@ internal class UploadGateway(
             items.put(part)
         }
         val response = call(13, "/confirm-parts", JSONObject().put("parts", items))
-        if (response.getString("status") == "VERIFYING") throw ReadSubmission()
-        require(response.getString("status") in setOf("UPLOADING", "UPLOADED"))
         val results = response.getJSONArray("results")
         require(results.length() == parts.size)
-        return (0 until results.length()).associate { index ->
+        val receipts = (0 until results.length()).associate { index ->
             val item = results.getJSONObject(index)
             val number = item.get("partNumber") as Int
             number to Receipt.valueOf(item.getString("status"))
         }
+        val progress = UploadProgress(
+            SubmissionStatus.valueOf(response.getString("status")),
+            response.get("totalParts") as Int, response.get("confirmedParts") as Int,
+            response.bytes("confirmedBytes"), response.bytes("totalBytes"),
+        )
+        progress.checkBatch(parts.keys, receipts)
+        onProgress(progress)
+        if (progress.status == SubmissionStatus.VERIFYING) throw ReadSubmission()
+        return receipts
+    }
+
+    private fun JSONObject.bytes(key: String) = when (val value = get(key)) {
+        is Int -> value.toLong()
+        is Long -> value
+        else -> throw IllegalArgumentException()
     }
 
     fun read(): UploadState {
@@ -62,19 +76,16 @@ internal class UploadGateway(
         fun numbers(key: String) = response.getJSONArray(key).let { values ->
             List(values.length()) { values.get(it) as Int }
         }
-        fun bytes(key: String) = when (val value = response.get(key)) {
-            is Int -> value.toLong()
-            is Long -> value
-            else -> throw IllegalArgumentException()
-        }
-        return UploadState(
+        val state = UploadState(
             SubmissionStatus.valueOf(response.getString("status")),
             uploadDeadline(startedAt, response.getString("serverTime"), response.getString("uploadDeadlineAt")),
             response.get("maxPartsPerRequest") as Int, response.get("totalParts") as Int,
             numbers("confirmedPartNumbers"), numbers("unconfirmedPartNumbers"),
-            response.get("confirmedParts") as Int, bytes("confirmedBytes"), bytes("totalBytes"),
+            response.get("confirmedParts") as Int, response.bytes("confirmedBytes"), response.bytes("totalBytes"),
             response.get("failureCode").let { if (it === JSONObject.NULL) null else it as String },
         )
+        if (state.status != SubmissionStatus.FAILED) onProgress(state.progress)
+        return state
     }
 
     override fun readLimit(): Int {

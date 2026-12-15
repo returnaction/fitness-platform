@@ -221,6 +221,20 @@ class _Api extends Fake implements IdentityApiClient {
     required Map<String, String> headers,
     CancelToken? cancelToken,
   }) async {
+    if (path == '/api/v1/video-proof/tasks/$_task/preparation') {
+      calls.add('preparation');
+      return (
+        status: 200,
+        body: {
+          'taskId': _task,
+          'serverTime': _opened,
+          'deadlineAt': _deadline,
+          'nextAction': 'RESUME_UPLOAD',
+          'attemptId': _attempt,
+          'uploadDeadlineAt': '2026-12-13T17:05:00Z',
+        },
+      );
+    }
     calls.add('get');
     expectSync(path, '$_path/$_attempt');
     expectSync(headers['X-Device-Id'], _device);
@@ -728,9 +742,15 @@ void main() {
         expect(recoveries, isEmpty);
         expect(deleted, 1);
         if (state == 'FAILED') {
-          expect(messages.single, contains('upload deadline'));
+          expect(
+            messages.single,
+            contains('загрузить видео в установленный срок'),
+          );
         } else {
-          expect(recovery.takeNotice(auth, _task)?.message, 'Video uploaded.');
+          expect(
+            recovery.takeNotice(auth, _task)?.message,
+            'Фрагменты загружены',
+          );
         }
       }
       recovery.dispose();
@@ -763,7 +783,7 @@ void main() {
     api.previouslySealed = true;
     api.failure = 'TASK_DEADLINE_PASSED';
     await tester.pump(const Duration(seconds: 15));
-    expect(messages.single, contains('task deadline'));
+    expect(messages.single, contains('Срок выполнения задания истёк'));
     expect(uploadFailureCode, api.failure);
     expect(deleted, 0);
     recovery.dispose();
@@ -886,6 +906,114 @@ void main() {
     },
   );
 
+  testWidgets(
+    'T016 partial progress cannot hide a missing fragment or overwrite completion',
+    (tester) async {
+      recovery.attach(auth, api, (_, _) {});
+      await tester.pump();
+      Future<void> report(String method, [bool done = false]) async {
+        final event = parts.codec.encodeMethodCall(
+          MethodCall(method, {
+            'accountId': 'test-owner',
+            'attemptId': _attempt,
+            'taskId': _task,
+            'status': done ? 'UPLOADED' : 'UPLOADING',
+            'totalParts': 3,
+            'confirmedParts': done ? 3 : 2,
+            'totalBytes': 120,
+            'confirmedBytes': done ? 120 : 110,
+          }),
+        );
+        await messenger.handlePlatformMessage(parts.name, event, (_) {});
+      }
+
+      await report('uploadPartLost');
+      expect(recovery.takeNotice(auth, _task), CaptureRecovery.lost);
+      await report('uploadProgress');
+      expect(recovery.takeNotice(auth, _task), CaptureRecovery.lost);
+      await report('uploadProgress', true);
+      final notice = recovery.resolveNotice(
+        auth,
+        _task,
+        const UploadNotice(TaskAction.resume),
+      );
+      expect(notice?.message, 'Фрагменты загружены');
+      await report('uploadProgress');
+      expect(recovery.takeNotice(auth, _task), notice);
+      recovery.dispose();
+    },
+  );
+
+  testWidgets(
+    'T016 leaving VERIFYING resumes the original queue once, not on every poll',
+    (tester) async {
+      recovery.attach(auth, api, (_, _) {});
+      await tester.pump();
+      interrupted = [_attempt];
+      api.state = 'UPLOAD_STARTED';
+      api.previouslySealed = true;
+      const progress = (bytes: 50, totalBytes: 120, parts: 1, totalParts: 3);
+      recovery.resolveNotice(
+        auth,
+        _task,
+        const UploadNotice(TaskAction.verifying, progress: progress),
+      );
+      for (var poll = 0; poll < 2; poll++) {
+        final previous = recovery.takeNotice(auth, _task) as UploadNotice;
+        await recovery.refreshUpload(auth, api, _task, previous, () => true);
+        final next = recovery.takeNotice(auth, _task) as UploadNotice;
+        expect(next.action, TaskAction.resume);
+        expect(next.progress, progress);
+      }
+      expect(api.calls, ['preparation', 'get', 'preparation']);
+      expect(recoveries.single['attemptId'], _attempt);
+      expect(recoveries.single['submissionId'], _key);
+      expect(uploads, isEmpty);
+      expect(deleted, 0);
+      recovery.dispose();
+    },
+  );
+
+  testWidgets(
+    'T016 offline past deadline and restart keep unconfirmed files until a signed final refusal',
+    (tester) async {
+      interrupted = [_attempt];
+      api.state = 'UPLOAD_STARTED';
+      api.previouslySealed = true;
+      api.statusTime = '2026-12-13T17:10:00Z';
+      final verifying = api.statusResponse();
+      verifying.body['submissionStatus'] = 'VERIFYING';
+      api.delayedStatus = Completer<_Response>()..complete(verifying);
+      recovery.attach(auth, api, (_, _) {});
+      await tester.pump();
+      expect(
+        recovery.takeNotice(auth, _task)?.message,
+        'Проверяем доставку видео',
+      );
+      expect(deleted, 0);
+      recovery.dispose();
+      api.delayedStatus = null;
+      api.offline = true;
+      recovery = CaptureRecovery()..attach(auth, api, (_, _) {});
+      await tester.pump();
+      await tester.pump(const Duration(minutes: 2));
+      expect(interrupted, [_attempt]);
+      expect(deleted, 0);
+      expect(savedFailures, 0);
+      api.offline = false;
+      api.state = 'FAILED';
+      api.failure = 'UPLOAD_DEADLINE_PASSED';
+      await tester.pump(const Duration(seconds: 15));
+      expect(savedFailures, 1);
+      expect(uploadFailureCode, api.failure);
+      expect(
+        recovery.takeNotice(auth, _task)?.message,
+        contains(uploadDeadlineFailure),
+      );
+      recovery.dispose();
+    },
+  );
+
   Future<void> workerFailed(String owner, String code) async {
     final event = parts.codec.encodeMethodCall(
       MethodCall('uploadFailed', {
@@ -922,7 +1050,7 @@ void main() {
       recovery.foreground();
       await tester.pump();
       await workerFailed('test-owner', uploadFailureCode!);
-      expect(messages.single, contains('upload deadline'));
+      expect(messages.single, contains('загрузить видео в установленный срок'));
       expect(deleted, 0);
       visible();
       await tester.pump();
@@ -951,7 +1079,7 @@ void main() {
       expect(api.calls, ['get']);
       uploadFailureCode = 'INTEGRITY_CHECK_FAILED';
       await workerFailed('test-owner', uploadFailureCode!);
-      expect(messages.single, contains('integrity check'));
+      expect(messages.single, contains('подтвердить целостность записи'));
       api.state = 'SEALED';
       old.complete(api.statusResponse());
       await tester.pump();
@@ -978,10 +1106,10 @@ void main() {
   );
 
   for (final (code, reason) in [
-    ('UPLOAD_DEADLINE_PASSED', 'upload deadline'),
-    ('TASK_NOT_FOUND', 'no longer available'),
-    ('TASK_UNAVAILABLE', 'no longer available'),
-    ('TASK_DEADLINE_PASSED', 'task deadline'),
+    ('UPLOAD_DEADLINE_PASSED', 'загрузить видео в установленный срок'),
+    ('TASK_NOT_FOUND', 'Задание недоступно'),
+    ('TASK_UNAVAILABLE', 'Задание недоступно'),
+    ('TASK_DEADLINE_PASSED', 'Срок выполнения задания истёк'),
   ]) {
     testWidgets('T015 GET 11 after Home persists $code until visible', (
       tester,
@@ -1048,7 +1176,7 @@ void main() {
       savingFailure!.complete();
       await tester.pump();
       await reconcile;
-      expect(messages.single, contains('integrity check'));
+      expect(messages.single, contains('подтвердить целостность записи'));
       expect(api.calls, ['get']);
       expect(deleted, 0);
       shown();
@@ -1245,7 +1373,7 @@ void main() {
       'test-owner',
       taskId: _task,
     );
-    expect(notice?.message, 'Video uploaded.');
+    expect(notice?.message, 'Фрагменты загружены');
     expect(deleted, 1);
     await recovery.checkStoredAttempts(auth, api, 'test-owner');
     expect(signedReads, 2);
@@ -1412,7 +1540,9 @@ void main() {
         }
         expect(
           controller.notice!.message,
-          'Recording confirmed. Checking upload status.',
+          submission == 'VERIFYING'
+              ? 'Проверяем доставку видео'
+              : 'Загружаем видео',
         );
         expect(prepared, 1);
         expect(deleted, 0);
@@ -1804,7 +1934,7 @@ void main() {
       api.previouslySealed = true;
       final notice = await recovery.restore(controller.api);
       expect(notice!.blockStart, isTrue);
-      expect(notice.message, contains('no longer available'));
+      expect(notice.message, contains('Задание недоступно'));
       expect(deleted, 1);
       controller.dispose();
     },

@@ -196,6 +196,7 @@ void main() {
     addTearDown(() => container.dispose());
     const parts = MethodChannel('fitness/capture_parts');
     messenger.setMockMethodCallHandler(parts, (call) async {
+      if (call.method == 'hasUploadNetwork') return true;
       expect(call.method, anyOf('interruptedAttempts', 'storedAttempts'));
       return <String>[];
     });
@@ -1200,9 +1201,7 @@ void main() {
           expect(deleted, isTrue);
           if (!openDuringScan) await tester.tap(find.text('Open'));
           await tester.pumpAndSettle();
-          final reason = find.textContaining(
-            'You cannot record this task again.',
-          );
+          final reason = find.textContaining('Повторная запись недоступна.');
           expect(reason, findsOneWidget);
           expect(
             tester
@@ -1405,9 +1404,12 @@ void main() {
     }
 
     for (final (code, message) in [
-      ('proof_upload_denied', 'The upload was denied.'),
-      ('integrity_check_failed', 'The video failed the integrity check.'),
-      ('upload_deadline_passed', 'The upload deadline has passed.'),
+      ('proof_upload_denied', 'Загрузка отклонена.'),
+      ('integrity_check_failed', 'Не удалось подтвердить целостность записи.'),
+      (
+        'upload_deadline_passed',
+        'Не удалось загрузить видео в установленный срок.',
+      ),
       ('capture_already_active', 'A recording is already active'),
     ]) {
       testWidgets('409 $code prevents a second start', (tester) async {
@@ -1596,9 +1598,9 @@ void main() {
 
     for (final (name, message) in [
       ('WAIT_FOR_AUTHORIZATION', 'Waiting for authorization.'),
-      ('RESUME_UPLOAD', 'Resume upload.'),
-      ('VERIFYING', 'Verification in progress.'),
-      ('UPLOADED', 'Video uploaded.'),
+      ('RESUME_UPLOAD', 'Загружаем видео'),
+      ('VERIFYING', 'Проверяем доставку видео'),
+      ('UPLOADED', 'Фрагменты загружены'),
       ('PREVIEW', 'Camera and microphone access is required.'),
       ('denied', 'This task is no longer available.'),
     ]) {
@@ -1612,6 +1614,11 @@ void main() {
         await tester.tap(start);
         await tester.pumpAndSettle();
         expect(find.text(message), findsOneWidget);
+        if (name == 'RESUME_UPLOAD') {
+          expect(find.textContaining('где сделана запись'), findsOneWidget);
+          expect(find.textContaining('продолжится в фоне'), findsNothing);
+          expect(start, findsNothing);
+        }
         expect(permissionCalls, name == 'PREVIEW' ? 1 : 0);
         expect(gateway.requests, hasLength(1));
         expect(generated, isEmpty);
@@ -1620,6 +1627,143 @@ void main() {
         await tester.pump();
       });
     }
+
+    const uploadChannel = MethodChannel('fitness/capture_parts');
+    Future<void> workerStatus(
+      WidgetTester tester,
+      String status,
+      int bytes, {
+      String owner = 'boris',
+      String? task,
+    }) async {
+      final event = uploadChannel.codec.encodeMethodCall(
+        MethodCall('uploadProgress', {
+          'accountId': owner,
+          'taskId': task ?? taskId,
+          'attemptId': nextId,
+          'status': status,
+          'confirmedBytes': bytes,
+          'totalBytes': 10000000000,
+          'confirmedParts': bytes == 10000000000 ? 3 : 1,
+          'totalParts': 3,
+        }),
+      );
+      await messenger.handlePlatformMessage(uploadChannel.name, event, (_) {});
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets(
+      'T016 progress follows confirmed bytes, survives a pause and reopens only for its owner',
+      (tester) async {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await open(tester);
+        var online = false;
+        messenger.setMockMethodCallHandler(uploadChannel, (call) async {
+          if (call.method == 'storedAttempts') return [];
+          expect(call.method, 'hasUploadNetwork');
+          expect(call.arguments, isNull);
+          return online;
+        });
+        final recovery = container.read(captureRecoveryProvider);
+        recovery.attach(auth, api, (_, _) {});
+        await tester.pump();
+        await workerStatus(tester, 'UPLOADED', 10000000000, owner: 'other');
+        await workerStatus(tester, 'UPLOADED', 10000000000, task: nextId);
+        await workerStatus(tester, 'UPLOADED', 7500000000);
+        expect(start, findsOneWidget);
+        await workerStatus(tester, 'UPLOADING', 7500000000);
+        expect(find.text('Ожидаем подключения к интернету'), findsOneWidget);
+        expect(find.text('75%'), findsOneWidget);
+        expect(find.text('1 из 3'), findsOneWidget);
+        expect(start, findsNothing);
+        online = true;
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pumpAndSettle();
+        expect(find.text('Загружаем видео'), findsOneWidget);
+        await workerStatus(tester, 'UPLOADING', 7500000000);
+        await workerStatus(tester, 'UPLOADING', 5000000000);
+        expect(find.text('75%'), findsOneWidget);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        await tester.pump(const Duration(minutes: 1));
+        expect(gateway.requests, isEmpty);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await workerStatus(tester, 'VERIFYING', 10000000000);
+        expect(find.text('Проверяем доставку видео'), findsOneWidget);
+        expect(find.text('Фрагменты загружены'), findsNothing);
+        final delayed = Completer<ResponseBody>();
+        gateway.preparation = () => delayed.future;
+        await tester.pump(const Duration(seconds: 15));
+        expect(gateway.requests, hasLength(1));
+        await workerStatus(tester, 'UPLOADED', 10000000000);
+        delayed.complete(action('VERIFYING'));
+        await workerStatus(tester, 'UPLOADING', 5000000000);
+        expect(find.text('Фрагменты загружены'), findsOneWidget);
+        expect(find.text('3 из 3'), findsOneWidget);
+        await tester.tap(find.text('К моим заданиям'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Open'));
+        await tester.pumpAndSettle();
+        expect(start, findsNothing);
+        expect(find.text('Фрагменты загружены'), findsOneWidget);
+        await tester.pump(const Duration(minutes: 1));
+        expect(gateway.requests, hasLength(1));
+        expect(permissionCalls, 0);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        recovery.detach();
+        final signIn = switchTo('vera');
+        await tester.pumpAndSettle();
+        await signIn;
+        recovery.attach(auth, api, (_, _) {});
+        await tester.tap(find.text('Open'));
+        await tester.pumpAndSettle();
+        await workerStatus(tester, 'UPLOADED', 10000000000);
+        expect(find.text('Фрагменты загружены'), findsNothing);
+        expect(start, findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'T016 verification discovers a server-side completion without a client command',
+      (tester) async {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        gateway.preparation = () => action('VERIFYING');
+        await open(tester);
+        await tester.tap(start);
+        await tester.pumpAndSettle();
+        expect(find.text('Проверяем доставку видео'), findsOneWidget);
+        gateway.preparation = () => failure(429, 'rate_limit_exceeded');
+        await tester.pump(const Duration(seconds: 15));
+        await tester.pumpAndSettle();
+        expect(gateway.requests, hasLength(2));
+        await tester.pump(const Duration(seconds: 59));
+        expect(gateway.requests, hasLength(2));
+        gateway.preparation = () => failure(503, 'service_unavailable');
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pumpAndSettle();
+        expect(gateway.requests, hasLength(3));
+        expect(find.text('Проверяем доставку видео'), findsOneWidget);
+        gateway.preparation = () => action('UPLOADED');
+        await tester.pump(const Duration(seconds: 15));
+        await tester.pumpAndSettle();
+        expect(find.text('Фрагменты загружены'), findsOneWidget);
+        expect(start, findsNothing);
+        await tester.pump(const Duration(minutes: 1));
+        expect(gateway.requests.map((r) => r.method), [
+          'GET',
+          'GET',
+          'GET',
+          'GET',
+        ]);
+        expect(permissionCalls, 0);
+      },
+    );
 
     testWidgets('a different task in PREVIEW cannot start registration', (
       tester,

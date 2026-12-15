@@ -106,7 +106,9 @@ Challenge authorization, server recovery and signed PUT URLs. Verified without a
 Verified on Samsung SM-S938B with WorkManager, Gateway, Video Proof, MinIO and PostgreSQL.
 [T015](specs/029-task-camera/T015-verification.md) covers transfer recovery and scheduled verification.
 T015 remains open for unattended delivery after reboot and trusted provider timing for late checks.
-T006 and T008 remain open. Do not start T016 or other work without explicit user approval.
+[T016](specs/029-task-camera/T016-verification.md) covers delivery progress, the final result
+and local cleanup after a confirmed refusal. Verified with automated tests and an Android emulator.
+T006 and T008 remain open. Do not start T017 or other work without explicit user approval.
 
 [Completed specification 028 and Android verification](specs/028-my-tasks/verification.md).
 

@@ -28,6 +28,7 @@ class _RecordingFailure extends TaskNotice {
 
 class CaptureRecovery extends ChangeNotifier {
   final _notices = <(AuthRepository, int, String), TaskNotice>{};
+  final _throttled = <(AuthRepository, int, String), Timer>{};
 
   // An upload failure is final for this task, even after its notification
   // journal is acknowledged and the user reopens the card.
@@ -37,9 +38,32 @@ class CaptureRecovery extends ChangeNotifier {
   TaskNotice? uploadFailure(AuthRepository auth, String taskId) =>
       _owns(auth, auth.sessionGeneration) ? _failures[taskId] : null;
 
-  TaskNotice? takeNotice(AuthRepository auth, String taskId) =>
-      uploadFailure(auth, taskId) ??
-      _notices.remove((auth, auth.sessionGeneration, taskId));
+  TaskNotice? takeNotice(AuthRepository auth, String taskId) {
+    final key = (auth, auth.sessionGeneration, taskId);
+    final notice = _notices[key];
+    if (notice is! UploadNotice && notice != lost) _notices.remove(key);
+    return uploadFailure(auth, taskId) ?? notice;
+  }
+
+  // Keep the result available after the worker has deleted the local queue.
+  // A fast worker can finish while the camera route is still popping.
+  TaskNotice? resolveNotice(
+    AuthRepository auth,
+    String taskId,
+    TaskNotice? result,
+  ) {
+    final current = takeNotice(auth, taskId);
+    if (current is UploadNotice && current.action == TaskAction.uploaded) {
+      return current;
+    }
+    final uploaded =
+        result is UploadNotice && result.action == TaskAction.uploaded;
+    if (current != null && !uploaded) return current;
+    if (result is UploadNotice) {
+      _notices[(auth, auth.sessionGeneration, taskId)] = result;
+    }
+    return result;
+  }
 
   final _pending = <String, _Interruption>{};
   final _recovering = <(AuthRepository, int, String), Future<TaskNotice?>>{};
@@ -107,12 +131,17 @@ class CaptureRecovery extends ChangeNotifier {
         );
         return _owns(auth, generation) ? access : null;
       }
-      if ((call.method == 'uploadPartLost' || call.method == 'uploadFailed') &&
+      if ((call.method == 'uploadPartLost' ||
+              call.method == 'uploadFailed' ||
+              call.method == 'uploadProgress') &&
           args['taskId'] is String &&
           args['attemptId'] is String &&
           await auth.profileAccountId() == args['accountId'] &&
           _owns(auth, generation)) {
-        if (call.method == 'uploadFailed') {
+        if (call.method == 'uploadProgress') {
+          final notice = UploadNotice.fromWorker(args);
+          if (notice != null) _publish(auth, args['taskId'], notice);
+        } else if (call.method == 'uploadFailed') {
           _reportFailure(auth, generation, args['accountId'], args);
         } else {
           _reportLoss(auth, args['taskId'], args['attemptId']);
@@ -190,8 +219,109 @@ class CaptureRecovery extends ChangeNotifier {
   }
 
   void _publish(AuthRepository auth, String task, TaskNotice notice) {
-    _notices[(auth, auth.sessionGeneration, task)] = notice;
+    final key = (auth, auth.sessionGeneration, task);
+    final current = _notices[key];
+    if (current == lost &&
+        notice is UploadNotice &&
+        notice.action == TaskAction.resume) {
+      return;
+    }
+    if (current is UploadNotice) {
+      if (current.action == TaskAction.uploaded) return;
+      if (notice is UploadNotice &&
+          current.action == notice.action &&
+          current.localQueue == notice.localQueue &&
+          current.progress == notice.progress) {
+        return;
+      }
+      if (notice is UploadNotice &&
+          notice.action != TaskAction.uploaded &&
+          (notice.progress?.bytes ?? -1) < (current.progress?.bytes ?? -1)) {
+        return;
+      }
+    }
+    _notices[key] = notice;
     if (hasListeners) notifyListeners();
+  }
+
+  // A server-side verification can finish after WorkManager has stopped.
+  // A change to RESUME_UPLOAD restarts a stopped worker once. For terminal
+  // responses only a signed read can authorize cleanup of remaining files.
+  Future<void> refreshUpload(
+    AuthRepository auth,
+    IdentityApiClient client,
+    String task,
+    UploadNotice previous,
+    bool Function() visible,
+  ) async {
+    final generation = auth.sessionGeneration;
+    final key = (auth, generation, task);
+    bool current() =>
+        visible() &&
+        auth.sessionGeneration == generation &&
+        identical(_notices[key], previous);
+    if (!current() || _throttled.containsKey(key)) return;
+    TaskNotice next;
+    try {
+      final action = await readTaskPreparation(auth, client, task);
+      if (!current() || action is! TaskAction || action == TaskAction.waiting) {
+        return;
+      }
+      if (action == previous.action) return;
+      next = UploadNotice(
+        action,
+        progress: action == TaskAction.uploaded ? null : previous.progress,
+        localQueue: previous.localQueue,
+      );
+      if (action == TaskAction.verifying || !previous.localQueue) {
+        _publish(auth, task, next);
+        return;
+      }
+    } on IdentityApiException catch (error) {
+      if (!current()) return;
+      final retry = error.retryAfterSeconds;
+      if (retry != null && retry > 0) {
+        _throttled[key] = Timer(
+          Duration(seconds: retry),
+          () => _throttled.remove(key),
+        );
+      }
+      if (error.statusCode != 409 ||
+          !const {
+            'upload_deadline_passed',
+            'integrity_check_failed',
+            'proof_upload_denied',
+          }.contains(error.code)) {
+        return;
+      }
+      next = preparationError(error);
+    } on Exception {
+      return;
+    }
+    final resuming = next is UploadNotice && next.action == TaskAction.resume;
+    try {
+      final account = await auth.profileAccountId();
+      if (!current()) return;
+      final restored = await checkStoredAttempts(
+        auth,
+        client,
+        account,
+        taskId: task,
+        refresh: true,
+      );
+      if (resuming) {
+        next = switch (restored) {
+          null => const UploadNotice(TaskAction.resume, localQueue: false),
+          UploadNotice(action: TaskAction.uploaded) => restored,
+          UploadNotice(action: TaskAction.resume) => next,
+          _ => previous,
+        };
+      }
+    } on Exception {
+      // The next foreground scan can still reconcile the signed attempt.
+      if (resuming) return;
+    }
+    if (current()) _publish(auth, task, next);
   }
 
   void foreground() {
@@ -236,6 +366,10 @@ class CaptureRecovery extends ChangeNotifier {
   }
 
   void detach() {
+    for (final timer in _throttled.values) {
+      timer.cancel();
+    }
+    _throttled.clear();
     if (_auth == null) return;
     background();
     _parts.setMethodCallHandler(null);
@@ -297,9 +431,10 @@ class CaptureRecovery extends ChangeNotifier {
     IdentityApiClient client,
     String account, {
     String? taskId,
+    bool refresh = false,
   }) async {
     final generation = auth.sessionGeneration;
-    if (taskId != null) {
+    if (taskId != null && !refresh) {
       final notice = takeNotice(auth, taskId);
       if (notice != null) return notice;
     }
@@ -562,11 +697,11 @@ class CaptureRecovery extends ChangeNotifier {
       bool permanent = false;
       try {
         state = await api.finish(id, saved, canSend);
-        if (state == 'COMPLETED') {
+        if (state == 'UPLOADED') {
           await _deleteParts(api, id);
           return _accepted(state);
         }
-        if (state == 'UPLOAD_STARTED') {
+        if (state == 'UPLOADING' || state == 'VERIFYING') {
           return _accepted(state);
         }
       } on Exception catch (error) {
@@ -629,24 +764,22 @@ class CaptureRecovery extends ChangeNotifier {
     return null;
   }
 
-  TaskNotice _accepted(String state) => state == 'COMPLETED'
-      ? const TaskNotice('Video uploaded.', blockStart: true)
-      : const TaskNotice(
-          'Recording confirmed. Checking upload status.',
-          blockStart: true,
-        );
+  UploadNotice _accepted(String state) => switch (state) {
+    'UPLOADED' => const UploadNotice(TaskAction.uploaded),
+    'VERIFYING' => const UploadNotice(TaskAction.verifying),
+    _ => const UploadNotice(TaskAction.resume),
+  };
 
   _RecordingFailure _failure(String? code) {
     final reason = switch (code) {
-      'TASK_DEADLINE_PASSED' => 'The task deadline has passed.',
-      'TASK_NOT_FOUND' ||
-      'TASK_UNAVAILABLE' => 'This task is no longer available.',
-      'INTEGRITY_CHECK_FAILED' => 'The recording failed the integrity check.',
-      'UPLOAD_DEADLINE_PASSED' => 'The upload deadline has passed.',
-      _ => 'Upload failed.',
+      'TASK_DEADLINE_PASSED' => 'Срок выполнения задания истёк',
+      'TASK_NOT_FOUND' || 'TASK_UNAVAILABLE' => 'Задание недоступно',
+      'INTEGRITY_CHECK_FAILED' => uploadIntegrityFailure,
+      'UPLOAD_DEADLINE_PASSED' => uploadDeadlineFailure,
+      _ => 'Загрузка отклонена',
     };
     return _RecordingFailure(
-      '$reason You cannot record this task again.',
+      '$reason. Повторная запись недоступна.',
       blockStart: true,
     );
   }
@@ -692,7 +825,7 @@ class CaptureRecovery extends ChangeNotifier {
       await api.recoverUpload(id, status.submissionId!);
     }
     if (status.state == 'AUTHORIZED') return unknown;
-    return _accepted(status.state);
+    return _accepted(status.submissionStatus!);
   }
 
   Future<void> abandonCreation(
