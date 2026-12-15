@@ -185,10 +185,10 @@ VARCHAR(64) NULL`, `created_at`, `updated_at timestamptz NOT NULL`, PK
 `(dependency_type,dependency_id,state)`.
 
 При отсутствии зависимости сохраняем событие в pending и только после commit
-подтверждаем offset. Inbox не помечает его применённым. Повтор проверяет digest;
+подтверждаем приём по gRPC. Inbox не помечает его применённым. Повтор проверяет digest;
 обработчик с арендой и fencing после появления зависимости атомарно применяет
 событие, пишет inbox и `APPLIED`. Интервалы, оповещения и retention ещё
-подлежат настройке и согласованию с Kafka.
+требуют настройки.
 
 ## `challenge_event_journal`
 

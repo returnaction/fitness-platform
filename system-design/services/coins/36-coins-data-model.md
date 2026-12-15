@@ -133,7 +133,7 @@ NOT NULL DEFAULT 0 CHECK >= 0`, `last_error_code VARCHAR(64) NULL`,
 `created_at`, `updated_at timestamptz NOT NULL`, PK `(consumer,event_id)`;
 индексы `(state,next_attempt_at)`, `(dependency_type,dependency_id,state)`.
 Если зависимость отсутствует, payload и digest сохраняются до подтверждения
-offset; событие не помечается применённым в inbox. При появлении зависимости
+приёма по gRPC; событие не помечается применённым в inbox. При появлении зависимости
 обработчик с арендой и fencing фиксирует применение, inbox и APPLIED одним
 commit. Повтор другого payload для того же ID — карантин. Невыполненное
 ожидание не очищается автоматически; журнал событий не заменяет ledger.

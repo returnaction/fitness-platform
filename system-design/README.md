@@ -9,7 +9,7 @@
 3. [Общая архитектура](overview/README.md) — схема системы, текущий статус и карта работ.
 4. [Взаимодействия сервисов](interactions/README.md) — кто кому отправляет запросы и события.
 5. [Сервисы](services/README.md) — таблицы, API, правила и сценарии каждого сервиса.
-6. [Инфраструктура](architecture/README.md) — Kafka, RabbitMQ, безопасность, развёртывание и восстановление.
+6. [Инфраструктура](architecture/README.md) — gRPC + Outbox, RabbitMQ, безопасность, развёртывание и восстановление.
 7. [Архитектурные решения](decisions/0001-new-project-and-domain-boundaries.md) — принятые направления и ADR; [взаимодействие сервисов](decisions/0002-service-communication.md).
 
 ## Как найти нужное
@@ -22,7 +22,7 @@
 | Связи между бизнес-областями | [Карта контекстов DDD](domain/27-ddd-context-map.drawio) |
 | Схема компонентов | [Общая схема системы](overview/07-future-system-overview.drawio) |
 | Таблицы, запросы и ошибки одного сервиса | [Каталог сервисов](services/README.md) |
-| API и события между сервисами | [Взаимодействия](interactions/README.md), [Kafka и очереди](architecture/messaging/README.md) |
+| API и события между сервисами | [Взаимодействия](interactions/README.md), [События и очереди](architecture/messaging/README.md) |
 | Открытые вопросы | [Список вопросов](overview/05-open-questions.md) |
 | Старые обсуждения и прежний указатель | [История](history/README.md) |
 

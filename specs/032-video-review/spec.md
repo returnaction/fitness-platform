@@ -111,7 +111,7 @@ video-proof:
 
 Все операции ниже предложены для v1. В ветке на момент подготовки 032 [Moderation — заготовка](../../services/moderation-service/README.md). Сборка 031 сама по себе не публикует событие. Первая реализация передачи входит в 032.
 
-**События Kafka.** Используем [общую оболочку и примеры](../../system-design/interactions/44-video-moderation-handoff.md), [топики](../../system-design/architecture/messaging/19-kafka-topology.md) и сервисные права отправителя и получателя. Ключ — `submissionId`. Поля с суффиксом Id — UUID, версии и поколение — положительные целые. Все перечисленные поля обязательны, кроме причины одобрения.
+**gRPC + Outbox.** Фоновый обработчик отправляет события пачками через [DeliverBatch](../../system-design/architecture/messaging/12-kafka-event-contract-draft.md#доставка-в-первой-версии). Модератор не ждёт Challenge. Проверяем права отправителя и [оболочку](../../system-design/interactions/44-video-moderation-handoff.md). ID — UUID, версии и поколение — целые > 0. Обязательны все поля, кроме причины одобрения.
 
 | Направление | Событие и данные |
 | --- | --- |
@@ -188,7 +188,7 @@ video-proof:
 
 ### `video_proof_outbox`, `challenge_outbox`, `moderation_outbox`
 
-У каждого отправителя своя таблица в public своей БД fitness_video_proof, fitness_challenge или fitness_moderation. Одна строка на событие — `event_id UUID PK`, `event_type VARCHAR(128)`, `schema_version INTEGER CHECK > 0`, `aggregate_id UUID` (submissionId), `payload JSONB`, `created_at TIMESTAMPTZ`, `published_at TIMESTAMPTZ NULL` до подтверждения Kafka. Индекс (created_at, event_id) WHERE published_at IS NULL. Сохраняем вместе с фактом, после сбоя отправляем повторно. В первой версии автоматически не удаляем.
+У каждого отправителя своя таблица в public своей БД fitness_video_proof, fitness_challenge или fitness_moderation. Одна строка на событие — `event_id UUID PK`, `event_type VARCHAR(128)`, `schema_version INTEGER CHECK > 0`, `aggregate_id UUID` (submissionId), `payload JSONB`, `created_at TIMESTAMPTZ`, `published_at TIMESTAMPTZ NULL` до подтверждения получателем по `eventId`. Индекс (created_at, event_id) WHERE published_at IS NULL. Сохраняем вместе с фактом. Повторяем только неподтверждённые записи с тем же ID. В первой версии автоматически не удаляем.
 
 ### `challenge_inbox`, `moderation_inbox`
 
