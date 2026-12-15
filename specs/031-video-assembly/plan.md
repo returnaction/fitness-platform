@@ -1,6 +1,6 @@
 # План реализации: сборка видео из фрагментов и сохранение в S3
 
-> **Спецификация:** [031](spec.md) · **Статус:** draft
+> **Спецификация:** [031](spec.md) · **Статус:** in-progress
 >
 > **Связанные документы system-design:** [Video Proof](../../system-design/services/video-proof/40-video-proof-service.md#согласованная-основа-обработки) · [Очередь](../../system-design/architecture/messaging/13-rabbitmq-video-jobs-draft.md#первый-стенд-java) · [Хранение](../../system-design/services/video-proof/23-video-storage-access.md)
 
@@ -13,7 +13,8 @@ PostgreSQL хранит состояние, RabbitMQ доставляет ID з�
 **Вход из 029.** [T014](../029-task-camera/T014-verification.md) подтверждает доставку четырёх записей с Samsung в MinIO.
 [Фоновая сверка T015](../029-task-camera/T015-verification.md) уже использует общий путь подтверждения.
 [Результат на телефоне T016](../029-task-camera/T016-verification.md) реализован.
-Для сборки достаточно `UPLOADED`. Открытые проверки T015 не мешают начать 031. Передачи в `VERIFYING` ждут решения 029.
+[Локальная приёмка T019](../029-task-camera/T019-verification.md) подтвердила 17 версий объектов одной записи Samsung в постоянном MinIO.
+Для сборки достаточно `UPLOADED`. Передачи в `VERIFYING` ждут решения 029.
 
 ## Затрагиваемые границы
 

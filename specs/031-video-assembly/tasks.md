@@ -1,8 +1,8 @@
 # Задачи: сборка видео из фрагментов и сохранение в S3
 
-> **Спецификация:** [031](spec.md) · **План:** [Первая версия](plan.md) · **Статус:** draft
+> **Спецификация:** [031](spec.md) · **План:** [Первая версия](plan.md) · **Статус:** in-progress
 
-Только проектирование. Активной остаётся [029](../029-task-camera/tasks.md).
+031 активна в ветке `53-challenge-drafts-spec` после [локальной приёмки 029](../029-task-camera/T019-verification.md).
 В работу первой версии входят T001–T004. Отметку ставим после проверки результата.
 
 ## Подготовка
@@ -40,4 +40,4 @@
 
 | Задача | Ветка | Pull Request | Статус |
 | --- | --- | --- | --- |
-| T001–T004 | [53-challenge-drafts-spec](https://github.com/returnaction/fitness-platform/tree/53-challenge-drafts-spec) | Для реализации не указан | Проектирование |
+| T001–T004 | [53-challenge-drafts-spec](https://github.com/returnaction/fitness-platform/tree/53-challenge-drafts-spec) | Для реализации не указан | Спецификация активирована |

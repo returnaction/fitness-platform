@@ -76,56 +76,21 @@ For every new or revised specification, describe each new database table and eac
 
 ### Active specification
 
-Specification 029 — Task Camera passed local acceptance. Continue application development only as requested.
+[031 — Video Assembly](specs/031-video-assembly/spec.md) is active on
+`53-challenge-drafts-spec` (`in-progress`).
+[Implementation plan](specs/031-video-assembly/plan.md) · [Tasks](specs/031-video-assembly/tasks.md).
 
-- [Specification](specs/029-task-camera/spec.md)
-- [Implementation plan](specs/029-task-camera/plan.md)
-- [Tasks](specs/029-task-camera/tasks.md)
+The first version runs locally on Windows. Video Proof assembles one private MP4
+with audio from the confirmed versions of an `UPLOADED` submission. A submission
+in `VERIFYING` must wait. Work only on the task the user requests.
+Clear the active scope after completion and keep its history in the specification directory.
 
-T004 and T005 were accepted through 426783d and T006.1 through e91c6e1.
-[T006.2](specs/029-task-camera/gateway-verification.md) was accepted through 6e0ef38.
-[T006.3](specs/029-task-camera/preparation-verification.md) was accepted through 245d1be.
-[T007.1](specs/029-task-camera/task-access-verification.md) was accepted through c9b7928.
-[T007.2](specs/029-task-camera/proof-authorization-verification.md) and server-side T007
-were accepted through c13d4b0, including the Challenge migration from T013.
-[T008.1](specs/029-task-camera/registration-challenge-verification.md) was accepted through 2b43bf3.
-[T008.2](specs/029-task-camera/attestation-verification.md) was accepted through bb9d38b.
-[T008.3](specs/029-task-camera/device-registration-verification.md) was accepted through 6f16378.
-[T008.4](specs/029-task-camera/android-keystore-verification.md) was accepted through f3c2986.
-[T008.5](specs/029-task-camera/mobile-registration-verification.md) was accepted through 0d83ee4.
-[T008.6](specs/029-task-camera/android-registration-e2e-verification.md) fixes were accepted through b8674d4. Samsung passed LOCAL and STRICT.
-The two-phone P11 scenario moved to T020. The emulator did not pass attestation.
-[T006](specs/029-task-camera/T006-verification.md) and [T008](specs/029-task-camera/T008-verification.md)
-remain open. T020 tracks the missing capture command rate limit, the same-database
-mode switch, the image build and the T008.6 P12–P14 repeat with key and binding checks.
+### Previous specifications
 
-[T009](specs/029-task-camera/T009-verification.md) covers the Android preview only.
-[T010](specs/029-task-camera/T010-verification.md) covers capture start and INITIAL confirmation.
-[T011](specs/029-task-camera/T011-verification.md) covers encrypted fragments and signed metadata.
-[T012](specs/029-task-camera/T012-verification.md) covers FINAL issuance, Android finish,
-recovery and signed manifest validation.
-[T013](specs/029-task-camera/T013-verification.md) covers finish, atomic SEALED,
-Challenge authorization, server recovery and signed PUT URLs. Verified without a phone.
-[T014](specs/029-task-camera/T014-verification.md) covers part confirmation and Android delivery.
-Verified on Samsung SM-S938B with WorkManager, Gateway, Video Proof, MinIO and PostgreSQL.
-[T015](specs/029-task-camera/T015-verification.md) is complete for LOCAL recovery and scheduled verification.
-T020 covers autonomous delivery after reboot and verification of the S3 provider’s PUT timing.
-[T016](specs/029-task-camera/T016-verification.md) covers delivery progress, the final result
-and local cleanup after a confirmed refusal. Verified with automated tests and an Android emulator.
-[T017](specs/029-task-camera/T017-verification.md) covers the automated camera checks,
-including two-instance races, registration and Kotlin-to-Java signatures.
-[T018](specs/029-task-camera/T018-verification.md) is complete for LOCAL based on the Samsung run
-in 050810a5 and automated boundary tests. The audit did not use a phone.
-For local development and acceptance of 029 (including T018 and T019), use LOCAL on the
-isolated stand. Do not run live STRICT registration or require Google connectivity for these
-checks. Verify STRICT on a physical Android before production release as specified in
-[029](specs/029-task-camera/spec.md#режимы-проверки-ключа-android).
-[T019](specs/029-task-camera/T019-verification.md) passed on the existing LOCAL stack.
-The regular Samsung app uploaded one recording to persistent MinIO. All 17 versions
-matched the signed recording before and after a cold app restart. Keep the recording private.
-[T020](specs/029-task-camera/tasks.md#перед-выпуском-в-production) tracks deferred work
-for the release phase after application development. It does not block later specifications.
-Do not mark deferred checks as passed. Do not start T020 or other work without explicit user approval.
+[029 — Task Camera](specs/029-task-camera/tasks.md) passed [local acceptance on Samsung](specs/029-task-camera/T019-verification.md).
+Keep the recording private and preserve all 17 source objects. Use LOCAL on the
+isolated stand. [T020](specs/029-task-camera/tasks.md#перед-выпуском-в-production)
+remains deferred until separately requested and does not block 031.
 
 [Completed specification 028 and Android verification](specs/028-my-tasks/verification.md).
 
@@ -136,9 +101,6 @@ Do not mark deferred checks as passed. Do not start T020 or other work without e
 [Completed specification 025 and Android verification](specs/025-mobile-challenge-discovery-and-join/tasks.md#приёмка-t006-на-android-9-декабря-2026).
 
 Specification 024 is implemented. [Verification and outstanding criteria for 024](specs/024-challenge-discovery-and-join/verification.md#итог-024). [Completed specification 022 and local verification](specs/022-mobile-challenge-creation/verification.md).
-
-Clear the active scope after completion and keep its history in the specification directory.
-
 
 ### Before each authorized development step
 
@@ -171,7 +133,7 @@ label assumptions and unverified protection as such.
 
 Use GitHub as the shared record. A request such as “Проверь T009” means
 read-only review of that exact task in the active specification on the current
-working branch. For 029 use `53-challenge-drafts-spec` unless the user
+working branch. For 029 and 031 use `53-challenge-drafts-spec` unless the user
 specifies another branch. This request grants no approval.
 
 **Codex Desktop — when delivering an authorized task or fix**

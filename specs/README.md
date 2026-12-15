@@ -71,11 +71,11 @@ specs/
 
 ## Текущий статус
 
-Активна [029 — Выполнение задания через камеру](029-task-camera/spec.md) — `in-progress`. Фронтальная камера Android и загрузка отдельных фрагментов в S3. T004, [T005](029-task-camera/minio.md) и [T006.1](029-task-camera/database-verification.md) приняты. [T006.2](029-task-camera/gateway-verification.md) и [T006.3](029-task-camera/preparation-verification.md) приняты. [T007.1](029-task-camera/task-access-verification.md) и [T007.2](029-task-camera/proof-authorization-verification.md) приняты. [T008.1](029-task-camera/registration-challenge-verification.md) ожидает ревью. T006, T008 и T013 открыты. [Макет камеры](029-task-camera/task-camera.html) · [План](029-task-camera/plan.md) · [Задачи](029-task-camera/tasks.md).
+Активна [031 — Сборка видео из фрагментов и сохранение в S3](031-video-assembly/spec.md) — `in-progress`. Первую версию разрабатываем локально на Windows. [План](031-video-assembly/plan.md) · [Задачи T001–T004](031-video-assembly/tasks.md).
 
 [030 — Упрощение микросервисов](030-service-simplification/spec.md) — `in-progress`. Изменения T001–T015 включены в `53-challenge-drafts-spec`. T016 отложена, T017 открыта. [План](030-service-simplification/plan.md) · [Задачи](030-service-simplification/tasks.md) · [Проверки](030-service-simplification/verification.md).
 
-[031 — Сборка видео из фрагментов и сохранение в S3](031-video-assembly/spec.md) — `draft`. [План](031-video-assembly/plan.md) · [Задачи](031-video-assembly/tasks.md).
+[029 — Выполнение задания через камеру](029-task-camera/spec.md) — `in-progress`. [Локальная приёмка T019](029-task-camera/T019-verification.md) завершена. Работы [T020](029-task-camera/tasks.md#перед-выпуском-в-production) отложены и не блокируют 031. [Макет камеры](029-task-camera/task-camera.html) · [План](029-task-camera/plan.md) · [Задачи](029-task-camera/tasks.md).
 
 [032 — Проверка видео с подсказкой ИИ](032-video-review/spec.md) — `draft`. [Макет v2](032-video-review/video-review-v2.html) · [План](032-video-review/plan.md) · [Задачи](032-video-review/tasks.md).
 
