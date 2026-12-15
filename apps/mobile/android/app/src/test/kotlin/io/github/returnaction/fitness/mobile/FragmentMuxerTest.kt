@@ -45,6 +45,30 @@ class FragmentMuxerTest {
     }
 
     @Test
+    fun finishPublishesExactlyTheNonEmptyRemainderAtFortyFortyAndAHalfAndFortyThreeSeconds() {
+        for (duration in listOf(40_000, 40_500, 43_000)) {
+            parts.clear()
+            val muxer = muxer(10)
+            var sample = 0L
+            repeat(duration * 30 / 1000) { frame ->
+                val pts = frame * 1_000_000L / 30
+                val key = frame % 30 == 0
+                muxer.video(byteArrayOf(if (key) 0x65 else 0x41), pts, key)
+                while (sample * 1_024_000_000 / 48_000 <= pts) {
+                    muxer.audio(byteArrayOf(7), sample * 1_024_000_000 / 48_000)
+                    sample++
+                }
+            }
+            muxer.finish()
+            muxer.finish()
+            val expected = mutableListOf(0, 10_000, 10_000, 10_000, 10_000)
+            if (duration > 40_000) expected.add(duration - 40_000)
+            assertEquals(expected, parts.map { it.ms })
+            assertEquals((-1 until expected.size - 1).toList(), parts.map { it.number })
+        }
+    }
+
+    @Test
     fun cutsAtSyncFramesAndKeepsBothDecodeTimelinesAcrossShortLastPart() {
         val muxer = muxer(10)
         var audioIndex = 0L

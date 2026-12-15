@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -6,21 +8,41 @@ import '../../core/network/identity_api_error.dart';
 import '../auth/auth_repository.dart';
 import 'capture_commitments.dart';
 import 'capture_requests.dart';
+import 'registration_challenge.dart';
 import 'registration_preparation.dart';
+import 'task_preparation.dart';
 
 // The same player can leave the route while start or abort is in flight.
 final captureRecoveryProvider = Provider((ref) => CaptureRecovery());
 
 class CaptureRecovery {
   final _pending = <String, _Interruption>{};
+  final _recovering = <String, Future<TaskNotice?>>{};
+  // A concurrent account scan must not drain a recording while its live
+  // controller still owns the encoder, the queue or the finish request.
+  final _closing = <String>{};
+
+  void beginClosing(String id) => _closing.add(id);
+  void endClosing(String id) => _closing.remove(id);
+  static const _parts = CaptureCommitments.channel;
+  static const unknown = TaskNotice(
+    'Could not confirm the recording. Your files are kept on this device. Check again.',
+  );
+  static const waiting = TaskNotice(
+    'Recording saved on this device. Waiting for upload authorization…',
+  );
+  static const rejected = TaskNotice(
+    'Recording could not be submitted. Files kept until the server confirms the result.',
+  );
 
   // A task can disappear from My Tasks before the player returns. A status
   // read does not require camera permissions or a new device registration.
-  Future<void> checkStoredAttempts(
+  Future<TaskNotice?> checkStoredAttempts(
     AuthRepository auth,
     IdentityApiClient client,
-    String account,
-  ) async {
+    String account, {
+    String? taskId,
+  }) async {
     final generation = auth.sessionGeneration;
     final List<dynamic>? attempts;
     try {
@@ -29,12 +51,13 @@ class CaptureRecovery {
         {'accountId': account},
       );
     } on MissingPluginException {
-      return;
+      return null;
     } on PlatformException {
-      return;
+      return unknown;
     }
     for (final item in attempts ?? const []) {
-      if (auth.sessionGeneration != generation) return;
+      if (auth.sessionGeneration != generation) return null;
+      if (taskId != null && item['taskId'] != taskId) continue;
       final api = CaptureRequests(
         auth,
         client,
@@ -46,12 +69,18 @@ class CaptureRecovery {
       );
       final id = item['attemptId'] as String;
       try {
-        await _openState(api, id);
+        final notice = await _restoreAttempt(
+          api,
+          id,
+          background: taskId == null,
+        );
+        if (taskId != null && notice != null) return notice;
       } on Exception {
         // No confirmed terminal state. Keep the files for the next visit.
-        continue;
+        if (taskId != null) return unknown;
       }
     }
+    return null;
   }
 
   Future<void> interrupt(
@@ -63,18 +92,227 @@ class CaptureRecovery {
   }) => _remember(_Interruption(api, reason, () async => id, stopped), verify);
 
   // A process restart can recover the disk queue, never a live recording.
-  Future<void> restore(CaptureRequests api) async {
+  Future<TaskNotice?> restore(CaptureRequests api) async {
     final ids = await CaptureCommitments.channel.invokeListMethod<String>(
       'interruptedAttempts',
       await api.captureIdentity(),
     );
     for (final id in ids!) {
-      if (!api.current) return;
-      await _resolve(
-        _Interruption(api, 'CAMERA_INTERRUPTED', () async => id),
-        true,
+      if (!api.current) return null;
+      final notice = await _restoreAttempt(api, id, background: false);
+      if (notice != null) return notice;
+    }
+    return null;
+  }
+
+  // The account scan can race a user opening the task. Both await the same
+  // queue and must not send or acknowledge its head twice.
+  Future<TaskNotice?> _restoreAttempt(
+    CaptureRequests api,
+    String id, {
+    required bool background,
+  }) {
+    return _recovering.putIfAbsent(
+      id,
+      () => _restoreStored(api, id, background).whenComplete(() {
+        _recovering.remove(id);
+      }),
+    );
+  }
+
+  Future<TaskNotice?> _restoreStored(
+    CaptureRequests api,
+    String id,
+    bool background,
+  ) async {
+    if (_closing.contains(id)) return unknown;
+    final clock = Stopwatch()..start();
+    final status = await api.status(id);
+    if (_closing.contains(id)) return unknown;
+    if (status.state != 'CAPTURING' && status.state != 'AUTHORIZED') {
+      return _result(api, id, status);
+    }
+    final identity = await api.captureIdentity(id);
+    final reason = await _parts.invokeMethod<String>('abortReason', identity);
+    if (reason == null && status.state == 'CAPTURING') {
+      try {
+        final settings = await _parts.invokeMapMethod<String, dynamic>(
+          'finishState',
+          identity,
+        );
+        if (_closing.contains(id)) return unknown;
+        if (settings != null) {
+          return await _resumeFinish(api, identity, status, settings, clock);
+        }
+      } on PlatformException catch (error) {
+        if (error.code != 'capture_incomplete') rethrow;
+        if (_closing.contains(id)) return unknown;
+        return _incomplete(api, id);
+      }
+    }
+    if (background && reason == null) return null;
+    await _resolve(
+      _Interruption(api, reason ?? 'CAMERA_INTERRUPTED', () async => id),
+      false,
+    );
+    return null;
+  }
+
+  Future<TaskNotice> _incomplete(CaptureRequests api, String id) async {
+    await interrupt(api, id, 'CAMERA_INTERRUPTED', verify: true);
+    return const TaskNotice(
+      'The recording was interrupted before all parts were saved.',
+    );
+  }
+
+  Future<TaskNotice> _resumeFinish(
+    CaptureRequests api,
+    Map<String, String> identity,
+    CaptureStatus status,
+    Map<String, dynamic> saved,
+    Stopwatch clock,
+  ) async {
+    final id = identity['attemptId']!;
+    if (saved['finishRejected'] == true) return rejected;
+    final end = status.startedAt!.add(
+      Duration(
+        seconds:
+            (saved['maxDurationSeconds'] as int) +
+            (saved['finishGracePeriodSeconds'] as int),
+      ),
+    );
+    final limit = (end.isBefore(status.deadline) ? end : status.deadline)
+        .difference(status.serverTime);
+    final network = Duration(seconds: saved['networkTimeoutSeconds']);
+    final previous = saved['lastAcceptedAt'];
+    // The last response may have been lost. A repeat of the unacknowledged
+    // part returns its original receivedAt without extending the server limit.
+    final acked = saved['lastAckedPartNumber'] as int;
+    final accepted = status.lastPart;
+    if (accepted == null ||
+        accepted < 0 ||
+        accepted < acked ||
+        previous == null) {
+      return unknown;
+    }
+    final last = accepted == acked
+        ? parseVideoProofInstant(previous).difference(status.serverTime)
+        : Duration.zero;
+    late CaptureCommitments queue;
+    bool active() =>
+        api.current &&
+        clock.elapsed < limit &&
+        clock.elapsed < (queue.lastAcceptedAt ?? last) + network;
+    queue = CaptureCommitments(
+      api: api,
+      identity: identity,
+      maxAge: Duration(seconds: saved['maxCommitmentAgeSeconds']),
+      now: () => clock.elapsed,
+      active: active,
+      onFailure: (_) => queue.dispose(),
+      onFinal: (_) {},
+    );
+    if (!active()) return unknown;
+    final deadline = Timer.periodic(const Duration(milliseconds: 100), (_) {
+      if (!active()) queue.dispose();
+    });
+    try {
+      await queue.drainClosedRecording();
+      return await finish(api, identity, active);
+    } on IdentityApiException catch (error) {
+      if (error.code != 'commitment_conflict') rethrow;
+      await interrupt(api, id, 'COMMITMENT_CONFLICT', verify: true);
+      return const TaskNotice(
+        'Conflicting video updates. Try recording again.',
+      );
+    } finally {
+      deadline.cancel();
+      queue.dispose();
+    }
+  }
+
+  Future<TaskNotice> finish(
+    CaptureRequests api,
+    Map<String, String> identity,
+    bool Function() canSend,
+  ) async {
+    final id = identity['attemptId']!;
+    if (!canSend()) return unknown;
+    final saved = await _parts.invokeMapMethod<String, dynamic>(
+      'prepareFinish',
+      identity,
+    );
+    if (saved == null) return unknown;
+    for (var attempt = 0; attempt < 2; attempt++) {
+      String? state;
+      bool retry = false;
+      bool permanent = false;
+      try {
+        state = await api.finish(id, saved, canSend);
+        if (state == 'UPLOAD_STARTED' || state == 'COMPLETED') {
+          return _accepted(state);
+        }
+      } on Exception catch (error) {
+        retry = isTemporaryCaptureError(error);
+        permanent =
+            error is IdentityApiException &&
+            const {400, 404, 409, 422}.contains(error.statusCode);
+        if (permanent && api.current) {
+          await _parts.invokeMethod<void>('markFinishRejected', identity);
+        }
+      }
+      // Neither a lost response nor 202 permits a new recording or deletion.
+      final CaptureStatus status;
+      try {
+        status = await api.status(id);
+      } on Exception {
+        return state == 'SEALED' ? waiting : unknown;
+      }
+      if (status.state != 'CAPTURING') {
+        return await _result(api, id, status) ??
+            const TaskNotice('Recording interrupted. Check task availability.');
+      }
+      if (permanent) return rejected;
+      if (!retry ||
+          !canSend() ||
+          !status.serverTime.isBefore(status.deadline)) {
+        break;
+      }
+    }
+    return unknown;
+  }
+
+  TaskNotice _accepted(String state) => state == 'COMPLETED'
+      ? const TaskNotice('Video uploaded.', blockStart: true)
+      : const TaskNotice(
+          'Recording confirmed. Checking upload status.',
+          blockStart: true,
+        );
+
+  Future<TaskNotice?> _result(
+    CaptureRequests api,
+    String id,
+    CaptureStatus status,
+  ) async {
+    if (status.state == 'FAILED' || status.state == 'ABORTED') {
+      await _deleteParts(api, id);
+      if (status.sealedAt == null) return null;
+      final reason = switch (status.failure) {
+        'TASK_DEADLINE_PASSED' => 'The task deadline has passed.',
+        'TASK_NOT_FOUND' ||
+        'TASK_UNAVAILABLE' => 'This task is no longer available.',
+        'INTEGRITY_CHECK_FAILED' => 'The recording failed the integrity check.',
+        'UPLOAD_DEADLINE_PASSED' => 'The upload deadline has passed.',
+        _ => 'Upload failed.',
+      };
+      return TaskNotice(
+        '$reason You cannot record this task again.',
+        blockStart: true,
       );
     }
+    if (status.state == 'SEALED') return waiting;
+    if (status.state == 'AUTHORIZED') return unknown;
+    return _accepted(status.state);
   }
 
   Future<void> abandonCreation(
@@ -134,12 +372,25 @@ class CaptureRecovery {
     final api = entry.api;
     final id = await entry.attemptId();
     if (id == null) return;
+    await entry.stopped;
+    var reason = entry.reason;
+    try {
+      // Android can distinguish a locked screen from a generic lifecycle pause.
+      reason =
+          await _parts.invokeMethod<String>('saveAbort', {
+            ...await api.captureIdentity(id),
+            'reason': entry.reason,
+          }) ??
+          reason;
+    } on PlatformException {
+      // Even if storage is full, the server can still record the interruption.
+    }
     if (verify && await _openState(api, id, entry.stopped) == null) return;
     try {
-      await api.abort(id, entry.reason);
+      await api.abort(id, reason);
     } catch (error) {
       final earlyDeadline =
-          entry.reason == 'TASK_DEADLINE_PASSED' &&
+          reason == 'TASK_DEADLINE_PASSED' &&
           error is IdentityApiException &&
           error.statusCode == 409 &&
           error.code == 'invalid_capture_state';
@@ -151,7 +402,7 @@ class CaptureRecovery {
       final interruption = state == 'AUTHORIZED'
           ? 'CAMERA_START_FAILED'
           : 'CAMERA_INTERRUPTED';
-      await api.abort(id, earlyDeadline ? interruption : entry.reason);
+      await api.abort(id, earlyDeadline ? interruption : reason);
     }
     await _deleteParts(api, id, entry.stopped);
   }
@@ -161,7 +412,7 @@ class CaptureRecovery {
     String id, [
     Future<void>? stopped,
   ]) async {
-    final state = await api.state(id);
+    final state = (await api.status(id)).state;
     if (state == 'ABORTED' || state == 'FAILED') {
       await _deleteParts(api, id, stopped);
     }

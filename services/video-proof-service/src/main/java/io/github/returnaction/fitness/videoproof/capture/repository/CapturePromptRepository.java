@@ -3,6 +3,7 @@ package io.github.returnaction.fitness.videoproof.capture.repository;
 import io.github.returnaction.fitness.videoproof.capture.entity.CapturePromptEntity;
 import io.github.returnaction.fitness.videoproof.capture.repository.projection.PromptRow;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.Modifying;
@@ -19,15 +20,19 @@ public interface CapturePromptRepository extends Repository<CapturePromptEntity,
     @Query(value = SELECT_PROMPT + " and phase = 'INITIAL'", nativeQuery = true)
     Optional<PromptRow> initial(UUID attemptId);
 
+    /** Обе фазы одной попытки после блокировки её строки. */
+    @Query(value = SELECT_PROMPT, nativeQuery = true)
+    List<PromptRow> findPhases(UUID attemptId);
+
     @Query(value = SELECT_PROMPT + " and id = :promptId", nativeQuery = true)
     Optional<PromptRow> findPrompt(UUID attemptId, UUID promptId);
 
     @Modifying
     @Query(value = """
         insert into capture_prompts (id, attempt_id, phase, action, issued_at)
-        values (:promptId, :attemptId, 'INITIAL', :action, :issuedAt)
+        values (:promptId, :attemptId, :phase, :action, :issuedAt)
         """, nativeQuery = true)
-    void issue(UUID attemptId, UUID promptId, String action, Instant issuedAt);
+    void issue(UUID attemptId, UUID promptId, String phase, String action, Instant issuedAt);
 
     @Modifying
     @Query(value = """

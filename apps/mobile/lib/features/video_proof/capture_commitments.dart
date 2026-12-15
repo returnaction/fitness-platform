@@ -37,6 +37,7 @@ class CaptureCommitments {
   int _retrySeconds = 1;
 
   bool _disconnected = false;
+  bool get disconnected => _disconnected;
   bool _networkUnavailable = false;
   int _outage = 0;
   int get outage => _outage;
@@ -46,12 +47,24 @@ class CaptureCommitments {
   CancelToken? _finalInFlight;
   bool _sentFinal = false;
   Timer? _finalRetry;
+  bool _rateLimited = false;
+  Completer<void>? _drained;
+
+  // Called only after Android has closed and published the final part.
+  Future<void> drainClosedRecording() {
+    final drained = _drained = Completer<void>();
+    partReady();
+    return drained.future;
+  }
 
   void dispose() {
     _partInFlight?.cancel();
     _finalInFlight?.cancel();
     _retry?.cancel();
     _finalRetry?.cancel();
+    if (_drained case final drained? when !drained.isCompleted) {
+      drained.completeError(const CaptureStopped());
+    }
   }
 
   void partReady() {
@@ -72,6 +85,9 @@ class CaptureCommitments {
         // partReady may race the native read of an empty queue.
         if (part == null) {
           if (_ready) continue;
+          if (_drained case final drained? when !drained.isCompleted) {
+            drained.complete();
+          }
           return;
         }
         await _send(part);
@@ -79,7 +95,12 @@ class CaptureCommitments {
     } catch (error) {
       if (!active()) return;
       if (!isTemporaryCaptureError(error)) {
-        onFailure(error);
+        final drained = _drained;
+        if (drained != null && !drained.isCompleted) {
+          drained.completeError(error);
+        } else {
+          onFailure(error);
+        }
         return;
       }
       connectionLost();
@@ -97,11 +118,11 @@ class CaptureCommitments {
     final number = part['partNumber'] as int;
     late Duration sentAt;
     late int sentDuring;
-    final Duration age;
+    final ({Duration age, String receivedAt}) receipt;
     final token = CancelToken();
     _partInFlight = token;
     try {
-      age = await api.commitPart(_id, part, token, () {
+      receipt = await api.commitPart(_id, part, token, () {
         if (!active()) throw const CaptureStopped();
         sentAt = now();
         sentDuring = _outage;
@@ -127,13 +148,14 @@ class CaptureCommitments {
     if (!active()) return;
     // Use request time as a conservative local bound. A delayed or repeated
     // response must never grant a new full network timeout.
-    lastAcceptedAt = sentAt - age;
+    lastAcceptedAt = sentAt - receipt.age;
     _retrySeconds = 1;
     await requestSucceeded(sentDuring);
     if (!active()) return;
     await channel.invokeMethod<void>('ackPart', {
       ...identity,
       'partNumber': number,
+      'receivedAt': receipt.receivedAt,
     });
     if (!active()) return;
     _accepted = number;
@@ -162,7 +184,7 @@ class CaptureCommitments {
   Future<void> connectionRestored() async {
     _networkUnavailable = false;
     if (!_disconnected || !active()) return;
-    if (_sentFinal) {
+    if (_sentFinal && !_rateLimited) {
       _finalRetry?.cancel();
       _finalRetry = null;
       _tryFinal();
@@ -222,15 +244,24 @@ class CaptureCommitments {
           error.code == 'fresh_commitment_required') {
         _sentFinal = false;
         if (requestedAfter > _mustExceed) _mustExceed = requestedAfter;
-      } else if (isTemporaryCaptureError(error)) {
+      } else if (isTemporaryCaptureError(error) ||
+          error is IdentityApiException && error.statusCode == 429) {
         // The server might already have issued FINAL. Repeat that operation
         // without waiting for another part or issuing a separate GET.
-        if (!_sentFinal) connectionLost();
-        if (_networkUnavailable) return;
-        _finalRetry = Timer(const Duration(seconds: 1), () {
-          _finalRetry = null;
-          _tryFinal();
-        });
+        _rateLimited = error is IdentityApiException && error.statusCode == 429;
+        if (!_sentFinal && !_rateLimited) connectionLost();
+        if (_networkUnavailable && !_rateLimited) return;
+        final seconds = error is IdentityApiException
+            ? error.retryAfterSeconds
+            : null;
+        _finalRetry = Timer(
+          Duration(seconds: seconds != null && seconds > 0 ? seconds : 1),
+          () {
+            _rateLimited = false;
+            _finalRetry = null;
+            if (active()) _tryFinal();
+          },
+        );
       } else {
         onFailure(error);
       }

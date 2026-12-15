@@ -13,13 +13,11 @@ class TaskPreviewScreen extends StatefulWidget {
     required this.title,
     required this.goal,
     required this.capture,
-    this.finalPromptEnabled = false,
   });
 
   final String title;
   final String goal;
   final CaptureController capture;
-  final bool finalPromptEnabled;
 
   @override
   State<TaskPreviewScreen> createState() => _TaskPreviewScreenState();
@@ -73,12 +71,21 @@ class _TaskPreviewScreenState extends State<TaskPreviewScreen>
   }
 
   void _leave() {
+    if (capture.finishing) return;
     if (capture.busy) {
       capture.interrupt('APP_BACKGROUNDED');
     } else {
       _close();
     }
   }
+
+  @override
+  void didChangeLocales(List<Locale>? locales) {
+    setState(() {});
+  }
+
+  bool get _ru =>
+      View.of(context).platformDispatcher.locale.languageCode == 'ru';
 
   void _close([TaskNotice? notice]) {
     if (mounted && ModalRoute.isCurrentOf(context) == true) {
@@ -100,7 +107,7 @@ class _TaskPreviewScreenState extends State<TaskPreviewScreen>
       if (call.method == 'interrupted') {
         capture.interrupt(call.arguments as String);
       }
-      if (call.method == 'failed') {
+      if (call.method == 'failed' && !capture.finishing) {
         if (capture.busy) {
           capture.interrupt('CAMERA_INTERRUPTED');
         } else {
@@ -139,12 +146,13 @@ class _TaskPreviewScreenState extends State<TaskPreviewScreen>
 
   @override
   Widget build(BuildContext context) => PopScope<TaskNotice>(
-    canPop: !capture.busy,
+    canPop: !capture.busy && !capture.finishing,
     onPopInvokedWithResult: (didPop, _) {
       if (!didPop && capture.busy) setState(() => _confirmStop = !_confirmStop);
     },
     child: Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: !capture.finishing,
         title: Text(widget.title, overflow: TextOverflow.ellipsis),
       ),
       body: SafeArea(
@@ -184,6 +192,11 @@ class _TaskPreviewScreenState extends State<TaskPreviewScreen>
           onPlatformViewCreated: _startPreview,
         ),
         if (!_ready) const Center(child: CircularProgressIndicator()),
+        if (capture.finishing)
+          const ColoredBox(
+            color: Colors.black,
+            child: Center(child: CircularProgressIndicator()),
+          ),
         if (capture.recording)
           Align(
             alignment: Alignment.topCenter,
@@ -191,9 +204,28 @@ class _TaskPreviewScreenState extends State<TaskPreviewScreen>
               color: Colors.black87,
               child: Padding(
                 padding: const EdgeInsets.all(6),
-                child: Text(
-                  'Recording · ${_time(capture.remaining)}',
-                  style: const TextStyle(color: Colors.white),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Recording · ${_time(capture.remaining)}',
+                      style: const TextStyle(color: Colors.white),
+                    ),
+                    if (capture.warning)
+                      Text(
+                        _ru
+                            ? 'Время записи заканчивается'
+                            : 'Recording time is running out',
+                        style: const TextStyle(color: Colors.amber),
+                      ),
+                    if (capture.offline)
+                      Text(
+                        _ru
+                            ? 'Нет связи. Запись продолжается.'
+                            : 'Connection lost. Still recording.',
+                        style: const TextStyle(color: Colors.amber),
+                      ),
+                  ],
                 ),
               ),
             ),
@@ -233,14 +265,18 @@ class _TaskPreviewScreenState extends State<TaskPreviewScreen>
   List<Widget> _actions(BuildContext context) {
     if (_confirmStop) {
       return [
-        const Text('Stop recording? This recording will be lost.'),
+        Text(
+          _ru
+              ? 'Прервать запись? Текущая запись будет удалена. Если до окончания задания достаточно времени, вы сможете записать видео заново.'
+              : 'Stop recording? This recording will be deleted. You can try again if enough time remains.',
+        ),
         TextButton(
           onPressed: () => setState(() => _confirmStop = false),
-          child: const Text('Continue recording'),
+          child: Text(_ru ? 'Продолжить запись' : 'Continue recording'),
         ),
         FilledButton(
           onPressed: () => capture.stop('USER_CANCELLED'),
-          child: const Text('Stop recording'),
+          child: Text(_ru ? 'Прервать' : 'Stop recording'),
         ),
       ];
     }
@@ -289,14 +325,17 @@ class _TaskPreviewScreenState extends State<TaskPreviewScreen>
       CaptureStage.countdown => [const Text('Get ready')],
       CaptureStage.exercise => [
         const Text('Exercise in progress'),
-        if (widget.finalPromptEnabled)
-          FilledButton(
-            onPressed: capture.finishExercise,
-            child: const Text('Finish exercise'),
-          ),
+        FilledButton(
+          onPressed: capture.finishExercise,
+          child: Text(_ru ? 'Завершить упражнение' : 'Finish exercise'),
+        ),
       ],
       CaptureStage.waitingFinal => [
-        const Text('Waiting for a fresh video update…'),
+        Text(
+          _ru
+              ? 'Подготавливаем финальное действие… Оставайтесь в кадре. Запись продолжается.'
+              : 'Preparing the final action… Stay in frame. Recording continues.',
+        ),
       ],
       CaptureStage.finalAction => [
         Text(
@@ -304,6 +343,13 @@ class _TaskPreviewScreenState extends State<TaskPreviewScreen>
             View.of(context).platformDispatcher.locale.languageCode,
           ),
         ),
+        FilledButton(
+          onPressed: capture.confirmFinal,
+          child: Text(_ru ? 'Подтвердить и отправить' : 'Confirm and send'),
+        ),
+      ],
+      CaptureStage.finishing => [
+        Text(_ru ? 'Завершаем запись…' : 'Finishing recording…'),
       ],
       CaptureStage.stopped => [],
     };

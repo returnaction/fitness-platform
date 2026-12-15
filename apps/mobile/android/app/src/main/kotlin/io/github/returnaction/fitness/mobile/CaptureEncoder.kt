@@ -54,7 +54,7 @@ internal class CaptureEncoder(
     }
 
     /** A zero-length read signals stop. Drain both codecs before closing the final fragment. */
-    fun record(read: (ByteBuffer) -> Int) {
+    fun record(onStopped: () -> Unit, read: (ByteBuffer) -> Int) {
         var samples = 0L
         while (true) {
             val index = nextAudioBuffer()
@@ -65,6 +65,7 @@ internal class CaptureEncoder(
             if (count == 0) break
             samples += count / Short.SIZE_BYTES
         }
+        onStopped()
         video.codec.signalEndOfInputStream()
         // A failed hardware encoder must not keep the worker alive indefinitely on stop.
         val deadline = SystemClock.elapsedRealtime() + CODEC_TIMEOUT_MS

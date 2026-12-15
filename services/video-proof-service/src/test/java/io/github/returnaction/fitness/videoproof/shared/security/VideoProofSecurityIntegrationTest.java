@@ -151,7 +151,6 @@ class VideoProofSecurityIntegrationTest {
 
     @ParameterizedTest
     @CsvSource({
-            "POST, /capture-attempts/{id}/final-prompt",
             "POST, /capture-attempts/{id}/finish",
             "POST, /submissions/{id}/upload-urls",
             "POST, /submissions/{id}/confirm-parts",
@@ -171,6 +170,7 @@ class VideoProofSecurityIntegrationTest {
             "POST, /capture-attempts",
             "POST, /capture-attempts/{id}/start",
             "POST, /capture-attempts/{id}/commitments",
+            "POST, /capture-attempts/{id}/final-prompt",
             "POST, /capture-attempts/{id}/prompts/{id}/complete",
             "POST, /capture-attempts/{id}/abort",
             "GET, /capture-attempts/{id}"
@@ -467,8 +467,7 @@ class VideoProofSecurityIntegrationTest {
     static class Probe {
 
         /** Возвращает результаты наблюдения в MVC без данных авторизации и исходного JSON. */
-        @RequestMapping({"/capture-attempts/{id}/final-prompt",
-                "/capture-attempts/{id}/finish",
+        @RequestMapping({"/capture-attempts/{id}/finish",
                 "/submissions/{id}/upload-urls", "/submissions/{id}/confirm-parts", "/submissions/{id}", "/unknown"})
         ResponseEntity<byte[]> inspect(@AuthenticationPrincipal UUID player, Authentication authentication,
                                        @PathVariable(name = "id", required = false) UUID id,

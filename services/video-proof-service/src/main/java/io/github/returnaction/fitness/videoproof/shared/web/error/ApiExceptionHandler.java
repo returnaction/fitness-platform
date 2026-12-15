@@ -54,6 +54,7 @@ public class ApiExceptionHandler {
         String code = failure.getMessage();
         HttpStatus status = switch (code) {
             case "invalid_request" -> HttpStatus.BAD_REQUEST;
+            case "invalid_manifest" -> HttpStatus.UNPROCESSABLE_CONTENT;
             case "capture_attempt_not_found", "capture_prompt_not_found", "device_not_found" -> HttpStatus.NOT_FOUND;
             default -> HttpStatus.CONFLICT;
         };

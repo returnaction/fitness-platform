@@ -9,6 +9,7 @@ import 'package:fitness_app/features/challenges/challenges_screen.dart';
 import 'package:fitness_app/features/coins/daily_reward_controller.dart';
 import 'package:fitness_app/features/home/wallet_repository.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -172,6 +173,13 @@ void main() {
   testWidgets(
     'opens each task by id, reads the full program once and restores scroll',
     (tester) async {
+      const parts = MethodChannel('fitness/capture_parts');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(parts, (call) async {
+        expect(call.method, 'storedAttempts');
+        return [];
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(parts, null));
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(360, 480);
       addTearDown(tester.view.resetDevicePixelRatio);

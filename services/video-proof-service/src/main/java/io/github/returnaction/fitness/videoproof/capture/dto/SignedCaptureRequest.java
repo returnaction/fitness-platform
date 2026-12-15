@@ -4,7 +4,7 @@ import io.github.returnaction.fitness.videoproof.device.dto.BinaryTextDeserializ
 import jakarta.validation.constraints.NotBlank;
 import tools.jackson.databind.annotation.JsonDeserialize;
 
-/** Общая форма тела start и подтверждения подсказки. */
+/** Общая форма тела start, подтверждения INITIAL и запроса FINAL. */
 public record SignedCaptureRequest(
     @NotBlank @JsonDeserialize(using = BinaryTextDeserializer.class) String signature
 ) {

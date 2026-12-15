@@ -17,7 +17,16 @@ public class CaptureActionProvider {
 
     /** Равновероятный выбор из всех доступных действий. */
     public CaptureAction initialAction() {
-        List<CaptureAction> actions = getAvailableActions();
+        return choose(getAvailableActions());
+    }
+
+    /** Исключает первое действие до случайного выбора второго. */
+    public CaptureAction finalAction(CaptureAction initial) {
+        return choose(getAvailableActions().stream().filter(action -> action != initial).toList());
+    }
+
+    /** Выбирает равновероятно из переданных вариантов. */
+    private CaptureAction choose(List<CaptureAction> actions) {
         return actions.get(random.nextInt(actions.size()));
     }
 }

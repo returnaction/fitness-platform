@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import io.github.returnaction.fitness.videoproof.capture.dto.FinishCaptureRequest;
 import io.github.returnaction.fitness.videoproof.capture.exception.CaptureException;
 import io.github.returnaction.fitness.videoproof.capture.repository.VideoCaptureAttemptRepository;
 import io.github.returnaction.fitness.videoproof.capture.repository.projection.AttemptRow;
@@ -56,6 +57,29 @@ class CaptureAccessTest {
         String reason = operation(10).get("body").get("reason").asString();
         assertThat(access.verifyAbort(owner, ATTEMPT, reason, signature(10))).isSameAs(row);
         access.verifyRead(row, device, operation(11).get("headers").get("X-Device-Signature").asString());
+    }
+
+    @Test
+    void verifiesFinishAgainstContractAndRejectsChangedContentOrBinding() {
+        JsonMapper mapper = JsonMapper.builder().build();
+        JsonNode vector = operation(9);
+        String body = vector.get("body").toString();
+        FinishCaptureRequest request = mapper.readValue(body, FinishCaptureRequest.class);
+        assertThat(CaptureManifestValidator.signingBytes(request.manifest()))
+            .isEqualTo(Base64.getUrlDecoder().decode(vector.get("signingBytes").asString()));
+        assertThat(access.verifyFinish(owner, ATTEMPT, request)).isSameAs(row);
+        FinishCaptureRequest modified = mapper.readValue(body.replace("18000", "18001"), FinishCaptureRequest.class);
+        assertThatThrownBy(() -> access.verifyFinish(owner, ATTEMPT, modified))
+            .isInstanceOf(DeviceVerificationException.class).hasMessage("INVALID_DEVICE_SIGNATURE");
+        assertThatThrownBy(() -> access.verifyFinish(UUID.randomUUID(), ATTEMPT, request))
+            .isInstanceOf(CaptureException.class).hasMessage("capture_attempt_not_found");
+        UUID other = UUID.randomUUID();
+        when(attempts.findOwned(owner, other)).thenReturn(Optional.of(row));
+        assertThatThrownBy(() -> access.verifyFinish(owner, other, request))
+            .isInstanceOf(CaptureException.class).hasMessage("invalid_manifest");
+        when(row.getDeviceId()).thenReturn(other);
+        assertThatThrownBy(() -> access.verifyFinish(owner, ATTEMPT, request))
+            .isInstanceOf(CaptureException.class).hasMessage("invalid_manifest");
     }
 
     @Test

@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/network/identity_api_error.dart';
@@ -10,9 +9,6 @@ import 'capture_commitments.dart';
 import 'capture_requests.dart';
 import 'capture_recovery.dart';
 import 'task_preparation.dart';
-
-// Server-side FINAL issuance follows in T012.
-final finalPromptEnabledProvider = Provider((ref) => false);
 
 enum CaptureStage {
   preview,
@@ -26,6 +22,7 @@ enum CaptureStage {
   exercise,
   waitingFinal,
   finalAction,
+  finishing,
   stopped,
 }
 
@@ -53,8 +50,12 @@ class CaptureController extends ChangeNotifier {
   int countdown = 0;
 
   bool get stopped => stage == CaptureStage.stopped;
-  bool get busy => !stopped && stage != CaptureStage.preview;
-  bool get recording => !stopped && _started != null;
+  bool get finishing => stage == CaptureStage.finishing;
+  bool get busy => !stopped && !finishing && stage != CaptureStage.preview;
+  bool get recording => busy && _started != null;
+  bool get warning =>
+      recording && remaining <= _attempt!.settings['warningBeforeEndSeconds']!;
+  bool get offline => recording && (_commitments?.disconnected ?? false);
   Duration get _now => preview.elapsed();
   Duration get _left => preview.timeLeft - _now;
   bool get canStart =>
@@ -176,10 +177,15 @@ class CaptureController extends ChangeNotifier {
     }
   }
 
-  void connectionLost() => _commitments?.networkLost();
+  void connectionLost() {
+    if (!recording) return;
+    _commitments?.networkLost();
+    notifyListeners();
+  }
 
   Future<void> connectionRestored() async {
     if (!stopped) await _commitments?.connectionRestored();
+    if (recording) notifyListeners();
   }
 
   void partReady() {
@@ -194,7 +200,94 @@ class CaptureController extends ChangeNotifier {
     _commitments!.finishExercise();
   }
 
+  Future<void> confirmFinal() async {
+    if (stage != CaptureStage.finalAction || !_active()) return;
+    _show(CaptureStage.finishing);
+    final queue = _commitments!;
+    final id = _attempt!.id;
+    recovery.beginClosing(id);
+    try {
+      await _camera!.invokeMethod<void>('finishCapture', {
+        'finalPromptId': prompt!.id,
+      });
+      if (!_active()) return;
+      await queue.drainClosedRecording();
+      if (!_active()) return;
+      _timer?.cancel();
+      final result = await recovery.finish(
+        api,
+        queue.identity,
+        _withinFinishWindow,
+      );
+      if (finishing) _closeFinished(api.current ? result : null);
+    } on PlatformException catch (error) {
+      if (!finishing) return;
+      if (const {
+        'capture_incomplete',
+        'CAMERA_INTERRUPTED',
+        'TASK_DEADLINE_PASSED',
+        'CAPTURE_TIMEOUT',
+        'MICROPHONE_INTERRUPTED',
+        'DEVICE_OVERHEATED',
+        'INSUFFICIENT_STORAGE',
+        'SCREEN_LOCKED',
+        'APP_BACKGROUNDED',
+      }.contains(error.code)) {
+        final reason = error.code == 'capture_incomplete'
+            ? 'CAMERA_INTERRUPTED'
+            : error.code;
+        unawaited(recovery.interrupt(api, _attempt!.id, reason, verify: true));
+        _closeFinished(
+          const TaskNotice(
+            'Recording interrupted before all parts were saved.',
+          ),
+        );
+      } else {
+        _closeFinished(CaptureRecovery.unknown);
+      }
+    } catch (error) {
+      if (finishing) _commitmentFailed(error);
+    } finally {
+      recovery.endClosing(id);
+    }
+  }
+
+  bool _withinFinishWindow() {
+    final settings = _attempt!.settings;
+    final now = _now;
+    return finishing &&
+        api.current &&
+        now < _taskEnd! &&
+        (now - _started!).inSeconds <
+            settings['maxDurationSeconds']! +
+                settings['finishGracePeriodSeconds']! &&
+        (now - (_commitments!.lastAcceptedAt ?? _started!)).inSeconds <
+            settings['networkTimeoutSeconds']!;
+  }
+
+  void _closeFinished(TaskNotice? result) {
+    _timer?.cancel();
+    _commitments?.dispose();
+    notice = result;
+    _show(CaptureStage.stopped);
+  }
+
   void _commitmentFailed(Object error) {
+    if (finishing) {
+      if (error is IdentityApiException &&
+          error.code == 'commitment_conflict') {
+        unawaited(
+          recovery.interrupt(
+            api,
+            _attempt!.id,
+            'COMMITMENT_CONFLICT',
+            verify: true,
+          ),
+        );
+      }
+      _closeFinished(CaptureRecovery.unknown);
+      return;
+    }
     if (error is IdentityApiException &&
         error.statusCode == 409 &&
         error.code == 'commitment_conflict') {
@@ -286,6 +379,12 @@ class CaptureController extends ChangeNotifier {
 
   bool _active() {
     if (stopped) return false;
+    if (finishing) {
+      if (!_withinFinishWindow()) {
+        _closeFinished(api.current ? CaptureRecovery.unknown : null);
+      }
+      return finishing;
+    }
     if (!api.current) {
       stop('APP_BACKGROUNDED');
       return false;
@@ -350,6 +449,7 @@ class CaptureController extends ChangeNotifier {
   }
 
   void interrupt(String code) {
+    if (finishing) return;
     if (code == 'INITIAL_PROMPT_TIMEOUT') {
       stop(
         code,
@@ -400,6 +500,10 @@ class CaptureController extends ChangeNotifier {
   String _reason = 'APP_BACKGROUNDED';
   void stop(String reason, {TaskNotice? message, bool verify = false}) {
     if (stopped) return;
+    if (finishing) {
+      _closeFinished(CaptureRecovery.unknown);
+      return;
+    }
     _timer?.cancel();
     _cancelRetry?.call();
     _commitments?.dispose();

@@ -23,6 +23,7 @@ import io.github.returnaction.fitness.videoproof.capture.repository.projection.P
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -137,7 +138,7 @@ public class CaptureAttemptTransactions {
         if (attempts.start(id, now) != 1) {
             throw new CaptureException("invalid_capture_state");
         }
-        prompts.issue(id, promptId, action.name(), now);
+        prompts.issue(id, promptId, CapturePromptPhase.INITIAL.name(), action.name(), now);
         return Optional.of(new StartCaptureResponse(id, CAPTURING, now, now,
             new CapturePromptResponse(promptId, CapturePromptPhase.INITIAL, action, now)));
     }
@@ -152,6 +153,17 @@ public class CaptureAttemptTransactions {
         if (state != required) {
             throw new CaptureException("invalid_capture_state");
         }
+    }
+
+    /**
+     * Повторно проверяет сроки новым SQL под блокировкой. Выдача FINAL могла зафиксироваться
+     * после начала отбора и до захвата строки попытки, не изменяя саму строку.
+     * Возвращает число действительно закрытых попыток в партии.
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public int expireBatch(Instant cutoff, int batchSize) {
+        List<UUID> ids = attempts.lockExpired(cutoff, batchSize);
+        return ids.isEmpty() ? 0 : attempts.expireLocked(clock.instant().truncatedTo(ChronoUnit.MICROS), ids);
     }
 
     /** Повтор не меняет исходное время или причину, даже если с тех пор истёк срок задания. */

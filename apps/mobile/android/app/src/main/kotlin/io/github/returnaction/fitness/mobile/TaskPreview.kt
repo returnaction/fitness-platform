@@ -34,6 +34,7 @@ import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.StandardMessageCodec
 import io.flutter.plugin.platform.PlatformView
 import io.flutter.plugin.platform.PlatformViewFactory
+import java.util.UUID
 
 internal class TaskPreviewFactory(
     private val activity: MainActivity,
@@ -66,6 +67,7 @@ private class TaskPreview(
     private var networkMonitor: ConnectivityManager.NetworkCallback? = null
     private var starting: MethodChannel.Result? = null
     private var closed = false
+    private var interrupted: String? = null
 
     init {
         texture.surfaceTextureListener = this
@@ -82,13 +84,19 @@ private class TaskPreview(
                         if (failure == null) result.success(null) else result.error(failure, null, null)
                     }
                 }
-                call.method == "stopCapture" -> {
-                    close(PREVIEW_PAUSED)
+                call.method == "finishCapture" || call.method == "stopCapture" -> {
                     val recording = capture
-                    if (recording == null) result.success(null)
-                    else recording.finished.thenAccept { failure ->
-                        if (failure == null) result.success(null) else result.error(failure, null, null)
+                    val rejection = if (call.method == "finishCapture") {
+                        if (recording == null) "CAMERA_INTERRUPTED"
+                        else interrupted ?: recording.confirm(UUID.fromString(call.argument<String>("finalPromptId")))
+                    } else null
+                    close(PREVIEW_PAUSED)
+                    // Even a rejected confirmation must await the encoder before Flutter can delete parts.
+                    fun respond(failure: String?) {
+                        val reason = rejection ?: failure?.let(::interruption)
+                        if (reason == null) result.success(null) else result.error(reason, null, null)
                     }
+                    if (recording == null) respond(null) else recording.finished.thenAccept(::respond)
                 }
                 call.method != "start" -> result.notImplemented()
                 closed -> result.error(PREVIEW_PAUSED, null, null)
@@ -172,20 +180,28 @@ private class TaskPreview(
         networkMonitor = monitor
     }
 
-    private fun backgroundReason(): String =
-        if (activity.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true) "SCREEN_LOCKED"
-        else "APP_BACKGROUNDED"
+    private fun backgroundReason() = backgroundReason(activity)
+
+    private fun overheated(): Boolean {
+        if (Build.VERSION.SDK_INT < 29) return false
+        val power = activity.getSystemService(PowerManager::class.java) ?: return false
+        return power.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE
+    }
+
+    private fun interruption(reason: String): String =
+        interruptedStream(reason, ::overheated)
 
     private fun interrupt(reason: String) {
         if (closed) return
         val running = starting == null
-        close(reason)
-        if (running) channel.invokeMethod("interrupted", reason)
+        val cause = interruption(reason)
+        interrupted = cause
+        close(cause)
+        if (running) channel.invokeMethod("interrupted", cause)
     }
 
     private fun preflight(profile: CaptureProfile): PreviewFailure? {
         val audio = activity.getSystemService(AudioManager::class.java)
-        val power = activity.getSystemService(PowerManager::class.java)
         val battery = activity.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, 0) ?: 0
         val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
@@ -199,8 +215,7 @@ private class TaskPreview(
                 && audio?.isMicrophoneMute == false,
             batteryPercent = if (scale > 0) level * 100 / scale else -1,
             pluggedIn = plugged > 0,
-            overheated = Build.VERSION.SDK_INT >= 29 && power != null &&
-                power.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE,
+            overheated = overheated(),
         )
     }
 
@@ -360,6 +375,20 @@ private class TaskPreview(
 }
 
 private const val PREVIEW_PAUSED = "PREVIEW_PAUSED"
+
+internal fun backgroundReason(context: Context): String = backgroundReason(
+    locked = context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true,
+    screenOff = context.getSystemService(PowerManager::class.java)?.isInteractive == false,
+)
+
+internal fun backgroundReason(locked: Boolean, screenOff: Boolean) =
+    if (locked || screenOff) "SCREEN_LOCKED" else "APP_BACKGROUNDED"
+
+// A thermal warning alone does not interrupt an active stream.
+internal fun interruptedStream(reason: String, overheated: () -> Boolean): String =
+    if ((reason == "CAMERA_INTERRUPTED" || reason == "MICROPHONE_INTERRUPTED") && overheated()) {
+        "DEVICE_OVERHEATED"
+    } else reason
 
 // A quarter turn swaps the axes available to the sensor-oriented buffer.
 internal fun previewScale(

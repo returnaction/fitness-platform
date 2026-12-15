@@ -21,6 +21,8 @@ import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.CheckTaskAccessResponse;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.TaskAccessDecision;
+import io.github.returnaction.fitness.videoproof.capture.repository.CaptureCommitmentRepository;
+import io.github.returnaction.fitness.videoproof.capture.repository.projection.CommitmentPartRow;
 import io.github.returnaction.fitness.videoproof.capture.scheduler.CaptureAttemptCleanupJob;
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeAccessClient;
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeUnavailableException;
@@ -56,6 +58,8 @@ import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestComponent;
@@ -691,26 +695,203 @@ class CaptureAttemptIntegrationTest {
     }
 
     @Test
-    void onlyIssuedFinalGivesTimeForRemainingPartsWithinDurationLimit() throws Exception {
+    void requiresOriginalDeviceAndCompletedInitialBeforeConsideringFreshMedia() throws Exception {
         UUID id = authorize();
-        expect(start(id), 200);
-        SignedPart init = part(id, -1, 100, 0, null);
-        expect(commit(id, init), 200);
+        error(finalPrompt(id), 409, "invalid_capture_state");
+        JsonNode start = expect(start(id), 200);
+        String path = "/" + id + "/final-prompt";
+        error(post(request(path), Map.of("signature", "")), 400, "invalid_request");
+        error(post(request(path), Map.of("signature", sign("VIDEO_PROOF_CAPTURE_START_V1", id, null, null))),
+            422, "invalid_device_signature");
+        error(post(request(path).setHeader("Authorization", token(UUID.randomUUID())),
+            Map.of("signature", sign("VIDEO_PROOF_FINAL_PROMPT_V1", id, null, null))), 404, "capture_attempt_not_found");
+        error(finalPrompt(id), 409, "initial_prompt_not_completed");
+        expect(complete(id, UUID.fromString(start.at("/prompt/promptId").asString())), 200);
+        error(finalPrompt(id), 409, "fresh_commitment_required");
+        expect(commit(id, part(id, -1, 100, 0, null)), 200);
+        error(finalPrompt(id), 409, "fresh_commitment_required");
+        assertThat(jdbc.queryForObject("select count(*) from capture_prompts where attempt_id=?", Integer.class, id))
+            .isOne();
+        jdbc.update("update trusted_capture_devices set status='REVOKED', revoked_at=now() where id=?", device);
+        error(finalPrompt(id), 409, "device_revoked");
+    }
+
+    @Test
+    void firstIssueAtExactAgeThenSameFinalAfterLostResponseAndClosure() throws Exception {
+        UUID id = authorize();
+        JsonNode initial = expect(start(id), 200).get("prompt");
+        expect(complete(id, UUID.fromString(initial.get("promptId").asString())), 200);
+        firstMedia(id);
+        when(clock.instant()).thenReturn(NOW.plusSeconds(20));
+        SqlTrace.statements.clear();
+        JsonNode issued = expect(finalPrompt(id), 200);
+        assertSql(5);
+        assertThat(issued.get("attemptId").asString()).isEqualTo(id.toString());
+        assertThat(issued.get("state").asString()).isEqualTo("CAPTURING");
+        assertThat(issued.at("/prompt/phase").asString()).isEqualTo("FINAL");
+        assertThat(issued.at("/prompt/action")).isNotEqualTo(initial.get("action"));
+        assertThat(issued.at("/prompt/issuedAt").asString()).isEqualTo(NOW.plusSeconds(20).toString());
+        assertThat(jdbc.queryForObject("""
+            select a.last_activity_at=? and a.version=4 and p.completed_at is null
+              from video_capture_attempts a join capture_prompts p on p.attempt_id=a.id
+             where a.id=? and p.phase='FINAL'
+            """, Boolean.class, java.sql.Timestamp.from(NOW.plusSeconds(10)), id)).isTrue();
+        when(clock.instant()).thenReturn(NOW.plusSeconds(21));
+        assertThat(expect(finalPrompt(id), 200).get("prompt")).isEqualTo(issued.get("prompt"));
+        assertThat(SqlTrace.statements).noneMatch(sql -> sql.contains("capture_commitments"));
+        assertSql(3);
+        error(complete(id, UUID.fromString(issued.at("/prompt/promptId").asString())), 409, "invalid_prompt_phase");
+        expect(abort(id, "USER_CANCELLED"), 200);
+        when(clock.instant()).thenReturn(NOW.plusSeconds(61));
+        JsonNode replay = expect(finalPrompt(id), 200);
+        assertThat(replay.get("state").asString()).isEqualTo("ABORTED");
+        assertThat(replay.get("prompt")).isEqualTo(issued.get("prompt"));
+        verify(challenge).checkTaskAccess(user, task, null);
+    }
+
+    @Test
+    void rejectedAtTenSecondsAndOneMillisecondUntilNewMediaArrives(@Autowired DeviceLock lock) throws Exception {
+        UUID id = authorize();
+        completeFirstAction(id);
+        SignedPart media = firstMedia(id);
+        try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
+            Future<HttpResponse<String>> delayed = lock.holdUntil(device, NOW.plusMillis(20001),
+                () -> finalPrompt(id), worker);
+            error(delayed.get(), 409, "fresh_commitment_required");
+        }
+        expect(commit(id, media), 200);
+        error(finalPrompt(id), 409, "fresh_commitment_required");
+        expect(commit(id, part(id, 1, 200, 10000, media.hash())), 200);
+        expect(finalPrompt(id), 200);
+    }
+
+    @Test
+    void honorsSavedFreshnessAndTimeoutWhileWaiting() throws Exception {
+        UUID id = authorize();
+        jdbc.update("""
+            update video_capture_attempts set capture_settings=capture_settings || '{"maxCommitmentAgeSeconds":3}'
+             where id=?
+            """, id);
+        completeFirstAction(id);
+        firstMedia(id);
+        when(clock.instant()).thenReturn(NOW.plusSeconds(13).plusNanos(1));
+        error(finalPrompt(id), 409, "fresh_commitment_required");
+        when(clock.instant()).thenReturn(NOW.plusSeconds(40));
+        error(finalPrompt(id), 409, "capture_timeout");
+        when(clock.instant()).thenReturn(NOW.plusSeconds(60));
+        error(finalPrompt(id), 409, "task_deadline_passed");
+        assertThat(jdbc.queryForObject("select count(*) from capture_prompts where attempt_id=?", Integer.class, id))
+            .isOne();
+    }
+
+    @Test
+    void concurrentRequestsShareOneFinal(@Autowired DeviceLock lock) throws Exception {
+        UUID id = authorize();
+        completeFirstAction(id);
+        firstMedia(id);
+        try (ExecutorService workers = Executors.newFixedThreadPool(2)) {
+            List<Future<HttpResponse<String>>> requests = lock.holdAttempt(id, workers, () -> finalPrompt(id));
+            JsonNode first = expect(requests.getFirst().get(), 200);
+            assertThat(expect(requests.getLast().get(), 200)).isEqualTo(first);
+        }
+        assertThat(jdbc.queryForObject("select count(*) from capture_prompts where attempt_id=? and phase='FINAL'",
+            Integer.class, id)).isOne();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"APP_BACKGROUNDED", "SCREEN_LOCKED", "DEVICE_OVERHEATED", "MICROPHONE_INTERRUPTED"})
+    void lostAbortResponseKeepsReasonAndTimeBeforeSeal(String reason) throws Exception {
+        UUID id = authorize();
+        completeFirstAction(id);
+        firstMedia(id);
+        expect(finalPrompt(id), 200);
+        expect(abort(id, reason), 200);
+        when(clock.instant()).thenReturn(NOW.plusSeconds(60));
+        JsonNode restored = expect(status(id), 200);
+        assertThat(restored.get("state").asString()).isEqualTo("FAILED");
+        assertThat(restored.get("failureCode").asString()).isEqualTo(reason);
+        assertThat(restored.get("sealedAt").isNull()).isTrue();
+        JsonNode retry = expect(abort(id, "USER_CANCELLED"), 200);
+        assertThat(retry.get("finishedAt")).isEqualTo(restored.get("finishedAt"));
+        assertThat(retry.get("failureCode").asString()).isEqualTo(reason);
+    }
+
+    @Test
+    void taskDeadlineWinsWhenCancellationWaitsForDevice(@Autowired DeviceLock lock) throws Exception {
+        UUID id = authorize();
+        completeFirstAction(id);
+        firstMedia(id);
+        try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
+            Future<HttpResponse<String>> delayed = lock.holdUntil(device, NOW.plusSeconds(60),
+                () -> abort(id, "USER_CANCELLED"), worker);
+            JsonNode interrupted = expect(delayed.get(), 200);
+            assertThat(interrupted.get("failureCode").asString()).isEqualTo("TASK_DEADLINE_PASSED");
+        }
+        error(finalPrompt(id), 409, "invalid_capture_state");
+    }
+
+    @Test
+    void cannotIssueFirstFinalAtCaptureLimit() throws Exception {
+        UUID id = authorize();
+        jdbc.update("update video_capture_attempts set max_duration_seconds=20 where id=?", id);
+        completeFirstAction(id);
+        SignedPart media = firstMedia(id);
+        when(clock.instant()).thenReturn(NOW.plusSeconds(20));
+        error(finalPrompt(id), 409, "capture_timeout");
+        error(commit(id, part(id, 1, 200, 10000, media.hash())), 409, "capture_timeout");
+        cleanup.expireAttempts();
+        assertThat(expect(status(id), 200).get("failureCode").asString()).isEqualTo("CAPTURE_TIMEOUT");
+    }
+
+    @Test
+    void finalFiveSecondsBeforeLimitAllowsRemainingPartsUntilGraceExpires(
+        @Autowired CaptureCommitmentRepository captureCommitmentRepo) throws Exception {
+        UUID id = authorize();
         jdbc.update("""
             update video_capture_attempts set max_duration_seconds=20,
                 capture_settings=capture_settings || '{"finishGracePeriodSeconds":5}' where id=?
             """, id);
-        SignedPart media = part(id, 0, 200, 10000, init.hash());
-        when(clock.instant()).thenReturn(NOW.plusSeconds(20));
-        error(commit(id, media), 409, "capture_timeout");
-        jdbc.update("""
-            insert into capture_prompts(id, attempt_id, phase, action, issued_at)
-            values(?, ?, 'FINAL', 'TURN_HEAD_RIGHT', ?)
-            """, UUID.randomUUID(), id, java.sql.Timestamp.from(NOW.plusSeconds(19)));
+        completeFirstAction(id);
+        SignedPart media = firstMedia(id);
+        when(clock.instant()).thenReturn(NOW.plusSeconds(15));
+        expect(finalPrompt(id), 200);
         when(clock.instant()).thenReturn(NOW.plusSeconds(24));
-        expect(commit(id, media), 200);
+        cleanup.expireAttempts();
+        SignedPart tail = part(id, 1, 250, 9500, media.hash());
+        expect(commit(id, tail), 200);
+        SqlTrace.statements.clear();
+        List<CommitmentPartRow> parts = captureCommitmentRepo.findParts(id);
+        assertSql(1);
+        assertThat(parts).extracting(CommitmentPartRow::getPartNumber).containsExactly(-1, 0, 1);
+        assertThat(parts).extracting(CommitmentPartRow::getDurationMs).containsExactly(0, 10000, 9500);
+        assertThat(parts).extracting(CommitmentPartRow::getSizeBytes).containsExactly(100L, 200L, 250L);
+        assertThat(parts.getLast().getCommitmentHash()).isEqualTo(tail.hash());
         when(clock.instant()).thenReturn(NOW.plusSeconds(25));
-        error(commit(id, part(id, 1, 100, 10000, media.hash())), 409, "capture_timeout");
+        error(commit(id, part(id, 2, 100, 500, tail.hash())), 409, "capture_timeout");
+        cleanup.expireAttempts();
+        assertThat(expect(status(id), 200).get("failureCode").asString()).isEqualTo("CAPTURE_TIMEOUT");
+    }
+
+    /** Получает и сразу подтверждает INITIAL без искусственного ожидания. */
+    private void completeFirstAction(UUID id) throws Exception {
+        UUID promptId = UUID.fromString(expect(start(id), 200).at("/prompt/promptId").asString());
+        expect(complete(id, promptId), 200);
+    }
+
+    /** Отправляет init и первый десятисекундный фрагмент с реальными подписями. */
+    private SignedPart firstMedia(UUID id) throws Exception {
+        SignedPart init = part(id, -1, 100, 0, null);
+        expect(commit(id, init), 200);
+        SignedPart media = part(id, 0, 200, 10000, init.hash());
+        when(clock.instant()).thenReturn(NOW.plusSeconds(10));
+        expect(commit(id, media), 200);
+        return media;
+    }
+
+    /** Подписывает команду отдельно от остальных операций TVP1. */
+    private HttpResponse<String> finalPrompt(UUID id) throws Exception {
+        return post(request("/" + id + "/final-prompt"),
+            Map.of("signature", sign("VIDEO_PROOF_FINAL_PROMPT_V1", id, null, null)));
     }
 
     private record SignedPart(ObjectNode body, byte[] hash) {

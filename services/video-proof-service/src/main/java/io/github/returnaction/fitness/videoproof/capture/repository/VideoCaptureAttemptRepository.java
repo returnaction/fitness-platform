@@ -4,6 +4,7 @@ import io.github.returnaction.fitness.videoproof.capture.entity.VideoCaptureAtte
 import io.github.returnaction.fitness.videoproof.capture.repository.projection.AttemptRow;
 import io.github.returnaction.fitness.videoproof.capture.repository.projection.AttemptStatusRow;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.Modifying;
@@ -94,19 +95,9 @@ public interface VideoCaptureAttemptRepository extends Repository<VideoCaptureAt
         """, nativeQuery = true)
     int finishInterrupted(UUID attemptId, String state, String failureCode, Instant now);
 
-    /** До выдачи FINAL нет запаса на завершение. Учитываем его только у попыток с выданной подсказкой FINAL. */
-    @Transactional
-    @Modifying
-    @Query(value = """
-        with expired as (
-          select a.id, case
-            when a.task_deadline_at <= :now then 'TASK_DEADLINE_PASSED'
-            when a.state = 'AUTHORIZED' then 'CAMERA_START_FAILED'
-            when a.last_activity_at + cast(a.capture_settings ->> 'networkTimeoutSeconds' as integer)
-                 * interval '1 second' <= :now then 'ACTIVITY_TIMEOUT'
-            else 'CAPTURE_TIMEOUT' end as reason
-          from video_capture_attempts a
-          where a.state in ('AUTHORIZED', 'CAPTURING') and (
+    /** Для отбора и повторной проверки действуют одни сроки, включая запас после выдачи FINAL. */
+    String EXPIRED = """
+          a.state in ('AUTHORIZED', 'CAPTURING') and (
             a.task_deadline_at <= :now
             or (a.state = 'AUTHORIZED' and a.created_at
                 + cast(a.capture_settings ->> 'cameraStartTimeoutSeconds' as integer) * interval '1 second' <= :now)
@@ -117,11 +108,22 @@ public interface VideoCaptureAttemptRepository extends Repository<VideoCaptureAt
                 + case when exists (select 1 from capture_prompts p where p.attempt_id = a.id and p.phase = 'FINAL')
                        then cast(a.capture_settings ->> 'finishGracePeriodSeconds' as integer) * interval '1 second'
                        else interval '0 seconds' end <= :now)))
-          order by a.created_at, a.id limit :batchSize for update of a skip locked
-        )
-        update video_capture_attempts a set state = 'FAILED', failure_code = e.reason,
-               finished_at = :now, updated_at = :now, version = version + 1
-          from expired e where a.id = e.id
-        """, nativeQuery = true)
-    int expireBatch(Instant now, int batchSize);
+        """;
+
+    @Query(value = "select a.id from video_capture_attempts a where " + EXPIRED
+        + " order by a.created_at, a.id limit :batchSize for update of a skip locked", nativeQuery = true)
+    List<UUID> lockExpired(Instant now, int batchSize);
+
+    @Modifying
+    @Query(value = """
+        update video_capture_attempts a set state = 'FAILED', failure_code = case
+            when a.task_deadline_at <= :now then 'TASK_DEADLINE_PASSED'
+            when a.state = 'AUTHORIZED' then 'CAMERA_START_FAILED'
+            when a.last_activity_at + cast(a.capture_settings ->> 'networkTimeoutSeconds' as integer)
+                 * interval '1 second' <= :now then 'ACTIVITY_TIMEOUT'
+            else 'CAPTURE_TIMEOUT' end,
+            finished_at = :now, updated_at = :now, version = version + 1
+         where a.id in (:attemptIds) and
+        """ + EXPIRED, nativeQuery = true)
+    int expireLocked(Instant now, List<UUID> attemptIds);
 }

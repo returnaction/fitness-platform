@@ -26,7 +26,7 @@ public record CaptureCommitmentRequest(
     @NotBlank @JsonDeserialize(using = BinaryTextDeserializer.class) String signature
 ) {
     // Последние два бита 43-го символа Base64URL для 32 байт должны быть нулями.
-    private static final String HASH = "[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]";
+    static final String HASH = "[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]";
 
     /** Только служебная часть имеет нулевую длительность и начинает цепочку. */
     @AssertTrue

@@ -5,7 +5,7 @@ import io.github.returnaction.fitness.videoproof.capture.entity.CapturePromptPha
 import java.time.Instant;
 import java.util.UUID;
 
-/** Подсказка, сохранённая вместе с переходом в CAPTURING. */
+/** Сохранённая подсказка для одного из двух действий игрока. */
 public record CapturePromptResponse(
     UUID promptId,
     CapturePromptPhase phase,

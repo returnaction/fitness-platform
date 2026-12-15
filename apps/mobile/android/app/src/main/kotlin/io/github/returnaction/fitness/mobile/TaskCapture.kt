@@ -12,6 +12,7 @@ import android.util.Range
 import android.util.Size
 import android.view.Surface
 import java.io.IOException
+import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import kotlin.concurrent.thread
@@ -40,6 +41,7 @@ internal class TaskCapture(
     private var session: CameraCaptureSession? = null
     private var deadlines: CaptureDeadlines? = null
     @Volatile private var closed = false
+    @Volatile private var finalPrompt: UUID? = null
 
     fun begin(context: Context, args: Map<*, *>, camera: CameraDevice, preview: Surface, size: Size) {
         main.postDelayed(timeout, deadlineMs - SystemClock.elapsedRealtime())
@@ -88,8 +90,13 @@ internal class TaskCapture(
             cameraReady.await()
             if (closed) return
             withMicrophone { microphone.start() }
-            encoder.record { buffer -> withMicrophone { microphone.read(buffer) } }
-            muxer.finish()
+            store.withEncoder {
+                encoder.record(onStopped = {
+                    finalPrompt?.let(store::intendFinish)
+                }) { buffer -> withMicrophone { microphone.read(buffer) } }
+                muxer.finish()
+                if (finalPrompt != null) store.closeRecording()
+            }
         }
     }
 
@@ -176,6 +183,14 @@ internal class TaskCapture(
         main.removeCallbacks(timeout)
         limits.expired(now)?.let { return onFailure(it) }
         main.postDelayed(timeout, limits.next - now)
+    }
+
+    fun confirm(prompt: UUID): String? {
+        if (closed || finished.isDone) return "CAMERA_INTERRUPTED"
+        val limits = deadlines ?: return "CAMERA_START_FAILED"
+        limits.expired(SystemClock.elapsedRealtime())?.let { return it }
+        finalPrompt = prompt
+        return null
     }
 
     fun close() {

@@ -32,6 +32,7 @@ class _MyTaskScreenState extends ConsumerState<MyTaskScreen>
     with WidgetsBindingObserver {
   bool _preparing = false;
   bool _interrupted = false;
+  bool _cameraPresented = false;
   TaskNotice? _notice;
 
   @override
@@ -59,21 +60,33 @@ class _MyTaskScreenState extends ConsumerState<MyTaskScreen>
     final auth = ref.read(authRepositoryProvider);
     final generation = auth.sessionGeneration;
     final route = ModalRoute.of(context);
-    bool active() =>
+    bool currentOwner() =>
         mounted &&
-        !_interrupted &&
         route?.isCurrent == true &&
         generation == auth.sessionGeneration;
+    bool active() => !_interrupted && currentOwner();
 
     setState(() {
       _preparing = true;
       _interrupted = false;
+      _cameraPresented = false;
       _notice = const TaskNotice('Preparing task…');
     });
     TaskNotice? result;
     try {
-      await ref.read(captureRecoveryProvider).resume(widget.taskId);
+      final recovery = ref.read(captureRecoveryProvider);
+      await recovery.resume(widget.taskId);
       if (!active()) return;
+      final client = ref.read(identityApiClientProvider);
+      final account = await auth.profileAccountId();
+      if (!active()) return;
+      result = await recovery.checkStoredAttempts(
+        auth,
+        client,
+        account,
+        taskId: widget.taskId,
+      );
+      if (!active() || result != null) return;
       final action = await readTaskPreparation(
         auth,
         ref.read(identityApiClientProvider),
@@ -101,7 +114,11 @@ class _MyTaskScreenState extends ConsumerState<MyTaskScreen>
       if (mounted) {
         setState(() {
           _preparing = false;
-          _notice = active() ? result : null;
+          // A pause cancels preparation, but it can also be the reason an
+          // already opened recording ended. Show that result to its owner.
+          _notice = currentOwner() && (!_interrupted || _cameraPresented)
+              ? result
+              : null;
         });
       }
     }
@@ -137,12 +154,13 @@ class _MyTaskScreenState extends ConsumerState<MyTaskScreen>
       registration: registration,
     );
     final recovery = ref.read(captureRecoveryProvider);
-    await recovery.restore(api);
+    final restored = await recovery.restore(api);
+    if (restored != null) return restored;
     await tasks.refreshing;
     if (!mounted || !available()) return null;
     final selected = tasks.value.requireData.findTask(taskId)!;
     final capture = CaptureController(preview, api, recovery);
-    final finalPromptEnabled = ref.read(finalPromptEnabledProvider);
+    _cameraPresented = true;
     return Navigator.push<TaskNotice>(
       context,
       MaterialPageRoute(
@@ -150,7 +168,6 @@ class _MyTaskScreenState extends ConsumerState<MyTaskScreen>
           title: selected.group.title,
           goal: '${selected.task.exercise} · ${selected.task.goal}',
           capture: capture,
-          finalPromptEnabled: finalPromptEnabled,
         ),
       ),
     );

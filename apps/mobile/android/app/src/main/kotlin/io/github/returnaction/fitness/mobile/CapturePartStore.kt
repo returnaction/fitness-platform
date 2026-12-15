@@ -18,8 +18,15 @@ internal class CapturePartStore(context: Context, args: Map<*, *>) {
     private val device = UUID.fromString(args["deviceId"] as String)
     private val settings = args["captureSettings"] as Map<*, *>
     private val queue = CaptureFiles(context, args).create(attempt)
+    private val finish = CaptureFinish(queue)
     private var nextNumber = -1
     private var previous: ByteArray? = null
+
+    fun withEncoder(encode: () -> Unit) = queue.withEncoder(encode)
+
+    fun intendFinish(prompt: UUID) = finish.intend(prompt, settings)
+
+    fun closeRecording() = finish.close(nextNumber)
 
     fun append(partNumber: Int, durationMs: Int, bytes: ByteArray) = queue.publishPart(partNumber) {
         check(partNumber == nextNumber)
@@ -100,6 +107,17 @@ internal class CaptureFiles(context: Context, args: Map<*, *>) {
     }
 
     fun open(attempt: UUID) = open(File(root, attempt.toString()))
+
+    fun saveAbort(attempt: UUID, reason: String) = synchronized(keys) {
+        // A cancellation can win before the encoder opens the directory.
+        val queue = if (File(root, attempt.toString()).exists()) open(attempt) else create(attempt)
+        queue.saveAbort(reason)
+    }
+
+    fun prepareFinish(attempt: UUID): Map<String, Any> =
+        CaptureFinish(open(attempt)).prepare(attempt, device) { bytes ->
+            DeviceRegistrationKeys.android.signCapture(owner, registration, bytes)
+        }
 
     fun delete(attempt: UUID) = synchronized(keys) {
         val directory = File(root, attempt.toString())

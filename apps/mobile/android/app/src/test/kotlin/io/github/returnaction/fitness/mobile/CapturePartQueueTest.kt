@@ -25,6 +25,15 @@ class CapturePartQueueTest {
     private fun reopen() = CapturePartQueue(folder.root) { key }
 
     @Test
+    fun lostAbortResponseKeepsFirstReasonAcrossRestarts() {
+        assertNull(reopen().abortReason())
+        assertEquals("SCREEN_LOCKED", reopen().saveAbort("SCREEN_LOCKED"))
+        assertEquals("SCREEN_LOCKED", reopen().saveAbort("APP_BACKGROUNDED"))
+        assertEquals("SCREEN_LOCKED", reopen().abortReason())
+        assertFalse(File(folder.root, "abort").readBytes().decodeToString().contains("SCREEN_LOCKED"))
+    }
+
+    @Test
     fun lostResponseReplaysTheExactRequestAndAcknowledgementKeepsMedia() {
         val queue = reopen()
         queue.save(-1, 0, content, digest, null, "savedSignature")

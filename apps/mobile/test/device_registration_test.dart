@@ -67,7 +67,8 @@ class _Gateway implements HttpClientAdapter {
       response(201, active);
   DateTime? expiry;
   ResponseBody? firstIssuanceError;
-  ResponseBody? rejectedCapture;
+  FutureOr<ResponseBody>? rejectedCapture;
+  ResponseBody? attemptStatus;
   late FutureOr<ResponseBody> Function() preparation;
 
   @override
@@ -93,6 +94,8 @@ class _Gateway implements HttpClientAdapter {
         return register(options);
       case '/api/v1/video-proof/capture-attempts':
         return rejectedCapture!;
+      case '/api/v1/video-proof/capture-attempts/$nextId':
+        return attemptStatus!;
       case '/api/v1/auth/logout':
         return response(200, {});
       case '/api/v1/auth/login':
@@ -193,7 +196,7 @@ void main() {
     addTearDown(() => container.dispose());
     const parts = MethodChannel('fitness/capture_parts');
     messenger.setMockMethodCallHandler(parts, (call) async {
-      expect(call.method, 'interruptedAttempts');
+      expect(call.method, anyOf('interruptedAttempts', 'storedAttempts'));
       return <String>[];
     });
     addTearDown(() => messenger.setMockMethodCallHandler(parts, null));
@@ -1142,6 +1145,100 @@ void main() {
         expect(durations, [600, 600]);
         expect(gateway.posts, hasLength(1));
       });
+    }
+
+    testWidgets(
+      'T012 hidden camera returns its interruption to the current player',
+      (tester) async {
+        final delayed = Completer<ResponseBody>();
+        gateway.rejectedCapture = delayed.future;
+        await open(tester);
+        await tester.tap(start);
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(preview);
+        await tester.tap(preview);
+        await tester.pumpAndSettle();
+        expect(find.text('Checking task access…'), findsOneWidget);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        delayed.complete(failure(409, 'task_deadline_passed'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('app left the foreground'), findsOneWidget);
+        expect(disposed, hasLength(1));
+        expect(durations, [600]);
+      },
+    );
+
+    testWidgets('T012 hidden during preparation does not open a late preview', (
+      tester,
+    ) async {
+      final delayed = Completer<ResponseBody>();
+      gateway.preparation = () => delayed.future;
+      await open(tester);
+      await tester.tap(start);
+      await tester.pumpAndSettle();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      delayed.complete(action('PREVIEW'));
+      await tester.pumpAndSettle();
+      expect(durations, isEmpty);
+      expect(gateway.posts, isEmpty);
+      expect(preview, findsNothing);
+    });
+
+    for (final sealed in [false, true]) {
+      testWidgets(
+        'T012 pending attempt blocks camera and registration, sealed=$sealed',
+        (tester) async {
+          await open(tester);
+          const parts = MethodChannel('fitness/capture_parts');
+          const signing = MethodChannel('fitness/capture_signature');
+          messenger.setMockMethodCallHandler(parts, (call) async {
+            expect(call.method, 'storedAttempts');
+            return [
+              {
+                'attemptId': nextId,
+                'deviceId': device,
+                'taskId': taskId,
+                'registrationChallengeId': id,
+              },
+            ];
+          });
+          messenger.setMockMethodCallHandler(signing, (call) async {
+            expect(call.method, 'get');
+            return 'signed-get';
+          });
+          addTearDown(() => messenger.setMockMethodCallHandler(signing, null));
+          gateway.attemptStatus = sealed
+              ? response(200, {
+                  'attemptId': nextId,
+                  'taskId': taskId,
+                  'state': 'SEALED',
+                  'startedAt': '2026-12-13T04:59:23Z',
+                  'sealedAt': '2026-12-13T05:00:00Z',
+                  'serverTime': '2026-12-13T05:00:01Z',
+                  'taskDeadlineAt': '2026-12-13T05:10:00Z',
+                  'finishedAt': null,
+                  'authorizationRecoveryBlocked': false,
+                  'lastAcceptedPartNumber': 3,
+                })
+              : failure(503, 'service_unavailable');
+          await tester.tap(start);
+          await tester.pumpAndSettle();
+          expect(
+            find.textContaining(
+              sealed ? 'Waiting for upload authorization' : 'Could not confirm',
+            ),
+            findsOneWidget,
+          );
+          expect(gateway.requests, hasLength(1));
+          expect(permissionCalls, 0);
+          expect(durations, isEmpty);
+        },
+      );
     }
 
     testWidgets('T009 background closes preview without automatic reopening', (

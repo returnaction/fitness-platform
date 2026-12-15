@@ -2,7 +2,10 @@ package io.github.returnaction.fitness.videoproof.capture.repository;
 
 import io.github.returnaction.fitness.videoproof.capture.entity.VideoCaptureAttemptEntity;
 import io.github.returnaction.fitness.videoproof.capture.repository.projection.CommitmentChainRow;
+import io.github.returnaction.fitness.videoproof.capture.repository.projection.CommitmentPartRow;
 import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -10,6 +13,22 @@ import org.springframework.data.repository.Repository;
 
 /** Читает цепочку и добавляет части под блокировкой родительской попытки. */
 public interface CaptureCommitmentRepository extends Repository<VideoCaptureAttemptEntity, UUID> {
+
+    /** Время первого приёма последней медиачасти. Служебная часть не подтверждает свежесть. */
+    @Query(value = """
+        select received_at from capture_commitments
+         where attempt_id = :attemptId and part_number >= 0
+         order by part_number desc limit 1
+        """, nativeQuery = true)
+    Optional<Instant> lastMediaReceivedAt(UUID attemptId);
+
+    /** Полная последовательность от init для сверки с подписанным манифестом. */
+    @Query(value = """
+        select part_number as "partNumber", duration_ms as "durationMs",
+               size_bytes as "sizeBytes", commitment_hash as "commitmentHash"
+          from capture_commitments where attempt_id = :attemptId order by part_number
+        """, nativeQuery = true)
+    List<CommitmentPartRow> findParts(UUID attemptId);
 
     /** Одна строка и для пустой цепочки. PostgreSQL суммирует INTEGER в BIGINT. */
     @Query(value = """

@@ -95,6 +95,45 @@ enum CaptureAction {
 
 typedef CapturePrompt = ({String id, CaptureAction action});
 
+typedef CaptureStatus = ({
+  String state,
+  DateTime serverTime,
+  DateTime deadline,
+  DateTime? startedAt,
+  DateTime? sealedAt,
+  String? failure,
+  int? lastPart,
+});
+
+bool _submissionMatches(_Json body) =>
+    switch ((body['state'], body['submissionStatus'])) {
+      ('UPLOAD_STARTED', 'UPLOADING' || 'VERIFYING') ||
+      ('COMPLETED', 'UPLOADED') ||
+      ('FAILED', 'FAILED') => true,
+      _ => false,
+    };
+
+bool _validFailure(_Json body) => switch (body['failureCode']) {
+  'CAMERA_START_FAILED' ||
+  'CAMERA_INTERRUPTED' ||
+  'MICROPHONE_INTERRUPTED' ||
+  'APP_BACKGROUNDED' ||
+  'SCREEN_LOCKED' ||
+  'INSUFFICIENT_STORAGE' ||
+  'DEVICE_OVERHEATED' ||
+  'NETWORK_TIMEOUT' ||
+  'CAPTURE_TIMEOUT' ||
+  'ACTIVITY_TIMEOUT' ||
+  'INITIAL_PROMPT_TIMEOUT' ||
+  'COMMITMENT_CONFLICT' => body['sealedAt'] == null,
+  'TASK_NOT_FOUND' ||
+  'TASK_UNAVAILABLE' ||
+  'INTEGRITY_CHECK_FAILED' ||
+  'UPLOAD_DEADLINE_PASSED' => body['sealedAt'] != null,
+  'TASK_DEADLINE_PASSED' => true,
+  _ => false,
+};
+
 bool isTemporaryCaptureError(Object error) =>
     error is IdentityNetworkException ||
     error is TimeoutException ||
@@ -326,7 +365,7 @@ class CaptureRequests {
   }
 
   // Age is measured on one server clock, even when replaying a lost response.
-  Future<Duration> commitPart(
+  Future<({Duration age, String receivedAt})> commitPart(
     String id,
     Map<String, dynamic> description,
     CancelToken cancelToken,
@@ -350,7 +389,7 @@ class CaptureRequests {
     }
     final age = _time(body['serverTime']).difference(_time(body['receivedAt']));
     if (age.isNegative) throw const FormatException('Invalid commitment time.');
-    return age;
+    return (age: age, receivedAt: body['receivedAt'] as String);
   }
 
   Future<CapturePrompt> finalPrompt(
@@ -379,13 +418,62 @@ class CaptureRequests {
     return _prompt(prompt);
   }
 
-  Future<String> state(String id) async {
-    final body = _checked(await _signed('get', id), id);
-    if (body['taskId'] != taskId) {
-      throw const FormatException('Mismatched task.');
+  Future<String> finish(
+    String id,
+    Map<String, dynamic> saved,
+    bool Function() canSend,
+  ) async {
+    // Platform channels return untyped nested maps. Keep the exact signed
+    // values, converting only the map key types for JSON encoding.
+    final manifest = Map<String, dynamic>.from(saved['manifest'] as Map);
+    final parts = (manifest['parts'] as List)
+        .map((part) => Map<String, dynamic>.from(part as Map))
+        .toList();
+    manifest['parts'] = parts;
+    final key = _id(saved['key']);
+    if (manifest['attemptId'] != id ||
+        manifest['deviceId'] != device.deviceId ||
+        saved['signature'] is! String ||
+        (saved['signature'] as String).isEmpty) {
+      throw const FormatException('Mismatched finish request.');
     }
-    _time(body['taskDeadlineAt']);
-    return switch (body['state']) {
+    auth.checkSession(_generation);
+    final response = await auth.authenticatedRequest((token) {
+      if (!canSend()) throw const CaptureStopped();
+      return _api.postWithStatus(
+        '$_path/$id/finish',
+        headers: {'Authorization': 'Bearer $token', 'Idempotency-Key': key},
+        data: {'manifest': manifest, 'signature': saved['signature']},
+      );
+    });
+    final body = response.body;
+    if (response.status == 202 &&
+        body.length == 3 &&
+        body['attemptId'] == id &&
+        body['state'] == 'SEALED') {
+      _time(body['serverTime']);
+      return 'SEALED';
+    }
+    _checked(response, id);
+    if (body.length != 10 ||
+        !_submissionMatches(body) ||
+        body['maxPartsPerRequest'] is! int ||
+        (body['maxPartsPerRequest'] as int) <= 0 ||
+        body['totalParts'] is! int ||
+        body['totalParts'] != parts.length ||
+        body['totalBytes'] is! int ||
+        body['totalBytes'] != manifest['totalBytes']) {
+      throw const FormatException('Invalid finish response.');
+    }
+    _id(body['submissionId']);
+    _time(body['uploadStartedAt']);
+    _time(body['uploadDeadlineAt']);
+    return body['state'] as String;
+  }
+
+  Future<CaptureStatus> status(String id) async {
+    final body = _checked(await _signed('get', id), id);
+    final state = switch (body['state']) {
       'AUTHORIZED' ||
       'CAPTURING' ||
       'SEALED' ||
@@ -395,17 +483,71 @@ class CaptureRequests {
       'FAILED' => body['state'] as String,
       _ => throw const FormatException('Invalid capture state.'),
     };
+    final started = body['startedAt'];
+    final sealed = body['sealedAt'];
+    final last = body['lastAcceptedPartNumber'];
+    final terminal =
+        state == 'FAILED' || state == 'ABORTED' || state == 'COMPLETED';
+    final submission =
+        state == 'UPLOAD_STARTED' ||
+        state == 'COMPLETED' ||
+        body['failureCode'] == 'UPLOAD_DEADLINE_PASSED' ||
+        body['failureCode'] == 'INTEGRITY_CHECK_FAILED';
+    if (body['taskId'] != taskId ||
+        !body.keys.toSet().containsAll({
+          'startedAt',
+          'sealedAt',
+          'finishedAt',
+          'lastAcceptedPartNumber',
+        }) ||
+        (last != null && (last is! int || last < -1)) ||
+        (state == 'AUTHORIZED' && (started != null || last != null)) ||
+        (state == 'CAPTURING' && started == null) ||
+        (state != 'FAILED' &&
+            (sealed != null) != (state == 'SEALED' || submission)) ||
+        (sealed != null && (started == null || last is! int || last < 0)) ||
+        (state == 'SEALED' && body['authorizationRecoveryBlocked'] is! bool) ||
+        (state == 'FAILED'
+            ? !_validFailure(body)
+            : body.containsKey('failureCode')) ||
+        body.length !=
+            9 +
+                (submission ? 3 : 0) +
+                (state == 'FAILED' || state == 'SEALED' ? 1 : 0) ||
+        terminal != (body['finishedAt'] != null)) {
+      throw const FormatException('Invalid attempt status.');
+    }
+    if (terminal) _time(body['finishedAt']);
+    if (submission) {
+      if (!_submissionMatches(body) || sealed == null) {
+        throw const FormatException('Invalid submission status.');
+      }
+      _id(body['submissionId']);
+      _time(body['uploadDeadlineAt']);
+    }
+    return (
+      state: state,
+      serverTime: _time(body['serverTime']),
+      deadline: _time(body['taskDeadlineAt']),
+      startedAt: started == null ? null : _time(started),
+      sealedAt: sealed == null ? null : _time(sealed),
+      failure: body['failureCode'] as String?,
+      lastPart: last as int?,
+    );
   }
 
   Future<void> abort(String id, String reason) async {
     final body = _checked(await _signed('abort', id, reason: reason), id);
     _time(body['finishedAt']);
-    if (body['state'] != 'ABORTED' &&
-        (body['state'] != 'FAILED' ||
-            body['failureCode'] is! String ||
-            !body.containsKey('sealedAt'))) {
-      throw const FormatException('Invalid abort response.');
+    if (body['state'] == 'ABORTED' && body.length == 4) return;
+    if (body['state'] == 'FAILED' &&
+        body.length == 6 &&
+        _validFailure(body) &&
+        body.containsKey('sealedAt')) {
+      if (body['sealedAt'] != null) _time(body['sealedAt']);
+      return;
     }
+    throw const FormatException('Invalid abort response.');
   }
 }
 

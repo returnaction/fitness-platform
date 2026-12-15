@@ -4,6 +4,8 @@ import static io.github.returnaction.fitness.videoproof.device.security.DeviceVe
 import static io.github.returnaction.fitness.videoproof.device.security.DeviceVerificationException.Reason.INVALID_REQUEST;
 import static io.github.returnaction.fitness.videoproof.device.security.DeviceVerificationException.Reason.SERVICE_UNAVAILABLE;
 
+import io.github.returnaction.fitness.videoproof.capture.dto.CaptureManifest;
+import io.github.returnaction.fitness.videoproof.capture.dto.FinishCaptureRequest;
 import io.github.returnaction.fitness.videoproof.capture.exception.CaptureException;
 import io.github.returnaction.fitness.videoproof.capture.repository.VideoCaptureAttemptRepository;
 import io.github.returnaction.fitness.videoproof.capture.repository.projection.AttemptRow;
@@ -51,6 +53,24 @@ class CaptureAccess {
     AttemptRow verifyComplete(UUID userId, UUID id, UUID promptId, String signature) {
         AttemptRow row = owned(userId, id);
         verify(row, message("VIDEO_PROOF_PROMPT_COMPLETE_V1", id, promptId, row.getDeviceId()), signature);
+        return row;
+    }
+
+    /** Проверяет запрос FINAL по исходной регистрации владельца попытки. */
+    AttemptRow verifyFinalPrompt(UUID userId, UUID id, String signature) {
+        AttemptRow row = owned(userId, id);
+        verify(row, message("VIDEO_PROOF_FINAL_PROMPT_V1", id, row.getDeviceId()), signature);
+        return row;
+    }
+
+    /** Проверяет привязку и подпись манифеста владельца до блокировки попытки. */
+    AttemptRow verifyFinish(UUID userId, UUID id, FinishCaptureRequest request) {
+        AttemptRow row = owned(userId, id);
+        CaptureManifest manifest = request.manifest();
+        if (!id.equals(manifest.attemptId()) || !row.getDeviceId().equals(manifest.deviceId())) {
+            throw new CaptureException("invalid_manifest");
+        }
+        verify(row, CaptureManifestValidator.signingBytes(manifest), request.signature());
         return row;
     }
 

@@ -11,7 +11,6 @@ import 'package:fitness_app/features/challenges/my_task_screen.dart';
 import 'package:fitness_app/features/challenges/my_tasks.dart';
 import 'package:fitness_app/features/challenges/my_tasks_controller.dart';
 import 'package:fitness_app/features/challenges/my_tasks_list.dart';
-import 'package:fitness_app/features/video_proof/capture_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
@@ -28,6 +27,56 @@ class _Commitments {
   int _lost = 0;
   String? _finalBody;
   Map<String, String>? _prompt;
+  String? _finishRequest;
+  String? sealedAt;
+  int? get lastAccepted => _accepted.isEmpty ? null : _accepted.length - 2;
+
+  _Reply finish(String id, Map data, String? key, String time) {
+    final manifest = data['manifest'] as Map;
+    final parts = manifest['parts'] as List;
+    final request = jsonEncode([key, data]);
+    var bytes = 0;
+    var duration = 0;
+    for (var index = 0; index < parts.length; index++) {
+      final number = index - 1;
+      final part = jsonDecode(_requests[number]!);
+      if (!_accepted.containsKey(number) ||
+          parts[index]['partNumber'] != number) {
+        throw StateError('Unconfirmed or unordered part');
+      }
+      bytes += part['sizeBytes'] as int;
+      duration += part['durationMs'] as int;
+    }
+    if (key == null ||
+        !Uuid.isValidUUID(fromString: key) ||
+        manifest['attemptId'] != id ||
+        manifest['deviceId'] != _device ||
+        _prompt == null ||
+        manifest['finalPromptId'] != _prompt!['promptId'] ||
+        parts.length < 2 ||
+        parts.length != _accepted.length ||
+        manifest['mediaPartCount'] != parts.length - 1 ||
+        manifest['lastCommitmentHash'] != parts.last['commitmentHash'] ||
+        manifest['totalBytes'] != bytes ||
+        manifest['totalDurationMs'] != duration ||
+        (_finishRequest != null && request != _finishRequest)) {
+      throw StateError('Changed or incomplete finish');
+    }
+    final first = _finishRequest == null;
+    _finishRequest = request;
+    if (first && const bool.fromEnvironment('T012_RETRY')) {
+      debugPrint('T012 simulated network failure before finish');
+      throw const IdentityNetworkException();
+    }
+    sealedAt ??= time;
+    debugPrint(
+      'T012 fixture: finish parts=${parts.length} durationMs=$duration retry=${!first}',
+    );
+    return (
+      status: 202,
+      body: {'attemptId': id, 'state': 'SEALED', 'serverTime': time},
+    );
+  }
 
   _Reply accept(String id, Map data, String time) {
     final number = data['partNumber'] as int;
@@ -239,6 +288,9 @@ class _Preparation implements IdentityApiClient {
     if (path == '$_attempts/$_attempt/final-prompt') {
       return _parts.issue(_attempt!, data, time);
     }
+    if (path == '$_attempts/$_attempt/finish') {
+      return _parts.finish(_attempt!, data, headers?['Idempotency-Key'], time);
+    }
     if (path == '$_attempts/$_attempt/abort') {
       debugPrint('T011 abort ${data['reason']}');
       if (data['reason'] == 'INITIAL_PROMPT_TIMEOUT') {
@@ -274,13 +326,16 @@ class _Preparation implements IdentityApiClient {
         body: {
           'attemptId': _attempt,
           'taskId': _task,
-          'state': _started == null ? 'AUTHORIZED' : 'CAPTURING',
+          'state': _parts.sealedAt != null
+              ? 'SEALED'
+              : (_started == null ? 'AUTHORIZED' : 'CAPTURING'),
+          if (_parts.sealedAt != null) 'authorizationRecoveryBlocked': false,
           'taskDeadlineAt': _deadline.toIso8601String(),
           'serverTime': now.toIso8601String(),
           'startedAt': _started?.toIso8601String(),
           'finishedAt': null,
-          'sealedAt': null,
-          'lastAcceptedPartNumber': null,
+          'sealedAt': _parts.sealedAt,
+          'lastAcceptedPartNumber': _parts.lastAccepted,
         },
       );
     }
@@ -323,13 +378,12 @@ void main() {
     ProviderScope(
       overrides: [
         authRepositoryProvider.overrideWithValue(_Session()),
-        finalPromptEnabledProvider.overrideWithValue(true),
         identityApiClientProvider.overrideWithValue(_Preparation(tasks)),
       ],
       child: MaterialApp(
         home: Builder(
           builder: (context) => Scaffold(
-            appBar: AppBar(title: const Text('My Tasks · T011')),
+            appBar: AppBar(title: const Text('My Tasks · T012')),
             body: CustomScrollView(
               slivers: [
                 MyTasksList(

@@ -10,6 +10,8 @@ internal class CapturePartsChannel(private val context: Context) : MethodChannel
         try {
             // У FlutterEngine разные фоновые очереди. Изменяем позицию на диске последовательно.
             result.success(synchronized(CapturePartsChannel::class.java) { execute(call) })
+        } catch (_: IncompleteCapture) {
+            result.error("capture_incomplete", "The encrypted recording is incomplete.", null)
         } catch (_: Exception) {
             result.error("capture_storage_failed", "Could not access encrypted capture parts.", null)
         }
@@ -25,8 +27,17 @@ internal class CapturePartsChannel(private val context: Context) : MethodChannel
         when (call.method) {
             "nextPart" -> return queue.next()
             "latestPartNumber" -> return queue.latestNumber()
-            "ackPart" -> queue.acknowledge(args["partNumber"] as Int)
+            "ackPart" -> queue.acknowledge(args["partNumber"] as Int, args["receivedAt"] as String)
             "rewindParts" -> queue.rewind(args["partNumber"] as Int)
+            "saveAbort" -> {
+                val reason = args["reason"] as String
+                // Flutter can observe a hidden window before receiving the native lock notification.
+                return files.saveAbort(attempt, if (reason == "APP_BACKGROUNDED") backgroundReason(context) else reason)
+            }
+            "abortReason" -> return queue.abortReason()
+            "finishState" -> return CaptureFinish(queue).state()
+            "prepareFinish" -> return files.prepareFinish(attempt)
+            "markFinishRejected" -> CaptureFinish(queue).reject()
             "deleteParts" -> files.delete(attempt)
             else -> throw IllegalArgumentException("Unsupported capture storage command")
         }
