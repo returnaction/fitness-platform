@@ -1,245 +1,27 @@
-# План реализации: Сборка видео из фрагментов и сохранение в S3
+# План реализации: сборка видео из фрагментов и сохранение в S3
 
-> **Спецификация:** [031](spec.md)
+> **Спецификация:** [031](spec.md) · **Статус:** draft
 >
-> **Статус:** draft
->
-> **Связанные документы system-design:** [Video Proof](../../system-design/services/video-proof/40-video-proof-service.md#согласованная-основа-обработки) · [RabbitMQ](../../system-design/architecture/messaging/13-rabbitmq-video-jobs-draft.md) · [Хранение](../../system-design/services/video-proof/23-video-storage-access.md)
+> **Связанные документы system-design:** [Video Proof](../../system-design/services/video-proof/40-video-proof-service.md#согласованная-основа-обработки) · [Очередь](../../system-design/architecture/messaging/13-rabbitmq-video-jobs-draft.md#первый-стенд-java) · [Хранение](../../system-design/services/video-proof/23-video-storage-access.md)
 
 ## Краткое решение
 
-Один модуль `video-proof-service`, одна JVM, существующая PostgreSQL. API и обработчик используют общий код и БД. RabbitMQ работает отдельно. Число параллельных сборок задаём в [настройках стенда](#стартовые-настройки-стенда). FFmpeg и FFprobe запускаются по мере необходимости в изоляции. PostgreSQL хранит состояние, RabbitMQ доставляет ID задачи, S3 хранит файлы.
+Один экземпляр Video Proof, одна очередь RabbitMQ, один обработчик.
+PostgreSQL хранит состояние, RabbitMQ доставляет ID задачи, FFmpeg собирает файл,
+закрытое S3 хранит исходники и MP4. Сборка не задерживает ответ телефону.
 
-**Исходная точка.** При аудите [e2b77db](https://github.com/returnaction/fitness-platform/commit/e2b77dbcac95eb5dc0b41be2303712ca6aee74b4) и следующей поставки [ec4df8c](https://github.com/returnaction/fitness-platform/commit/ec4df8c29871de7d9741c2752e2a555c34253990) подтверждены T012–T013, [миграция 001](../../services/video-proof-service/src/main/resources/db/changelog/changes/001-create-video-proof.sql) и общий метод записи T014. [T014 передана частично](../029-task-camera/T014-verification.md). APK, WorkManager и реальная доставка в MinIO ещё требуют проверки. Вызов фонового метода в тесте не подтверждает наличие планировщика T015. Для приёмки нужен T016. AMQP и сборка MP4 в [модуле](../../services/video-proof-service/pom.xml) пока отсутствуют.
-
-До T002 закрыть зависимости [T001.1–T001.3](tasks.md#подготовка) и согласовать [открытые решения](spec.md#открытые-вопросы). Формат Android и поведение RabbitMQ проверяются независимо. Ни одна оценка ниже не заменяет проверку на целевом профиле.
-
-**Для разработки** · [Пример на Java](#пример-на-java-от-очереди-до-готового-видео) · [RabbitMQ после Kafka](#как-читать-rabbitmq-после-kafka) · [Классы и вызовы](#как-встроить-сборку-в-код) · [Чтение частей](#как-прочитать-части-без-запроса-на-каждый-фрагмент) · [Сбои хранения](#пауза-при-общем-сбое-s3) · [Проверки](#матрица-приёмки)
-
-### Путь одной записи
-
-| Этап | Что фиксируем | Что произойдёт при остановке |
-| --- | --- | --- |
-| 1. Завершение 029 | Одна транзакция — `UPLOADED`, `COMPLETED`, задача `PENDING`. | До фиксации всё откатывается. После фиксации задачу найдёт диспетчер. |
-| 2. Уведомление | Коротко резервируем отправку в БД, затем публикуем `jobId`. | Задача снова станет доступна по `next_dispatch_at`. |
-| 3. Захват | В БД устанавливаем `RUNNING`, номер запуска и срок владения. | Просроченный запуск подберёт диспетчер. |
-| 4. Обработка | Вне транзакции проверяем остатки предыдущих запусков. При необходимости собираем и записываем новый файл. | По ключу запуска можно найти уже сохранённую версию. |
-| 5. Завершение | В одной транзакции принимаем версию MP4, сохраняем время готовности и `SUCCEEDED`. | Потерянное подтверждение RabbitMQ приведёт к безопасному повтору. |
-
-#### Состояние после аварии
-
-При остановке процесса до ACK неподтверждённая доставка возвращается в очередь после закрытия канала, если брокер и очередь сохранны. При потере основной очереди уведомления восстанавливаются по БД. В таблице предполагается сохранность PostgreSQL и исходников. Остатки на рабочем томе удалять только после проверки владельца и завершения группы процессов.
-
-| Где прервались | PostgreSQL и RabbitMQ | S3 и рабочий диск | Как продолжить |
-| --- | --- | --- | --- |
-| До commit подтверждения | Изменения текущей транзакции откатились, сообщения нет | Ранее загруженные части остаются, каталога нет | Повтор или сверка 029, без повторного учёта принятых частей |
-| После commit, в том числе после резерва до отправки | `PENDING`, очередь пока пуста | Только исходники | Отправить по сохранённому сроку |
-| После отправки до confirm или после получения до захвата | `PENDING`, публикация могла пройти, возможен дубль | Только исходники | Повторная доставка или публикация. Захватить один раз |
-| После захвата, во время GET, FFmpeg или после локальной сборки | `RUNNING`, доставка без ACK | Исходники и возможный частичный или готовый локальный файл | Остановить оставшиеся процессы, убрать каталог. По истечении владения назначить повтор или сверку пятого запуска |
-| Во время PUT, после него или после INSERT до ответа commit | `RUNNING` либо уже `SUCCEEDED`, доставка без ACK | Кандидат мог сохраниться, рабочий каталог мог остаться | Перечитать БД. Проверить кандидатов до решения о новой сборке |
-| После commit до ACK или после ACK до очистки | `SUCCEEDED` и результат, дубль возможен до подтверждения | Точная версия MP4 и возможные остатки | Без FFmpeg и PUT. Подтвердить дубль, очистить остатки |
-| После назначения повтора | `RETRY_WAIT`, возможен дубль | Исходники и возможный кандидат | До срока завершить доставку дубля, затем проверять кандидатов |
-| Во время последней сверки | `RECONCILING`, сохранённые срок и остаток, новый AMQP-вызов не нужен | Ключи 5…1, рабочий MP4 не создаётся | После сбоя сверить БД, продолжить с сохранённого остатка без шестого запуска |
-| После блокировки до доставки сигнала | `BLOCKED`, сигнал ожидает публикации или уже доставлен | Исходники и непринятые версии закрыты | Доставить сигнал по сроку. После потери DLQ оператор сверяет список блокировок по БД |
-
-Автоматические повторы не восстанавливают физически утраченные исходники. Постоянный запрет доступа, неоднозначная история, потеря единственного хранилища и терминальные блокировки требуют разбора оператором.
-
-### Как восстановить запись после перезапуска
-
-Сначала прочитать состояние из PostgreSQL. Для `PENDING` и наступившего `RETRY_WAIT` возобновить уведомления. Для `RUNNING` дождаться истечения владения. Для `RECONCILING` продолжить [проверку кандидатов](#последний-запуск) с сохранённым остатком времени. Для `BLOCKED` доставить незавершённый сигнал. `SUCCEEDED` больше не обрабатывать.
+**Что уже проверено.** На [a6575c5a](https://github.com/returnaction/fitness-platform/commit/a6575c5aed5d123e61f4f69115cd83a565bafefc)
+[029 T014](../029-task-camera/T014-verification.md) подтверждает доставку четырёх записей
+с Samsung в MinIO. Сборка 031 ещё не реализована. В [029](../029-task-camera/tasks.md)
+открыты T015 (восстановление передачи) и T016 (результат на телефоне).
 
 ## Затрагиваемые границы
 
-### Как встроить сборку в код
-
-Все записи принадлежат Video Proof. Нет изменений Flutter, Gateway и Challenge. Ориентир внутри модуля — [DeviceRegistrationService](../../services/video-proof-service/src/main/java/io/github/returnaction/fitness/videoproof/device/service/DeviceRegistrationService.java) проверяет ключ, а [DeviceRegistrationTransactions](../../services/video-proof-service/src/main/java/io/github/returnaction/fitness/videoproof/device/service/DeviceRegistrationTransactions.java) блокирует строку и сохраняет результат. Для видео между короткими записями в БД выполняется долгая работа с файлами.
-
-**Место вызова в 029.** Сохранить [порядок блокировок и проверки 029](../029-task-camera/plan.md#распределение-сверок-s3). После сетевой сверки клиентский путь берёт исходную регистрацию `FOR SHARE` и проверяет владельца, режим и ACTIVE. Серверный планировщик действует независимо от устройства. Далее общий метод блокирует передачу `FOR UPDATE`, сверяет версию, состояние и уже принятые номера. При первом полном комплекте сохранить последние части, `UPLOADED`, `COMPLETED` и `PENDING` в одной транзакции. При ошибке откатить всё. Повтор читает сохранённый итог. Вставка отдельным вызовом после commit оставила бы окно потери задачи.
-
-На ec4df8c [PartConfirmationService](../../services/video-proof-service/src/main/java/io/github/returnaction/fitness/videoproof/upload/service/PartConfirmationService.java) выполняет проверку S3 до вызова [PartConfirmationTransactions](../../services/video-proof-service/src/main/java/io/github/returnaction/fitness/videoproof/upload/service/PartConfirmationTransactions.java). Публичные `saveClient` и `saveBackground` открывают транзакции и вызывают общий приватный `save`. Вставку разместить в существующей ветке первого успешного перехода после `finishAttempt`. Сохранить условные UPDATE и `requireOne` из [ConfirmationRepository и его вызывающего кода](../../services/video-proof-service/src/main/java/io/github/returnaction/fitness/videoproof/upload/repository/ConfirmationRepository.java). Сущность попытки 029 неизменяема. Повторно сверить место после T015.
-
-Предлагаемые имена внутри `io.github.returnaction.fitness.videoproof.processing` соответствуют [структуре проекта](../../docs/engineering-standards.md). Интерфейсы для каждого сервиса и отдельный контроллер здесь не нужны.
-
-| Пакет и класс | Что делает |
+| Область | Изменение |
 | --- | --- |
-| `configuration.VideoProcessingProperties`, `configuration.RabbitConfiguration` | Настройки обработки и подключение RabbitMQ по флагу. Использовать автоконфигурацию Spring Boot там, где она уже решает задачу. |
-| `messaging.VideoJobMessage` | Тело сообщения с единственным полем `jobId`. |
-| `scheduler.VideoProcessingDispatcher` | За один проход резервирует партию в БД. После возврата из транзакционного метода передаёт ID отправителю. Пример разделения — [RefundClaimService](../../services/challenge-service/src/main/java/io/github/returnaction/fitness/challenge/refund/service/RefundClaimService.java) и [ChallengeRefundScheduler](../../services/challenge-service/src/main/java/io/github/returnaction/fitness/challenge/refund/scheduler/ChallengeRefundScheduler.java). |
-| `messaging.VideoJobPublisher`, `messaging.VideoJobListener` | Отправитель различает подтверждение и возврат публикации. Слушатель разбирает [сообщение v1](spec.md#внутреннее-сообщение-rabbitmq-v1), синхронно вызывает сервис и [подтверждает доставку](#подтверждения-и-ошибки). Канал RabbitMQ остаётся в этом пакете. |
-| `service.VideoProcessingService` | Управляет одной сборкой без общей транзакции. Получает право на запуск, ищет ранее сохранённый результат, при необходимости собирает MP4 и передаёт результат на фиксацию. |
-| `service.VideoProcessingTransactions` | Отдельный Spring-компонент. Методы `claim`, `renew`, `complete`, `recordFailure` и резервирование партии выполняются каждый в своей короткой транзакции. Принимают решение под блокировкой. |
-| `repository`, `entity` | Spring Data JPA для `VideoProcessingJobEntity` и `VideoAssetEntity`. Данные 029 читать через запросы и проекции в `repository.projection`. Существующие сущности 029 не дублировать. |
-| `storage.VideoFileStorage`, `media.Mp4Assembler` | Первый использует [адаптированный транспорт T014](#запись-и-восстановление-в-s3), работает с точными версиями и контрольными суммами. Второй получает только локальные пути и параметры записи, запускает FFprobe и FFmpeg. |
-
-**Границы вызовов.** Координатор работает без общей транзакции. Короткие методы с `@Transactional` вызывать через отдельный Spring-компонент. После захвата запустить продление. На повторе сначала проверить кандидатов S3. Переходить к новой сборке только при доказанном отсутствии пригодной версии. В `finally` освободить ресурсы и отменить продление. При ошибке commit перечитать задачу и результат с основного узла БД в новой транзакции. Не повторять PUT из обработчика исключения.
-
-### Пример на Java от очереди до готового видео
-
-Проследим путь [записи Бори](spec.md#как-запись-бори-выглядит-в-postgresql). В примере задача `500` относится к передаче `100`. В коде идентификаторы имеют тип `UUID`.
-
-```text
-PostgreSQL → Dispatcher → Publisher → RabbitMQ → Listener
-                                                    ↓
-                                          VideoProcessingService
-                                           ├─ Transactions → PostgreSQL
-                                           ├─ VideoFileStorage → S3
-                                           └─ Mp4Assembler → FFprobe и FFmpeg
-```
-
-Это эскизы методов для чтения в порядке вызова. Имена вспомогательных методов предложены для обсуждения. Импорты, внедрение зависимостей через конструктор, условия включения компонентов и часть обработки ошибок опущены. Полные правила приведены в разделах [владения](#владение-задачей), [подтверждений](#подтверждения-и-ошибки) и [изоляции](#расход-ресурсов-и-изоляция).
-
-#### Как читать RabbitMQ после Kafka
-
-| Что делаем | Знакомый пример Kafka | В этой задаче RabbitMQ |
-| --- | --- | --- |
-| Отправляем сообщение | `KafkaTemplate.send(...)` | `RabbitTemplate.send(...)` |
-| Получаем сообщение | `@KafkaListener` | `@RabbitListener` |
-| Находим адресата | Публикуем в топик | Публикуем через стандартный обменник с ключом `video.processing`. Так называется очередь |
-| Фиксируем прогресс | Группа сохраняет позицию чтения в разделе топика | Обработчик подтверждает конкретную доставку через `basicAck`. После этого брокер может удалить сообщение из очереди |
-
-В Kafka [сохранённый offset](https://kafka.apache.org/41/javadoc/org/apache/kafka/clients/consumer/KafkaConsumer.html) показывает, откуда продолжать чтение. В RabbitMQ различаем [два подтверждения](https://www.rabbitmq.com/docs/confirms). Сначала брокер отвечает отправителю, что принял публикацию. Позже обработчик сообщает брокеру, что с доставкой можно закончить. За это время видео может собираться несколько минут.
-
-#### 1. Создать задачу вместе с подтверждением загрузки
-
-Фрагмент приватного `save` внутри существующей ветки обновления передачи после сохранения частей. Нулевое число изменённых строк вызывает исключение и откат. Новые задачи создаются даже при выключенном потребителе.
-
-```java
-requireOne(confirmationRepo.updateSubmission(submissionId, submission.getVersion(), state, failure, now));
-if (failure != null) {
-    requireOne(confirmationRepo.finishAttempt(attemptId, "FAILED", failure, now));
-} else if ("UPLOADED".equals(state)) {
-    requireOne(confirmationRepo.finishAttempt(attemptId, "COMPLETED", null, now));
-    videoProcessingJobRepo.save(VideoProcessingJobEntity.pending(submissionId, now));
-}
-```
-
-После commit телефон может показать «Фрагменты загружены». Даже при отключённой RabbitMQ задача остаётся в PostgreSQL.
-
-#### 2. Выбрать задачи и отправить их в очередь
-
-`VideoProcessingDispatcher` начинает с проверки свободного места в очереди. При её недоступности или заполнении обычные задачи не резервируем. Ниже только путь отправки задач сборки. Восстановление и сигналы для оператора идут независимо.
-
-```java
-/** Выбирает партию в отдельном планировщике обработки видео. */
-@Scheduled(fixedDelayString = "${video-proof.processing.dispatch-interval}",
-        scheduler = "videoDispatchScheduler")
-public void dispatch() {
-    int available = videoJobPublisher.availableCapacity();
-    if (available == 0) {
-        return;
-    }
-
-    List<UUID> jobIds = videoProcessingTransactions.reserveForDispatch(available);
-    for (UUID jobId : jobIds) {
-        videoJobPublisher.publish(jobId);
-    }
-}
-```
-
-`reserveForDispatch` сдвигает срок следующей отправки и заканчивает транзакцию до сетевого вызова. В `VideoJobPublisher` для каждого ID формируем [сообщение v1](spec.md#внутреннее-сообщение-rabbitmq-v1).
-
-Выделить отдельное расписание публикаций с одним активным проходом без накопления партий. У [планировщика 029](../../services/video-proof-service/src/main/resources/application.yaml) два потока, один уже может ожидать последовательных RPC [восстановления разрешения](../../services/video-proof-service/src/main/java/io/github/returnaction/fitness/videoproof/submission/scheduler/UploadAuthorizationRecoveryJob.java). При добавлении именованного планировщика сохранить назначение и размер общего планировщика 029. Ограничить ожидание канала, отправку и confirm по отдельности. Зависшая публикация не задерживает продления, обработку просрочки, проверки доступности и задачи 029. Не выполнять GET в потоке таймера.
-
-```java
-/** Идентификатор задачи, которую должен прочитать обработчик. */
-public record VideoJobMessage(UUID jobId) {}
-```
-
-```java
-/** Отправляет ID и проверяет, попала ли публикация в очередь. */
-public void publish(UUID jobId) {
-    Message message = toPersistentJson(new VideoJobMessage(jobId));
-    CorrelationData confirmation = new CorrelationData();
-
-    rabbitTemplate.send("", "video.processing", message, confirmation);
-    verifyPublication(confirmation);
-}
-```
-
-Пустая строка обозначает [стандартный обменник](https://www.rabbitmq.com/docs/exchanges#default-exchange). `toPersistentJson` задаёт UTF-8, `application/json`, тип `video.processing.v1` и постоянную доставку. `verifyPublication` ждёт [подтверждение публикации](https://docs.spring.io/spring-amqp/reference/amqp/template.html) с таймаутом и проверяет отсутствие возврата сообщения. Без маршрута даже положительное подтверждение брокера не доказывает доставку в очередь. При сбое сохраняется назначенный в БД срок повтора, счётчик сборок остаётся прежним.
-
-#### 3. Принять сообщение и подтвердить доставку
-
-В `VideoJobListener` видны две разные вещи. `jobId` указывает на строку PostgreSQL, а `deliveryTag` обозначает доставку на текущем канале RabbitMQ. При повторной доставке задачи её `jobId` остаётся прежним.
-
-```java
-/** Подтверждает доставку после надёжного сохранения исхода обработки. */
-@RabbitListener(
-        queues = "video.processing",
-        concurrency = "${video-proof.processing.concurrency}",
-        ackMode = "MANUAL")
-public void receive(Message message, Channel channel) throws IOException {
-    VideoJobMessage job = readAndValidate(message);
-    videoProcessingService.process(job.jobId());
-
-    long deliveryTag = message.getMessageProperties().getDeliveryTag();
-    channel.basicAck(deliveryTag, false);
-}
-```
-
-В [ручном режиме Spring AMQP](https://docs.spring.io/spring-amqp/reference/amqp/receiving-messages/async-annotation-driven/enable.html) `false` означает подтверждение только этой доставки. `readAndValidate` проверяет заголовки и тело до запуска сервиса. В примере показан путь до ACK. Неверное сообщение отклоняем отдельно. При потере связи с БД и неизвестном результате записи до ACK не доходим. Поэтому подтверждение нельзя помещать в `finally`.
-
-#### 4. Собрать видео или принять уже сохранённое
-
-В `VideoProcessingService` по именам методов виден порядок действий. Внешней транзакции на `process` нет.
-
-```java
-/** Обрабатывает доступную задачу или завершает обработку безопасного дубля. */
-public void process(UUID jobId) {
-    Optional<ProcessingRun> claimed = videoProcessingTransactions.claim(jobId);
-    if (claimed.isEmpty()) {
-        return;
-    }
-
-    ProcessingRun run = claimed.get();
-    try (LeaseRenewal renewal = startLeaseRenewal(run)) {
-        VerifiedPlayback playback = videoFileStorage.findVerifiedPlayback(run)
-                .orElseGet(() -> assembleAndUpload(run));
-        videoProcessingTransactions.complete(run, playback);
-    }
-}
-
-/** Проверяет исходники и загружает готовый MP4 в закрытый бакет. */
-private VerifiedPlayback assembleAndUpload(ProcessingRun run) {
-    VideoSource source = videoProcessingTransactions.loadSource(run);
-    try (VideoWorkspace workspace = openWorkspace(run, source)) {
-        videoFileStorage.downloadAndVerify(source, workspace);
-        mp4Assembler.verifySource(source, workspace);
-        mp4Assembler.assemble(workspace);
-        mp4Assembler.verifyPlayback(source, workspace);
-        return videoFileStorage.uploadAndVerify(run, workspace);
-    }
-}
-```
-
-- `claim` в короткой транзакции переводит задачу в `RUNNING`. Пустой результат допустим только для известной задачи, которую уже обрабатывают, отложили или завершили. Неизвестный ID разбираем отдельно.
-- На первом запуске искать предыдущие файлы не нужно. При повторе `orElseGet` запускает сборку только после проверки всех кандидатов. Таймаут S3 или спорная версия не дают права вернуть пустой результат.
-- `LeaseRenewal` и `VideoWorkspace` иллюстрируют освобождение ресурсов через `AutoCloseable`. Первый останавливает продление при выходе, второй освобождает диск. При потере владения останавливаем процессы и не начинаем новый PUT.
-- `downloadAndVerify` записывает init и части по порядку в `source.mp4`. В [команде FFmpeg](#проверка-записи) параметр `-c copy` переносит звук и видео без повторного сжатия. Для вызова из Java передаём аргументы по отдельности через `ProcessBuilder` в [изолированном окружении](#расход-ресурсов-и-изоляция).
-- Ветви ошибок в эскизе опущены. Временная ошибка допускает ACK только после сохранения повтора, блокировки или пути [завершающей сверки](#последний-запуск). При неизвестном исходе commit нужно перечитать результат.
-
-#### 5. Сохранить результат и завершить задачу
-
-Последний вызов идёт в отдельный Spring-компонент `VideoProcessingTransactions`. Ниже показано завершение действующим владельцем `RUNNING`. Для `RECONCILING` действует отдельное правило.
-
-```java
-/** Регистрирует проверенный MP4 и завершает задачу в одной транзакции. */
-@Transactional
-public void complete(ProcessingRun run, VerifiedPlayback playback) {
-    VideoProcessingJobEntity job = videoProcessingJobRepo
-            .findByIdForUpdate(run.jobId())
-            .orElseThrow();
-
-    Instant now = videoProcessingJobRepo.currentDatabaseTime();
-    job.requireActiveOwner(run.attemptNumber(), now);
-
-    VideoAssetEntity asset = VideoAssetEntity.create(job.getSubmissionId(), playback, now);
-    videoAssetRepo.save(asset);
-    job.markSucceeded(now);
-}
-```
-
-Время читаем после ожидания блокировки. Так старый обработчик не примет файл после истечения своего срока. JPA сохранит изменения загруженной сущности задачи в той же транзакции, что и новый результат. Если после commit процесс остановится до ACK, повторная доставка увидит `SUCCEEDED`. У Бори останется одна строка результата `900` без повторной сборки.
+| Video Proof | Создаёт задачу при успешной доставке, выполняет её в фоне и сохраняет результат. Владеет всеми затронутыми таблицами. |
+| Сервер | Одна рабочая очередь, изолированные FFmpeg и FFprobe, временный каталог, закрытый бакет результатов. |
+| Flutter, Gateway, Challenge | Без изменений. Состояние сборки остаётся в БД Video Proof. |
 
 ## Данные и миграции
 
@@ -254,393 +36,144 @@ public void complete(ProcessingRun run, VerifiedPlayback playback) {
 | [video_processing_jobs](spec.md#video_processing_jobs) | Новая таблица. Задачи, расписание, владение и ошибки. |
 | [video_assets](spec.md#video_assets) | Новая таблица. Единственный результат и время первой готовности MP4. |
 
-Добавить следующий свободный changeset Liquibase с русскими комментариями. Старый changeset не редактировать. Все ограничения и правила индексации заданы в [спецификации](spec.md#данные-и-конфиденциальность). Проверить чистую базу, повторный запуск и обновление с данными 029. Показать план запроса диспетчера на типичном объёме. Не добавлять индексы без обоснования и согласования.
+Добавить следующий свободный changeset Liquibase с русскими комментариями. Старый changeset не редактировать. Все ограничения и правила индексации заданы в [спецификации](spec.md#данные-и-конфиденциальность). Проверить чистую базу, повторный запуск и обновление с данными 029.
+Синхронизировать [проверку схемы](../../services/video-proof-service/src/test/java/io/github/returnaction/fitness/videoproof/VideoProofSchemaTest.java)
+и [перечень столбцов](../../services/video-proof-service/src/test/resources/migration/columns.txt).
 
-**Что поменять вместе с миграцией (V01)**
+**Где создать задачу.** В [PartConfirmationTransactions](../../services/video-proof-service/src/main/java/io/github/returnaction/fitness/videoproof/upload/service/PartConfirmationTransactions.java)
+оба метода `saveClient` и `saveBackground` вызывают общий `save`.
+Только при первом переходе в `UPLOADED` после успешного `finishAttempt` вставить `PENDING`
+в той же транзакции. Сохранить проверки и порядок блокировок 029.
+Ошибка вставки откатывает подтверждение. Сеть и FFmpeg работают вне транзакций.
 
-1. Подключить файл в [master](../../services/video-proof-service/src/main/resources/db/changelog/db.changelog-master.yaml). В [columns.txt](../../services/video-proof-service/src/test/resources/migration/columns.txt) добавить 19 строк с типами и признаками NULL. На базе 001 ожидаем 86 + 19 = 105 столбцов.
-2. В [VideoProofSchemaTest](../../services/video-proof-service/src/test/java/io/github/returnaction/fitness/videoproof/VideoProofSchemaTest.java) сверить ожидание `19|7|11|1|0` → `23|9|13|1|0` (все индексы, PK, UNIQUE, частичные уникальные, неуникальные). Причина — два новых PK и два UNIQUE. Если база 029 изменилась, пересчитать от фактической схемы.
-3. Расширить [проверку ограничений](../../services/video-proof-service/src/test/resources/migration/verify-video-proof.sql) для обеих таблиц. Сохранить проверки старых таблиц, комментариев и повторного запуска.
-4. Для проверки обновления отдельно применить только 001, создать данные через сценарий 029 от попытки до закреплённых версий, затем применить новый master дважды. Сравнить историю, состояния, манифест, даты, ключи, версии и хеши. Существующий тест повторного запуска после применения всего master не охватывает этот переход. Проверить явно заполнение и отсутствие дат и кода по состояниям. В [PostgreSQL](https://www.postgresql.org/docs/17/ddl-constraints.html) выражение CHECK с результатом NULL само по себе строку не отклоняет.
-
-### Как прочитать части без запроса на каждый фрагмент
-
-После захвата, когда нужна сборка, выполнить два запроса в короткой транзакции только для чтения. Передача уже `UPLOADED`, попытка `COMPLETED`, состав неизменяем по 029. Брать `submissionId` из задачи. Ограничить выдачу до материализации в JVM. В первом запросе вернуть размер манифеста и его байты только в пределах лимита. Во втором выбрать максимум `max-media-parts + 2` строк (init, допустимые медиа и одна лишняя строка для обнаружения превышения).
-
-```sql
-SELECT a.id AS attempt_id, octet_length(a.signed_manifest) AS manifest_bytes,
-       CASE WHEN octet_length(a.signed_manifest) <= :maxManifestBytes
-            THEN a.signed_manifest END AS signed_manifest,
-       a.capture_settings, a.max_duration_seconds, a.fragment_duration_seconds
-FROM video_submissions s
-JOIN video_capture_attempts a ON a.id = s.capture_attempt_id
-WHERE s.id = :submissionId;
-
-SELECT c.part_number, c.commitment_hash, c.duration_ms,
-       c.size_bytes AS expected_bytes, c.sha256 AS expected_sha256,
-       p.bucket, p.object_key, p.object_version, p.size_bytes AS stored_bytes, p.sha256 AS stored_sha256
-FROM video_submissions s
-JOIN capture_commitments c ON c.attempt_id = s.capture_attempt_id
-LEFT JOIN video_parts p ON p.submission_id = s.id AND p.part_number = c.part_number
-WHERE s.id = :submissionId
-ORDER BY c.part_number
-LIMIT :rowLimit;
-```
-
-До разбора `BYTEA` отличить превышение лимита от отсутствия манифеста. Использовать формат сохранения 029 и ограниченный разбор массива. Сравнить `attemptId` с `a.id`, все пары `partNumber / commitmentHash` с `c.part_number / c.commitment_hash` и `lastCommitmentHash` с последней парой. Проверить количество медиа, сумму длительностей, сумму размеров с init и соответствие `video_parts` по размеру и SHA-256. Суммы считать с контролем переполнения. Подписи уже проверены в 029.
-
-[CaptureFinishTransactions](../../services/video-proof-service/src/main/java/io/github/returnaction/fitness/videoproof/capture/service/CaptureFinishTransactions.java) сохраняет JSON всего `FinishCaptureRequest`. Читать вложенный `manifest` по примеру [CaptureFinishService](../../services/video-proof-service/src/main/java/io/github/returnaction/fitness/videoproof/capture/service/CaptureFinishService.java). Восстановить `maxDurationSeconds` и `fragmentDurationSeconds` из отдельных столбцов по [VideoCaptureAttemptRepository](../../services/video-proof-service/src/main/java/io/github/returnaction/fitness/videoproof/capture/repository/VideoCaptureAttemptRepository.java). Сопоставление пар и сумм совместить с правилами [CaptureManifestValidator](../../services/video-proof-service/src/main/java/io/github/returnaction/fitness/videoproof/capture/service/CaptureManifestValidator.java), сохранив отдельные причины ошибок обработки. Для V06 использовать реальные данные после `seal()`.
-
-Для 43 секунд из примера нужны один заголовок и шесть строк от −1 до 4. `LEFT JOIN` оставляет пропущенную версию видимой. До скачивания сверить бакет и ключ с назначением 029. Не выбирать произвольные объекты по префиксу. Отсутствие строки или несовпадение данных в неизменяемом составе — `SOURCE_MISMATCH`. Недоступность БД обрабатываем отдельно.
-
-В V06 измерить SQL отдельно для чтения состава на короткой и предельной записи. Ожидание — два SELECT независимо от числа частей. Захват, продления и фиксацию измерять отдельно. Для успешного завершения ожидаем блокировку одной задачи, проверку времени, одну вставку результата и одно обновление задачи. Проверить фактический SQL и откат при ошибке фиксации по образцу [DeviceRegistrationTransactionsIntegrationTest](../../services/video-proof-service/src/test/java/io/github/returnaction/fitness/videoproof/device/DeviceRegistrationTransactionsIntegrationTest.java).
-
-Прогноз успешного пути без повторов и продлений — 3 SQL на захват (блокировка, время, UPDATE), 2 на состав, 4 на завершение (блокировка, время, INSERT, UPDATE). Резервирование партии считать отдельно, ориентир — один CTE с `UPDATE … RETURNING` по [VideoSubmissionRepository.claim](../../services/video-proof-service/src/main/java/io/github/returnaction/fitness/videoproof/submission/repository/VideoSubmissionRepository.java). Для новой сущности проверить отсутствие лишнего SELECT при `save` с заполненным UUID. Подходит `@GeneratedValue(strategy = GenerationType.UUID)` по примеру [регистрации](../../services/video-proof-service/src/main/java/io/github/returnaction/fitness/videoproof/device/entity/DeviceRegistrationChallengeEntity.java). [Spring Data JPA](https://docs.spring.io/spring-data/jpa/reference/jpa/entity-persistence.html) различает persist и merge по признакам новой сущности.
-
-**Проба SQL при подготовке 031.** Для прежней проекции без хеша описания на отдельной временной PostgreSQL 17 со схемой 001 и синтетическими данными части добавлены в обратном порядке. Запросы вернули один заголовок и номера `[-1, 0, 1, 2, 3, 4]`. После удаления тестовой строки 2 в выдаче остался номер 2 с пустой версией. Это проверка запросов и формы результата. Обновлённые запросы, проекцию JPA, подписи, миграцию 031 и работу с S3 предстоит проверить отдельно.
-
-### Переход между версиями
-
-Сначала применить миграцию и обновить все экземпляры, которые завершают загрузки. Отключение обработки останавливает подбор и получение сообщений. Создание задач при завершении 029 сохраняется.
-
-После обновления всех писателей при первом включении и после возврата с 029 сверить `UPLOADED` партиями в порядке `id` с продолжением от последнего ID. Если нет задачи и результата, создать `PENDING` с `ON CONFLICT (submission_id) DO NOTHING`. Сбой прохода допускает повтор с начала. Существующую задачу любого состояния не менять. Результат без задачи — сигнал о нарушении целостности, повторную сборку не запускать. Не опрашивать всю историю постоянно.
-
-**Откат.** Остановить диспетчер и приём новых сообщений. Дать активному запуску завершиться в пределах таймаута, иначе остановить дочерние процессы. Сохранить таблицы, объекты и очередь. Версия 029 сможет продолжать загрузки. После возврата 031 выполнить сверку пропущенных передач. Удаление заполненных таблиц не является частью отката приложения.
+**Переход с 029.** После обновления сервиса один раз добавить пропущенные задачи
+для ранее загруженных записей без задачи и результата. Использовать
+`ON CONFLICT (submission_id) DO NOTHING`. Повторный проход безопасен.
+При откате остановить обработчик, сохранить таблицы и файлы. После возврата повторить проход.
 
 ## Контракты и взаимодействия
 
-| Направление | Договорённость |
-| --- | --- |
-| Телефон → Gateway → Video Proof | [Действующий HTTP v1](spec.md#телефон-и-сервисы). Новый результат недоступен через ответ о доставке. |
-| Video Proof → RabbitMQ → Video Proof | [Два типа служебных сообщений v1](spec.md#внутреннее-сообщение-rabbitmq-v1). Файлы остаются в S3. |
-| Video Proof → S3 | Чтение конкретной версии, условное создание нового объекта и [проверка результата](#запись-и-восстановление-в-s3). |
+[HTTP v1](spec.md#телефон-и-сервисы) остаётся прежним. Внутренний контракт один —
+[сообщение с jobId](spec.md#внутреннее-сообщение-rabbitmq-v1).
+Права отправки и чтения очереди есть только у Video Proof.
 
 ### Доставка задач
 
-Один узел RabbitMQ с постоянным диском, отдельный vhost, две durable classic очереди без auto-delete и TTL. `video.processing` принимает задания, `video.processing.dlq` — только безопасные сигналы сервиса. Маршрут через стандартный обменник по имени очереди. Ограничить учётную запись приложения нужными операциями, права оператора — чтением сигналов. Закрыть внешний доступ. На удалённом соединении использовать TLS с проверкой сервера.
+1. Диспетчер выбирает ожидающие задачи с наступившим `next_dispatch_at`, сдвигает срок
+   следующей отправки и после фиксации отправляет ID в устойчивую очередь `video.processing`.
+   Проверяет подтверждение публикации и возврат недоставленного сообщения.
+   Если брокер недоступен или сообщение потеряно, срок наступит снова. Доставка 029 продолжается.
+2. Один потребитель берёт по одному сообщению (`prefetch=1`). Под блокировкой строки
+   проверяет состояние и `next_attempt_at` по времени БД. Для `RECONCILING`
+   выполняет [последнюю сверку](#последний-запуск) без смены номера запуска. Для нового запуска ставит
+   `RUNNING`, увеличивает `attempt_count`, задаёт `lease_until` и очищает поля ожидания.
+   Повторы до срока, активные и завершённые задачи пропускает. Неверный формат или неизвестный
+   ID отклоняет без возврата. Ошибка чтения БД не означает неизвестный ID.
+3. Подтверждает сообщение после фиксации результата, дальнейшего шага или проверки дубля.
+   Сбой между записью и подтверждением безопасен. Если потеряна БД, оставить сообщение
+   неподтверждённым и восстановить соединение. Отдельных сообщений об ошибках нет.
 
-Один узел не обеспечивает отказоустойчивость [проекта из трёх узлов](../../system-design/architecture/messaging/13-rabbitmq-video-jobs-draft.md). После потери очереди восстановить её конфигурацию и повторить уведомления по БД.
-
-Для одного сервера возможен прямой подбор из PostgreSQL с `SKIP LOCKED`. Он убирает публикации, подтверждения и эксплуатацию брокера, но меняет согласованный транспорт. В 031 оставляем RabbitMQ. Для classic при [RabbitMQ 4.3 и выше](https://www.rabbitmq.com/docs/consumers#acknowledgement-timeout) брокерный таймаут ACK недоступен. Контролировать зависание на стороне обработчика независимо от соединения. До T002.3 в T001.3 зафиксировать проверенную версию образа и параметры. Замена на [quorum](https://www.rabbitmq.com/docs/quorum-queues) потребует проверки повторной доставки и возможного превышения `max-length` при `reject-publish`.
-
-1. Раздельно ограничить партии обычных задач, просроченных владельцев, [завершающих сверок](#последний-запуск) и сигналов. В короткой транзакции выбрать наступившие сроки `next_dispatch_at` по времени БД, затем ID, с `FOR UPDATE SKIP LOCKED`. Для публикации допустимы только `PENDING`, наступившие `RETRY_WAIT` или отдельно `BLOCKED`. Сдвинуть срок на `redispatch-after` до освобождения блокировки. Истечение `lease_until` проверять отдельно.
-2. После commit публиковать постоянные сообщения с подтверждениями брокера и `mandatory=true`. Положительный ответ без возврата сообщения означает попадание в очередь. Возврат, отрицательный ответ, потеря связи и таймаут оставляют задачу для последующей отправки. Не увеличивать `attempt_count`.
-3. До резервирования обычных задач запросить число готовых сообщений. При ошибке не резервировать. Выбрать не больше `max(0, batch-size − ready)`. Для основной очереди задать предел готовых сообщений `batch-size` и `overflow=reject-publish`, для очереди разбора отдельный конечный предел с таким же отказом. На отказе не выбрасывать старые сообщения. Потеря подтверждения допускает дубль. Пока нет захвата, срок повторной отправки остаётся в БД. Поздний ответ по основной очереди состояние задачи не меняет.
-4. Для `BLOCKED` в той же транзакции, что и код ошибки, назначить время отправки сигнала. После подтверждения публикации сигнала в DLQ обнулить `next_dispatch_at` только у той же заблокированной задачи с тем же зарезервированным сроком. Дубликат сигнала допустим. Оператор всегда может найти все `BLOCKED` в БД.
-
-Отдельный журнал исходящих сообщений для этого внутреннего сигнала не нужен. Роль сохранённого поручения выполняет строка задачи. Будущее событие для другого сервиса потребует своего контракта и надёжной публикации вместе с результатом.
-
-Число сообщений в очереди приблизительное, особенно при нескольких диспетчерах. Решение о запуске принимает только БД. Если обработчик остановлен на 20 минут, заполненную очередь не нужно каждые пять минут пополнять теми же ID. После восстановления потерянной очереди диспетчер снова отправляет задачи, у которых наступил срок публикации.
-
-**Сигналы после потери брокера.** Подтверждение публикации завершает обязательство отправителя. Если диск потерян до чтения DLQ, искать все `BLOCKED`, включая строки с пустым `next_dispatch_at`, по данным PostgreSQL. Восстановить очереди, сверить список с оповещениями и повторить отсутствующие оповещения по `jobId` по инструкции оператора. Не менять номер запуска и состояние для восстановления уведомления. Отдельно проверить перезапуск с сохранённым диском и полную потерю очередей.
-
-### Пауза при общем сбое S3
-
-До первого захвата и после рестарта сверить сохранённые причины паузы, проверить изоляцию, диск, контрольные объекты и условный PUT пробы. Для исходников проверять GET закреплённой версии. Для результатов проверить историю полного контрольного ключа, HEAD с запрошенной суммой и GET точной версии под ролью обработчика. Проверить также резервный путь расчёта хеша при отсутствии суммы. Права на [историю](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectVersions.html) и [конкретную версию](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObject.html) различаются. Обычный GET текущего объекта их не подтверждает.
-
-При общей ошибке остановить новые захваты и пополнение основной очереди. Сохранить работу API, продление, обработку просроченных владельцев и отправку сигналов. Уже начатый запуск учитывается. Доставленное до захвата сообщение вернуть один раз при остановке канала, исключить немедленный цикл доставки.
-
-| Причина | Как продолжить |
-| --- | --- |
-| Общий отказ endpoint, истории, чтения точной версии или проверки целостности | Раз в `redispatch-after` вне транзакции проверять отказавшую операцию той же ролью по эталонной версии. При недоступности операции, необходимой для проверки результатов, заморозить [сверку](#последний-запуск). Отказ только исходного бакета не запрещает чтение готового MP4. |
-| Сетевой отказ PUT или общая недоступность записи | Проверять условный PUT не чаще раза в `redispatch-after`. Пока результаты читаются, продолжать завершающие сверки. Один успешный HEAD не снимает паузу записи. |
-| Подтверждена нехватка ёмкости | Отдельная причина паузы. Успех небольшой пробы не даёт разрешения на захват. См. предложение ниже и V20. |
-| Запрет доступа | Сигнал оператору. При общем запрете на `playback/` остановить новые сборки до подтверждения прав для той же роли и операции в целевом префиксе. Проверка чтения или записи вне этого префикса не снимает запрет. Изолированный отказ по ключу требует разбора. |
-| Отсутствует конкретная часть, не совпал хеш или возник конфликт условного PUT | Проверить конкретную версию по [правилам S3](#запись-и-восстановление-в-s3). Эти случаи сами по себе не останавливают очередь. |
-
-Для проверки записи при старте и после общего отказа использовать один условный PUT одного байта без данных игрока по уникальному ключу `playback/health/{uuid}`. Использовать ту же роль, политику, условия записи и шифрование, что для видео. Не давать контрольному пути исключение из запрета. При сбое повторять пробу не чаще раза в `redispatch-after`. Объекты проб не соответствуют ключам видео. Ограничить накопление их версий политикой провайдера только для `playback/health/`. Проверить отсутствие влияния на исходники и MP4. У приложения нет прав удаления.
-
-**Ёмкость S3, предложение C для согласования.** После подтверждённого отказа по объёму сохранить причину, требуемые байты неудавшегося PUT и время до повторного открытия приёма, включая рестарт. На одном сервере возможен защищённый постоянный файл состояния на выделенном томе вне рабочих каталогов с атомарной заменой. В T001.1 определить способ сохранения и проверить сбой между отказом и фиксацией паузы. При недоступном или повреждённом состоянии не разрешать захват до проверки. Не выводить доступный объём из общего HTTP-кода 403 или 5xx.
-
-При достоверной актуальной квоте проверять достаточность места для требуемого размера с учётом уже зарезервированных записей. Если провайдер не даёт такой гарантии, оператор подтверждает освобождение места по отдельной процедуре без доступа к видео и изменения задач. После подтверждения повторить проверки операций. При нескольких причинах паузы снимать каждую отдельно. Для других общих сбоев продолжать автоматически после восстановления. Во время паузы записи разрешены сверки результатов при исправном чтении. Длительная пауза видна оператору.
-
-### Владение задачей
-
-Срок владения — время, до которого запуск может сохранить результат. Для сравнения времени брать часы PostgreSQL после ожидания блокировки строки. Транзакции не охватывают обращения к RabbitMQ, S3 и запуск программ.
-
-- Заблокировать строку по ID, затем получить `clock_timestamp()` отдельным запросом PostgreSQL. Время на входе в метод может устареть за время ожидания. При `now == lease_until` предыдущий запуск уже утратил право записи. При `now == next_attempt_at` повтор уже разрешён.
-- Под блокировкой строки допустить `PENDING` либо `RETRY_WAIT` с наступившим `next_attempt_at`. Проверять именно срок обработки, поскольку резервирование публикации уже передвинуло `next_dispatch_at`. Увеличить `attempt_count` на один, записать `RUNNING`, `lease_until`, очистить обе даты планирования. Запомнить номер запуска.
-- Продление срока, запись ошибки и принятие файла разрешены только при совпадении ID, `RUNNING`, номера запуска и `lease_until > now`. При утрате права прервать работу. Действия старого запуска не меняют новую попытку. Продление ограничено общим таймаутом процесса.
-- При временной ошибке до пятого запуска записать `RETRY_WAIT`, код и обе даты на срок очередного повтора (1, 2, 4, 8 минут соответственно от решения в БД). Освободить владение. Для просроченного `RUNNING` под блокировкой повторно сверить состояние, номер и истечение срока. При продлении ничего не менять. Иначе действовать как при временной ошибке или [последнем запуске](#последний-запуск).
-- Подтверждение результата — одна транзакция с повторной проверкой владельца. Сохранить `video_assets` и `SUCCEEDED`, очистить срок владения, расписание и код ошибки. Потеря права или конфликт откатывают транзакцию целиком. При неизвестном исходе commit перечитать задачу и результат. Время первой готовности неизменно.
-
-**Продление во время сборки.** Не выполнять продление в потоке, который ждёт FFmpeg или подтверждения RabbitMQ. Для каждого активного запуска планировать короткие вызовы `renew` через Spring-компонент. Не ставить их за долгой сверкой S3 в общем планировщике. После окончания запуска отменить продление в `finally`. Опоздавший вызов проверяет тот же номер запуска. Если право потеряно, прервать процесс и не начинать новый PUT. Уже отправленный PUT мог завершиться в S3, поэтому итог всё равно защищён повторной проверкой владельца в БД.
-
-### Последний запуск
-
-При определённой пятой неудаче без возможного результата записать `BLOCKED`. При потере ответа PUT, невозможности проверить предыдущие кандидаты или истечении владения пятого запуска атомарно перевести задачу в `RECONCILING`. Записать код, остаток 900 000 мс, `next_dispatch_at` на текущее время и очистить владение. Если исход commit неизвестен, сначала перечитать итог. При падении до перехода сработает подбор просроченного `RUNNING`.
-
-1. Для завершающей сверки выделить одно место из общего лимита. Приостановить получение сообщений одним потребителем и дождаться завершения его текущей работы без блокировки планировщика. Остальные потребители продолжают работу. На экземпляре выполнять не больше одной завершающей сверки одновременно. Только после занятия места выбрать одну наступившую сверку, сдвинуть `next_dispatch_at` на `redispatch-after` и передать её исполнителю. Не резервировать новые сверки, пока место занято, даже если этот срок истёк. Очередь работ в памяти не нужна. Не занимать поток планировщика на GET. Чередовать готовые сверки и обычные задачи. Для сверки проверять только ключи 5…1, без нового захвата, продления, FFmpeg и PUT видео.
-2. Если найдена пригодная версия, сразу принять. Если проверены все ключи, пригодного нет и история неоднозначна, применить `VERSION_AMBIGUOUS` по [правилу восстановления](spec.md#восстановление-после-сбоя). В остальных случаях учитывать возможное позднее завершение PUT. Назначать следующую сверку через `redispatch-after` или раньше на границе остатка. При общем сбое чтения результатов оставить остаток прежним. Выполнять одну пробу доступности на бакет независимо от числа задач.
-3. Время считать между двумя последовательными наблюдениями доступности чтения для задачи по монотонным часам процесса, не больше одного запланированного интервала за шаг. Первое наблюдение, первое после рестарта или общей аварии задаёт новую точку отсчёта. Неподтверждённый промежуток не вычитать. Сохранённые 5 израсходованных минут оставляют 10 после 30 минут аварии. При достижении границы выполнить последнюю проверку. Недоступность общего чтения снова приостанавливает отсчёт. Если при доступном чтении не удалось подтвердить версию и нет оснований для `VERSION_AMBIGUOUS`, записать `BLOCKED / RECOVERY_UNCONFIRMED`. Поздний объект после блокировки остаётся для разбора.
-4. Для каждой записи итога или остатка заблокировать строку. Требовать `RECONCILING`, номер 5 и совпадение зарезервированного `next_dispatch_at`. При несовпадении ничего не менять. При продолжении сохранить остаток и дату следующей проверки. При успехе вставить результат вместе с `SUCCEEDED`, очистить дату и код. При блокировке назначить отправку сигнала. При обоих терминальных исходах очистить остаток. Сбой до commit сохраняет предыдущий остаток и срок повторной проверки. Обычный просроченный владелец не может записать этот итог. Всегда освобождать место. Если общей паузы нет, возобновить приостановленного потребителя.
-
-**Пример задержки.** При N=1 и обычных работах по 14 минут возможны наблюдения в 12:00, 12:14, 12:28 и 12:42. При интервале 5 минут засчитывается три раза по 5 минут. 15 минут бюджета занимают 42 минуты по часам. Частые рестарты могут постоянно сбрасывать первую точку наблюдения. Контролировать возраст и отсутствие прогресса отдельно, без автоматического отказа по возрасту. При потере ответа commit заново читать состояние, срок и остаток с основного узла. Не вычитать один интервал повторно.
-
-### Подтверждения и ошибки
-
-Использовать ручное подтверждение получения (ACK). Различать его с подтверждением публикации. Один поток слушателя выполняет один вызов обработки целиком. Число неподтверждённых сообщений на потребителя (`prefetch`) — 1.
-
-**Как уступить место сверке.** Вариант для T001.3 — один независимо останавливаемый контейнер с одним потребителем, при N>1 второй с N−1 потребителями. В показанном выше эскизе `concurrency=N` иллюстрирует обычную обработку. При разделении не создавать дополнительно слушатель с N потребителями. [SimpleMessageListenerContainer](https://github.com/spring-projects/spring-amqp/blob/v4.1.2/spring-rabbit/src/main/java/org/springframework/amqp/rabbit/listener/SimpleMessageListenerContainer.java#L174-L176) требует минимум одного потребителя в работающем контейнере. Остановка контейнера с [таймаутом по умолчанию 5 с](https://docs.spring.io/spring-amqp/reference/4.1/amqp/containerAttributes.html) может закрыть канал при продолжающейся работе.
-
-Сначала запретить новые доставки выделенному потребителю, дождаться выхода активного вызова и остановки его процессов, затем передать место сверке. Учитывать занятость до фактического завершения и при потере канала. При зависании отдельный контроль времени прекращает продление, отменяет ввод-вывод и группу процессов, закрывает проблемный канал и восстанавливает потребителя после освобождения места. Если завершение подтвердить нельзя, сохранить паузу и оповестить оператора. Не блокировать поток расписания. Восстановление после потери соединения не должно самовольно возобновлять остановленный приём.
-
-| Что видит слушатель | Решение |
-| --- | --- |
-| Результат зафиксирован или уже существовал | ACK после commit или подтверждённого чтения. |
-| Задача занята, находится на завершающей сверке, ожидает повтора или уже заблокирована | ACK для дубля. Восстановление владельца, расписание и служебный сигнал обеспечены БД. |
-| Временная ошибка S3, диска или таймаут рабочего процесса | ACK после записи повтора или `BLOCKED`. При потерянном ответе последней записи — только после подтверждения сохранённого пути завершающей сверки. |
-| Непригодный исходник или воспроизводимый дефект медиа | Сохранить `BLOCKED` и код, например `SOURCE_MISMATCH`, `AUDIO_MISSING`, `TIMELINE_INVALID`. Затем ACK. |
-| Нет связи с PostgreSQL или неизвестен итог транзакции | Не подтверждать вслепую. Приостановить получение с задержкой, закрыть канал для повторной доставки. После восстановления перечитать состояние. |
-| Неверный формат, версия или неизвестный ID при доступной основной БД | Отклонить без повторной постановки и без переноса недоверенного тела. Считать по безопасному коду, оповестить оператора. |
-
-Ограничить размер сообщения на входе до разбора. Для v1 принимать до 1 КиБ, проверять тип, content type, UTF-8 и единственный `jobId` UUID без дублей полей. Использовать фиксированный формат без десериализации классов по заголовкам. Не журналировать тело и заголовки. Сигнал `BLOCKED` создаёт сам Video Proof по строке БД. Такой сигнал можно восстановить при недоступности очереди разбора.
+Для небольшого стенда достаточно ограничить очередь ожидающих сообщений
+с отказом новой публикации при заполнении. При повторном подборе начинать с самых ранних
+сроков. Повтор публикации не расходует попытку сборки.
 
 ## Надёжность и безопасность
 
-### Проверка записи
+### Сборка и проверка
 
-1. **Комплект.** Получить данные передачи и [подписанного манифеста](../029-task-camera/spec.md#подписанный-манифест) через существующую модель 029. Сопоставить одну попытку, состав, номера и подтверждения. Сначала `init.mp4` с номером −1, затем `0.m4s` … `N−1.m4s` без пропусков. Не считать число частей по таймеру или списку объектов S3. Не повторять авторизацию игрока или регистрацию устройства.
-2. **Исходные байты.** По [контракту 029](../029-task-camera/spec.md#выдача-ссылок) Android расшифровывает части перед отправкой. Ключ устройства серверу не нужен. Потоково читать точные версии из `video_parts`. Сверять фактический размер, конец потока и SHA-256 с `video_parts` и `capture_commitments`. Писать подряд в локальный `source.mp4`, обрывая чтение при превышении длины. Отличать транспортный обрыв от подтверждённого несовпадения объекта.
-3. **Вход.** FFprobe проверяет ровно две дорожки, H.264 и AAC, кодированные размеры по снимку, матрицу поворота и шкалу времени каждой дорожки. FPS и битрейт в 029 целевые. Для профиля Android проверить AAC-LC 48 кГц моно в T001.2. Сравнивать интервалы показа по PTS с учётом длительности пакета и переупорядочивания кадров. Ограничить число разбираемых записей и объём вывода. Полностью декодировать вход с остановкой при ошибке.
-4. **Сборка.** FFmpeg переносит проверенные потоки без перекодирования. Запрещены автоматическое исправление, обрезка и подстановка немого звука. Пример аргументов для локального теста приведён ниже.
-5. **Выход.** Полностью декодировать MP4 и проверить обе дорожки. Сравнить с входом число кадров, параметры изображения, поворот, частоту аудио, длину и взаимное смещение дорожек. Записать `duration_ms` по длительности контейнера результата. Аудиопакеты на границах могут давать небольшую разницу в длительности. Равенство хешей двух контейнеров не требуется.
+1. По передаче получить попытку и [подписанный манифест](../029-task-camera/spec.md#подписанный-манифест).
+   Одним упорядоченным запросом получить части с их подтверждениями. Сверить принадлежность,
+   номера, хеши описаний, количество, суммы размеров и длительностей с манифестом.
+2. Потоково записать `init.mp4` (номер −1) и фрагменты с нуля без пропусков в `source.mp4`.
+   Читать только зафиксированные версии S3, проверять размер и SHA-256 каждой части.
+   При обрыве соединения повторить позже. При подтверждённом несовпадении поставить `BLOCKED`.
+3. Проверить вход и собрать `playback.mp4` без перекодирования. Команда для локальных файлов приведена ниже.
 
-```text
-ffmpeg -nostdin -v error -xerror -n -protocol_whitelist file -f mov -i source.mp4 -map 0:v:0 -map 0:a:0 -c copy -map_metadata -1 -map_metadata:s -1 -map_chapters -1 -movflags +faststart playback.mp4
-```
+   ```text
+   ffmpeg -nostdin -v error -xerror -n -protocol_whitelist file -f mov -i source.mp4 -map 0:v:0 -map 0:a:0 -c copy -map_metadata -1 -map_metadata:s -1 -map_chapters -1 -movflags +faststart playback.mp4
+   ```
 
-**Начальные допуски для стенда.** До 100 мс включительно для расхождения длительностей входа и выхода, разницы начала и конца аудио и видео и необъяснённого промежутка или перекрытия соседних интервалов показа. Конец — PTS последнего пакета плюс его длительность. Сумму `duration_ms` сверять с `totalDurationMs` точно, с длительностью видеодорожки — в пределах 100 мс. [FragmentMuxer](../../apps/mobile/android/app/src/main/kotlin/io/github/returnaction/fitness/mobile/FragmentMuxer.kt) округляет абсолютные границы, поэтому не прибавляем по миллисекунде за часть. Длительности AAC и контейнера измерять отдельно.
+4. Полностью декодировать вход и выход с остановкой при ошибке. Через FFprobe сверить
+   H.264 и AAC, параметры изображения, поворот, число кадров, временные разрывы,
+   длительность и синхронность звука. Начальный допуск по времени 100 мс проверить
+   на Android. Не обрезать запись и не добавлять искусственный звук.
+5. Сохранить файл и проверить его по правилам ниже. Временный каталог конкретного запуска
+   убрать при любом исходе. После рестарта убрать оставшиеся каталоги остановленных запусков.
 
-[T011](../029-task-camera/T011-verification.md) даёт примеры синтетики 23 с через настоящий muxer и поворота Samsung 270°. Для кодированных 1280×720 при таком повороте ожидать отображение 720×1280 без дополнительного отражения. На разрешённой тестовой записи проверить видимый и слышимый хлопок в начале и конце. Нормализация времени каждой дорожки может скрыть исходное смещение. Длинный кадр не равен пропуску интервала. Эти проверки не доказывают подлинность упражнения. Если корректный профиль нарушает допуски, исследовать причину до включения.
+### Сохранение и повтор
 
-На стороне [CaptureEncoder](../../apps/mobile/android/app/src/main/kotlin/io/github/returnaction/fitness/mobile/CaptureEncoder.kt) первые PTS видео и звука обнуляются раздельно. Измерить разницу времени видимого кадра хлопка и звукового пика в начале и конце, изменение этой разницы и отличие результата от входа. Для исследования взять порог 100 мс и контрольный сдвиг 150 мс. Записать погрешность измерения. При смещении в исходной записи передать наблюдение в 029 без автоматической подгонки звука.
+- Бакет результатов отдельный, с шифрованием и версиями. Имя стабильно для всех сохранённых записей.
+  Сервису разрешены чтение исходников, создание и проверка результатов. Запретить удаление
+  и перезапись. Передавать данные по защищённому соединению.
+- Писать `video/mp4` по ключу `playback/{jobId}/{attemptCount}.mp4` с `If-None-Match: *`.
+  Приложить ID передачи, размер, SHA-256 и длительность проверенного файла.
+  Прочитать точную версию и потоково проверить размер и SHA-256.
+- В короткой транзакции заблокировать задачу, проверить `RUNNING`, номер запуска
+  и действующий срок. Вместе записать `video_assets` и `SUCCEEDED`. Просроченный
+  обработчик не может принять результат. При откате БД обе записи остаются без изменений.
+- Перед повторной сборкой проверить ключи предыдущих запусков. Принимать только
+  однозначную версию с совпадающими принадлежностью, размером, хешем и параметрами MP4.
+  Если такая версия есть, завершить задачу без повторного PUT. Не считать отказ доступа
+  или таймаут отсутствием файла. Не перезаписывать неоднозначную версию.
 
-Для всех вызовов FFmpeg и FFprobe ограничить демультиплексор семейством MOV/MP4 и протоколы необходимым локальным доступом. Проверить структуру fMP4 из 029, фактический профиль AVC и отсутствие лишних потоков. [Параметры FFmpeg](https://ffmpeg.org/ffmpeg.html#Advanced-options) для глобальных тегов, потоков и глав независимы. Проверить выход на контрольных тегах, сохранив технические сведения о формате и повороте. По [правилам Android](https://developer.android.com/media/platform/supported-formats#video-streaming) убедиться в порядке `ftyp → moov → первый mdat` и расстоянии между соответствующими по времени данными видео и звука до 500 КБ. `+faststart` переносит индекс дополнительным проходом, перемежение проверять отдельно.
+### Зависание и нехватка места
 
-Измерять полную декодировку входа и выхода раздельно. Первая обнаруживает дефекты записи, вторая проверяет полученный файл. Сокращение одной проверки рассматривать только после сравнения стоимости и обнаружения дефектов на одинаковых примерах с проверкой идентичности закодированных потоков. Обе проверки остаются обязательными для 031.
+**Стартовые значения для проверки.** До 15 минут на запуск, до 60 секунд на операцию S3.
+Отдельный контроль времени останавливает зависшие операции и дочерние процессы,
+освобождает каталог и восстанавливает приём из очереди. Не запускать вторую сборку,
+пока первая занимает рабочее место. После аварии планировщик находит истёкшие
+`RUNNING` и применяет те же [правила повторов](spec.md#бизнес-правила), что при таймауте.
+Перед изменением сверять номер запуска и состояние под блокировкой строки.
 
-### Запись и восстановление в S3
+**SSD около 50 ГБ — весь диск сервера.** Перед скачиванием учесть размер входа,
+место для выходного файла и запас для системы. Если MinIO на том же диске,
+учесть также сохранение копии MP4 до удаления временных файлов.
+Проверять доступное место и ограничить размер рабочих файлов. Ошибка записи на диск
+или явный отказ S3 из-за заполнения дают `NO_SPACE` и обычный отложенный повтор.
+Не удалять данные S3 и не снижать сроки автоматически. При полном отказе БД
+состояние получится обновить только после её восстановления.
 
-На ec4df8c [S3ReadClient](../../services/video-proof-service/src/main/java/io/github/returnaction/fitness/videoproof/upload/storage/S3ReadClient.java) доступен внутри `upload.storage`, привязан к одному бакету и учётной записи, любой ответ кроме 200 преобразует в общий IOException. [S3VersionHistory](../../services/video-proof-service/src/main/java/io/github/returnaction/fitness/videoproof/upload/storage/S3VersionHistory.java) сообщает о неоднозначности через исключение. Для 031 переиспользовать подпись и ограниченный транспорт, сохранив статус HTTP, тип отказа и отдельный результат неоднозначной истории. Разделить настройки ролей для чтения исходников и работы с результатами. Добавить условный PUT и сквозной предельный срок. Сохранить поведение 029 и запрет перехода по перенаправлениям. Проверить регрессию обоих путей.
+### Последний запуск
 
-- В закрытом бакете результатов включить шифрование и версионирование. Только роль обработчика пишет в `playback/`. Запретить удаление, безусловную перезапись и создание маркеров удаления. Исключить автоматическое истечение версий видео. До отправки вычислить размер и SHA-256 проверенного MP4. Один PUT с `If-None-Match: *` по ключу `playback/{jobId}/{attemptCount}.mp4`, без автоматического multipart. Передать серверные метаданные `submission-id`, `size-bytes`, `sha256` в hex и `duration-ms`. Проверить лимит одного PUT у провайдера. Установить `Content-Type: video/mp4`. Для провайдера с поддержкой [ChecksumSHA256](https://docs.aws.amazon.com/AmazonS3/latest/API/API_PutObject.html) передать также штатную контрольную сумму в Base64 отдельно от метаданных hex. Сравнивать байты полного хеша.
-- При успешном ответе проверять выданный version ID. После таймаута, конфликта (включая 409/412) или перезапуска проверять только возможные ключи этой задачи от поздних к ранним. Не повторять PUT по спорному ключу. Для неизвестной версии использовать проверенный в [MinIO 029](../029-task-camera/minio.md) приём — получить историю по полному ключу, учесть пагинацию, отфильтровать точное совпадение. Нужна одна версия с непустым ID, отличным от `null`, без маркеров удаления. Условный PUT защищает текущую версию, историю проверяем отдельно. Несколько версий или маркер требуют разбора, не выбирать последнюю автоматически.
-- Сверить принадлежность передаче, корректность метаданных, точную версию, размер и независимую контрольную сумму **всего объекта**. При отсутствии такой суммы у провайдера читать закреплённую версию потоком и вычислять SHA-256. Поле ETag и метаданные сами по себе не доказывают целостность. После успешной сверки сразу перейти к фиксации без повторной сборки.
-- Доказанное отсутствие объекта позволяет проверить следующий ключ. Отказ доступа (в том числе 403 вместо 404), таймаут и недоступность сервиса не доказывают отсутствие. При временной неопределённости не создавать новый файл, пока не закончена проверка. Если один кандидат повреждён, проверить остальные. При отсутствии пригодного и отсутствии неоднозначности допускается новый ключ в пределах пяти запусков. При неоднозначной истории без пригодного кандидата — `BLOCKED / VERSION_AMBIGUOUS`. Дать роли минимальные права чтения версий, истории для нужного префикса и проверки контрольной суммы. Возможности провайдера и различение ошибок проверить до включения.
-- Завершающая транзакция связывает с передачей только точную проверенную версию. При обрыве связи с БД оставляем объект до сверки. Дополнительная таблица для незавершённых загрузок не требуется. Непринятые версии учитывать в диагностике расхода места. Не запускать автоматическое удаление видео в 031.
+При доказанной ошибке пятого запуска сохранить `BLOCKED` и причину.
+Если ответ на PUT потерян или запуск оборвался, поставить `RECONCILING`.
+Через 15 минут выполнить одну ограниченную по времени сверку существующих версий.
+Подходящий MP4 принять в одной транзакции с проверкой состояния `RECONCILING` и номера 5.
+Иначе поставить `BLOCKED` с причиной, при неизвестном результате — `RECOVERY_UNCONFIRMED`.
+При падении до фиксации повторить только сверку. Шестого запуска FFmpeg и нового PUT нет.
+Поздний файл после блокировки останется закрытым и непринятым.
 
-### Расход ресурсов и изоляция
+### Изоляция
 
-Отдельный процесс сам по себе не ограничивает права FFmpeg. На Linux запускать проверку и сборку под непривилегированным пользователем в изолированном окружении с собственным ограничением CPU, памяти и числа процессов. Разрешить только нужные программы и библиотеки, чтение входа и запись результата в каталог одного запуска. Исключить сеть, доступ к служебным сокетам, секретам и окружению JVM. Не выдавать приложению управление Docker ради запуска FFmpeg. Если изоляция не работает, не запускать обработку пользовательских файлов. Проверить это отдельным тестом.
-
-Использовать фиксированные пути программ, список аргументов без shell и имена файлов сервера. Отводить stdout и stderr одновременно с ограничением буфера. Данные диагностики не должны блокировать процесс. Передать процессу только необходимые переменные. При таймауте, остановке или утрате владения остановить дочерние процессы, дождаться завершения и очистить каталог.
-
-**Бюджет одной записи.** Стартовые настройки стенда ниже ограничивают ресурсы обработчика. Они не меняют правила приёма 029. Пределы включительны. Проверить их на предельной записи в T001.2 до рабочего запуска.
-
-| Ресурс | Предел для первых измерений |
-| --- | --- |
-| `max-manifest-bytes`, `max-media-parts` | 1 МиБ и 1 024 медиачасти плюс init. Ограничить также число элементов при разборе манифеста. |
-| `max-source-bytes` и рабочий каталог | 768 МиБ на исходник. Резерв `2 × сумма байтов + 64 МиБ`, максимум 1 600 МиБ. Результат ограничить остатком резерва. |
-| `min-free-bytes` | После резерва оставить не менее 512 МиБ свободного места для других операций. |
-| Вывод инструментов | Потоковый разбор до 100 000 пакетов и 32 МиБ данных FFprobe на файл. При превышении остановить проверку с `PROCESSING_LIMIT_EXCEEDED`. Неполный вывод нельзя использовать для приёмки. Отбрасывать только избыток диагностики сверх 64 КиБ на поток, продолжая читать поток. |
-
-При 600 с и целевых 2,096 Мбит/с ориентир — 157,2 МБ входа. Для 60 частей по 10 МБ и init до 1 МБ возможны 601 МБ. Число 60 не является ограничением 029. Бюджет считать по подтверждённым байтам. Отдельная запись за пределами профиля получает `BLOCKED / PROCESSING_LIMIT_EXCEEDED` и сигнал. Для превышения лимита манифеста, числа частей или суммы не начинать скачивание исходников. При смене профиля камеры заново проверить достаточность бюджета.
-
-Рабочий каталог уникален для `jobId/attemptCount`. До скачивания проверить два условия.
-
-1. Вмещает ли пустой том за вычетом `min-free-bytes` весь резерв, допускают ли его жёсткие квоты тома и каталога? Если нет, остановить только эту запись с `PROCESSING_LIMIT_EXCEEDED`. Например, на томе 1,5 ГиБ не помещаются 1 264 МиБ для входа 600 МиБ и запас 512 МиБ.
-2. Хватает ли места сейчас с учётом уже занятых ресурсов? Проверку и резервирование выполнять атомарно для всех параллельных сборок экземпляра. Учитывать ещё не израсходованные резервы других запусков, чтобы не выделить одни и те же байты дважды. При успехе ограничить каталог квотой. Если место временно закончилось, в том числе во время сборки, освободить резерв, применить обычное правило повторов и приостановить новые сборки. Проверять нужный объём через `redispatch-after`. После перезапуска сверить остатки перед первым захватом.
-
-В конце запуска очистить каталог. После аварии удалять только собственные каталоги вне действующей обработки после проверки владельца и завершения процессов. Не следовать по символическим ссылкам.
-
-Для первого стенда проверить изоляцию Linux в T001.2 на синтетике до работы с записью телефона. Использовать непривилегированную песочницу с отдельной сетью без внешних интерфейсов, разрешёнными монтированиями и cgroup v2 для всей группы процессов. Ограничить число процессов и потоков суммарно до 64. Вход доступен только на чтение. Результат принимать только как обычный файл внутри каталога после завершения группы. Если способ изоляции на конкретном хосте недоступен, оставить обработку выключенной.
-
-Проверить реальную среду запуска. Текущий [Dockerfile](../../services/video-proof-service/Dockerfile) содержит JRE и приложение под UID 10001. Для T001.2 определить супервизор, который при гибели JVM завершает собственную группу медиапроцессов запуска. При старте до первого захвата проверить оставшиеся группы, подтвердить отсутствие живых процессов через [cgroup v2](https://docs.kernel.org/admin-guide/cgroup-v2.html), освободить их каталоги и резервы. Соседние и действующие группы не затрагивать. При неопределённом владельце оставить обработку на паузе. Java `finally` работает только при штатном выходе.
-
-### Стартовые настройки стенда
-
-Это предлагаемые лимиты для измерений на одном экземпляре. Рабочие значения согласовать по результатам T001 и T004. Настройки сервиса — в `video-proof.processing` по образцу [DeviceRegistrationProperties](../../services/video-proof-service/src/main/java/io/github/returnaction/fitness/videoproof/device/configuration/DeviceRegistrationProperties.java). Интервалы хранить как `Duration`. Параметры брокера — в `spring.rabbitmq`. Синхронизировать YAML, тестовый профиль, `.env.example` и доступный локальный `.env` по [стандартам](../../docs/engineering-standards.md#порядок-настроек). Параметры будущей очистки S3 не требовать при запуске сборки.
-
-В `application.yaml` связать параметры с переменными окружения. Ниже фрагмент для включённой обработки с простым контейнером слушателей Spring AMQP. [Настройки Spring Boot](https://docs.spring.io/spring-boot/appendix/application-properties/index.html) для соединения и публикации относятся к `spring.rabbitmq`. Число одновременных сборок задаём в одном месте и используем в [аннотации слушателя](#пример-на-java-от-очереди-до-готового-видео).
-
-```yaml
-spring:
-  rabbitmq:
-    host: ${RABBITMQ_HOST}
-    port: ${RABBITMQ_PORT}
-    virtual-host: ${RABBITMQ_VIRTUAL_HOST}
-    username: ${RABBITMQ_USERNAME}
-    password: ${RABBITMQ_PASSWORD}
-    publisher-confirm-type: ${RABBITMQ_PUBLISHER_CONFIRM_TYPE}
-    publisher-returns: ${RABBITMQ_PUBLISHER_RETURNS}
-    template:
-      mandatory: ${RABBITMQ_TEMPLATE_MANDATORY}
-    listener:
-      simple:
-        prefetch: ${RABBITMQ_PREFETCH}
-
-video-proof:
-  processing:
-    enabled: ${VIDEO_PROCESSING_ENABLED}
-    concurrency: ${VIDEO_PROCESSING_CONCURRENCY}
-    dispatch-interval: ${VIDEO_PROCESSING_DISPATCH_INTERVAL}
-```
-
-Для примера нужны `publisher-confirm-type=correlated`, `publisher-returns=true`, `mandatory=true`, `prefetch=1` и `dispatch-interval=5s`. Ручное подтверждение задаёт `ackMode = "MANUAL"` на слушателе. Для удалённого брокера дополнительно настроить TLS с проверкой сервера.
-
-В локальном `.env` начать с `VIDEO_PROCESSING_CONCURRENCY=1`. Значение — целое число от 1. При включённой обработке отсутствующее, нулевое, отрицательное или дробное значение отклонять при проверке настроек. Для отключения служит `VIDEO_PROCESSING_ENABLED=false`. Чтобы изменить лимит, задать новое значение и перезапустить сервис без пересборки.
-
-При `concurrency=N` разрешить до N потребителей с `prefetch=1`. Каждый обрабатывает одну задачу до завершения. Сборки и завершающие сверки вместе занимают не более N мест. Если все места заняты, следующая задача ждёт в очереди без захвата в БД. После освобождения места можно взять следующую задачу. Перед увеличением лимита измерить суммарный расход CPU, памяти и диска с учётом API.
-
-В [VideoProofServiceApplication](../../services/video-proof-service/src/main/java/io/github/returnaction/fitness/videoproof/VideoProofServiceApplication.java) уже включено расписание. Не отключать планировщик всего сервиса ради флага обработки. При `enabled=false` оставляем запись задач и действующие задачи 029. Не запускать диспетчер, слушатель, обращение к брокеру для объявления очередей или проверку FFmpeg. В T002.3 добавить `spring-boot-starter-amqp` в модуль Video Proof под управлением версий [родительского POM](../../pom.xml). Проверить оба режима с недоступным брокером, включая доступность API по действующим проверкам готовности стенда.
-
-| Параметры | Начальное значение | Зачем |
-| --- | --- | --- |
-| `enabled` | false | На стенде один активный экземпляр обработки. Другие экземпляры API только создают задачи. |
-| `concurrency` | 1 | Общий предел параллельной работы на активном экземпляре, включая завершающие сверки. |
-| `dispatch-interval`, `batch-size`, `redispatch-after` | 5 с, 10, 5 мин | Ограничить частоту опроса и повторной отправки. |
-| `lease-duration`, `heartbeat-interval` | 120 с, 30 с | Продлевать владение отдельно от потока обработки и прекращать продление при таймауте. |
-| `job-timeout`, `storage-timeout` | 15 мин, 60 с на одну операцию | В общий срок входят скачивание, проверка, сборка и сохранение. Ограничить и отдельные проверки восстановления. |
-| Слушатель и брокер | 1 сообщение на потребителя, ручной ACK. Независимый контроль `job-timeout`, запас на фиксацию и остановку | Для очереди с поддержкой таймаута ACK установить его больше полной длительности работы с запасом. Для classic 4.3+ проверить восстановление без него. |
-| Изоляция медиа | 1 логическое ядро и 512 МиБ на один запуск для первого измерения | Измерить максимум потребления отдельно от JVM. Испытать предельную запись. |
-| `work-dir`, `playback-bucket`, путь изолированного запуска | Обязательны при включении | Каталог вне публичных путей, отдельный бакет результатов и проверенный способ запуска. |
-
-Положительные интервалы и лимиты, продление чаще истечения срока, лимит задачи больше срока владения. Для завершающей сверки отдельный бюджет 15 минут доступности, интервал проверки не более этого бюджета. Пять запусков и расписание повторов фиксированы. При недоступности RabbitMQ подтверждение доставки 029 должно продолжать работать. Исключить зависимость живости и готовности API от брокера, FFmpeg и бакета результатов. Проверить автоконфигурацию AMQP и [Actuator](https://docs.spring.io/spring-boot/reference/actuator/endpoints.html) при обоих значениях флага. При отключении не требовать подключения к брокеру, выходному бакету и медиапроцессам. Не оставлять неразрешимые обязательные подстановки активного профиля в отключённом режиме.
-
-**Что зафиксировать перед реализацией и проверкой.** Имена ниже относятся к параметрам проекта. Стандартные настройки сверить с [Spring Boot](https://docs.spring.io/spring-boot/appendix/application-properties/index.html). Значения для стенда требуют проверки, в YAML не задавать скрытые значения по умолчанию.
-
-| Где задаётся | Параметры и единицы | Как выбрать и проверить |
-| --- | --- | --- |
-| Стенд T001.2 и T001.3 | Точные версии RabbitMQ, FFmpeg и FFprobe, пути запуска, CPU, память, число потоков, квота каталога | Закрепить испытанные версии до подключения. Проверить 1 ядро, 512 МиБ и 64 процесса и потока суммарно на запуск |
-| RabbitMQ и клиент | Основная очередь 10 готовых сообщений, отдельный положительный предел DLQ, таймауты соединения, получения канала, отправки, ожидания confirm и остановки | В T001.3 определить конечные интервалы в секундах, предел DLQ, запас остановки и задержку повторного подключения. Задержка одного confirm не должна исчерпывать интервал повторной публикации партии. `template.reply-timeout` относится к запросу с ответом |
-| S3 | Endpoint, регион, адресация, имена бакетов, ссылки на секреты отдельных ролей, ключи и версии двух контрольных объектов, шифрование, источник сведений о квоте | При включении проверить доступ к исходникам только для чтения, к результатам по требуемым операциям. Не записывать содержимое секретов в инструкции и логи |
-| Время S3 | Отдельные положительные интервалы соединения, простоя без прогресса и всей операции | 60 с на операцию — исходная гипотеза. До включения согласовать срок по размеру и скорости канала. Отмена по общему `job-timeout` действует и при медленном постоянном прогрессе |
-| Мониторинг и эксплуатация | Пороги возраста очереди и сверок, время без прогресса, доля ошибок, лимиты API и ресурсов | Записать численные пороги и получателя до испытаний, проверить срабатывание и снятие тревоги. Пока пороги не определены, повышение N не подтверждено |
-
-Пример для PUT. При 10 Мбит/с файл 157,2 МБ передаётся минимум 125,76 с. Чтобы уложиться в 60 с без накладных расходов, нужны 20,96 Мбит/с для 157,2 МБ, 80,13 Мбит/с для 601 МБ и 107,37 Мбит/с для 768 МиБ. Отдельно проверить медленную передачу и остановившийся поток. Время операций учитывать в общем бюджете вместе с декодированием.
-
-### Наблюдаемость
-
-Считать задачи по состояниям, возраст старейшей ожидающей задачи, запуски и длительность обработки, ошибки доставки, восстановления без пересборки, блокировки и отказы по ресурсам. Для расследования достаточно `jobId`, номера запуска, стадии, времени и кода причины. Уникальные ID не использовать как метки метрик.
-
-При росте возраста ожидания, появлении `BLOCKED`, ошибке прав, общей паузе или нехватке диска нужен заметный сигнал. Фиксировать причину и длительность паузы, число задач в сверке, занятые байты и недоставленные сигналы. Оператор сверяет состояние БД, ошибки брокера, права, свободное место и доступность S3. После исправления общей проблемы проверяет автоматическое продолжение. Заблокированные задачи сохраняются для разбора, сбрасывать счётчик или возвращать сообщение из DLQ нельзя.
-
-Для разбора по `jobId` дать оператору только чтение `id`, `state`, `attempt_count`, `last_error_code`, `created_at`, `updated_at` через ограниченную роль или представление. Роль владельца БД из [инструкции](../../docs/database-setup.md) для диагностики не использовать. Отдельно проверить отсутствие доступа к объектам, данным игроков, изменениям строк и служебным ключам. Восстановление оповещения и подтверждение освобождения ёмкости не предоставляют доступа к видео.
-
-### Нагрузка на одном сервере
-
-**Расчёт, без профилирования.** По [параметрам 029](../029-task-camera/spec.md#параметры-записи) 2 000 000 + 96 000 бит/с дают 262 000 байт/с. На T секунд вход S ≈ 0,262 × T МБ. Для оценки принимаем размер MP4 равным входу. Объём S3 после сборки ≈ 2S, передача между сервисом и S3 ≈ 2S либо 3S при повторном GET всего результата. Резерв одной работы равен 2S + 64 МиБ. МБ и ГБ десятичные, МиБ и ГиБ двоичные. Реальный битрейт, заголовки контейнеров, пробы, дубли и версии учитывать отдельно. Порядок частей определяется манифестом, количество ниже иллюстрирует нарезку по 10 с.
-
-| Длительность | Частей с init | Вход ≈ MP4, МБ | Исходники и готовый MP4, МБ | Трафик S3, МБ | Резерв, МиБ |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| 30 с | 4 | 7,86 | 15,72 | 15,72–23,58 | 79 |
-| 1 мин | 7 | 15,72 | 31,44 | 31,44–47,16 | 94 |
-| 3 мин | 19 | 47,16 | 94,32 | 94,32–141,48 | 154 |
-| 5 мин | 31 | 78,60 | 157,20 | 157,20–235,80 | 214 |
-| 10 мин | 61 | 157,20 | 314,40 | 314,40–471,60 | 364 |
-
-Объём рабочего тома в ГиБ для N одновременных записей с общим запасом 512 МиБ. Значения округлены для сравнения, резервировать по фактическим байтам.
-
-| Длительность | N=1 | N=2 | N=5 | N=10 |
-| --- | ---: | ---: | ---: | ---: |
-| 30 с | 0,58 | 0,65 | 0,89 | 1,27 |
-| 1 мин | 0,59 | 0,68 | 0,96 | 1,42 |
-| 3 мин | 0,65 | 0,80 | 1,25 | 2,00 |
-| 5 мин | 0,71 | 0,92 | 1,54 | 2,59 |
-| 10 мин | 0,86 | 1,21 | 2,28 | 4,05 |
-| Предел входа 768 МиБ | 2,06 | 3,63 | 8,31 | 16,13 |
-
-При N=1/2/5/10 сумма квот медиапроцессов составляет 1/2/5/10 ядер и 0,5/1/2,5/5 ГиБ. Добавить фактическую память JVM, PostgreSQL, брокера, ОС и других сервисов. Для 600 с ожидается примерно 18 000 видеокадров и 28 125 пакетов AAC по 1 024 отсчёта. Две полные декодировки обрабатывают около 36 000 видеокадров. Измерить оба прохода, объём вывода FFprobe и дополнительный проход faststart отдельно.
-
-**Пример очереди.** Все записи по 10 минут. Условные 60 с работы на запись при неизменной скорости, без новых поступлений, повторов и пауз. Время ≈ число записей × 60 с / N. При этих допущениях суммарный поток в обе стороны составляет около 41,92–62,88 Мбит/с на одну работу. Локальный MinIO конкурирует за дисковые операции с приложением.
-
-| Задачи в БД | Исходники, ГБ | После сборки, ГБ | N=1 | N=2 | N=5 | N=10 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 100 | 15,72 | 31,44 | 1 ч 40 мин | 50 мин | 20 мин | 10 мин |
-| 1 000 | 157,2 | 314,4 | 16 ч 40 мин | 8 ч 20 мин | 3 ч 20 мин | 1 ч 40 мин |
-| 10 000 | 1 572 | 3 144 | 166 ч 40 мин | 83 ч 20 мин | 33 ч 20 мин | 16 ч 40 мин |
-
-При 100 поступлениях и 60 завершениях в час очередь вырастет на 960 записей за сутки. Сравнивать скорость поступления с завершениями, проверять возврат к нормальному возрасту очереди после пика. Предел 10 ready относится только к основной очереди брокера. При prefetch=1 возможны дополнительно до N неподтверждённых доставок в штатной работе.
-
-**Замеры V25–V26.** Зафиксировать CPU, RAM, том, канал, настройки БД, квоты и исходный профиль API без обработки. Для каждого N сравнить p95/p99 и ошибки HTTP, Hikari active/pending, CPU, пиковую память JVM и медиапроцессов, диск и сеть, длительность стадий, повторы и ожидание. Учитывать одновременную сдачу заданий. Повышать N только после успешной проверки предыдущего уровня. При выходе за согласованные пределы остановить рост, записать причину и сохранить последний проверенный лимит. Непроверенные значения не разрешать для эксплуатации.
-
-Для выборок по `next_dispatch_at`, истечения `lease_until` и сигналов сравнить `EXPLAIN (ANALYZE, BUFFERS)` на изолированной тестовой PostgreSQL при 100 тысячах, миллионе и нескольких миллионах исторических строк с малой активной долей. Учитывать чтение страниц и ожидания блокировок. Решение об оптимизационных индексах принять отдельно по измерениям.
+Запускать медиапрограммы с фиксированными аргументами без командной оболочки,
+без сети, секретов и доступа к другим записям. Ограничить память, процессор, число процессов,
+размер файлов и вывод диагностики. Проверить изоляцию до обработки пользовательских записей.
+[Статуса и кода причины](spec.md#данные-и-конфиденциальность) достаточно для разбора ошибки.
 
 ## Проверка
 
-### Проба формата при подготовке спецификации
-
-На Windows с FFmpeg 9.0.2 сформированы два синтетических потока 1280 × 720, 30 кадров/с, H.264 около 2 Мбит/с и AAC 96 кбит/с. Тестовые источники — `testsrc2` и `sine` 440 Гц при 48 кГц. Нарезка HLS fMP4 с интервалом 10 с и ключевыми кадрами каждые 300 кадров. Вход составлен из init и частей по порядку. Для сборки использованы `-map 0:v:0 -map 0:a:0 -c copy -map_metadata -1 -movflags +faststart`.
-
-| Сценарий | Медиачастей | Кадров в MP4 | Длительность MP4 по FFprobe | Вход → выход, байт |
-| --- | ---: | ---: | ---: | ---: |
-| 43 с, короткий хвост | 5 | 1 290 | 43,021354 с | 11 293 127 → 11 318 609 |
-| 40 с, точная граница | 4 | 1 200 | 40,021354 с | 10 501 408 → 10 525 854 |
-
-В обоих опытах вход и выход полностью декодировались без ошибок. SHA-256 закодированных аудио- и видеопотоков по `streamhash` совпали. Длительность контейнера изменилась примерно на 67 мс. Это предварительная проверка способа сборки. Испытания камеры, изоляции, очереди, S3 и Java-сервиса ещё предстоят.
-
 ### Матрица приёмки
 
-Тесты на временных данных. Для каждого сбоя зафиксировать состояние БД до и после, число запусков, версию принятого файла и факт подтверждения сообщения. Не включать реальные записи игроков, ссылки доступа или секреты в отчёт.
-
-| ID | Проверка | Ожидаемый результат |
+| Проверка | Как проверить | Ожидаемый результат |
 | --- | --- | --- |
-| V01 | PostgreSQL с нуля, с непустой схемой 001 и настоящим манифестом и версиями 029 и повторным запуском Liquibase. Попытки нарушить FK, UNIQUE, CHECK (включая остаток сверки и связь состояния с датами) и удалить родителя. | Старые данные не меняются, две новые таблицы и ограничения соответствуют спецификации. |
-| V02 | Успех запроса и фоновой сверки, гонка, повтор, GET, неполный комплект и нулевой результат условного UPDATE. Полный комплект при сверке в 20:07 со сроком 20:05 проверить по [правилам 029](../029-task-camera/spec.md#video_parts). При уже принятой части вызвать ошибку вставки задачи после отправки SQL последней части в БД. | В новой транзакции видны прежняя версия части и состояния, нет последней части и задачи. Повтор фиксирует весь комплект и одну задачу. При верхней границе 20:04:58 одна задача даже после смены дня. При пересечении срока — VERIFYING, при нижней границе 20:05 — FAILED и 409 для POST. В обоих случаях задач нет. Повтор не меняет uploaded_at. GET даже для старой `UPLOADED` без задачи ничего не меняет. |
-| V03 | Выключить RabbitMQ до старта API, оборвать связь до подтверждения публикации, убрать маршрут, потерять уведомление. | После восстановления задача приходит из БД. До захвата счётчик равен нулю. |
-| V04 | Два диспетчера, две готовые строки и партия 1. Отдельно два одновременных получателя одного ID. Отложенный повтор, сообщение до срока, граница срока и остановка продления. | Пока A удерживает первую строку, B получает вторую. Партии не пересекаются. Для одного ID один текущий владелец. Старый номер запуска не может продлить, завершить или отменить новый. |
-| V05 | Временные сбои, просроченный владелец, пятая неудача, недоступная DLQ, неизвестный ID, неверная версия, два jobId, лишние поля, превышение 1 КиБ, недоверенные заголовки. | Сроки 1/2/4/8 мин, максимум пять запусков, сигнал доступен после восстановления. Неверное тело не попадает в DLQ и логи. Нет бесконечной доставки. |
-| V06 | Телефон, настоящий muxer и синтетика. 23, 40, 40,2, 40,5 и 43 с, максимум 029, разные интервалы нарезки, повороты 0/90/180/270°, части вразнобой. | Два SELECT для штатного состава. Порядок, поворот, звук, длительность и хлопки совпадают при воспроизведении начала, середины и конца. Нет пустого хвоста. Проверить обе полные декодировки. Измерить смещение хлопков и дрейф на входе и выходе, обнаружить контрольный сдвиг 150 мс. Снять число SQL по стадиям на реальном манифесте 029. |
-| V07 | Более новая версия исходника, неверный хеш закреплённой версии, подмена commitmentHash при верных байтах, неверные ID и суммы, пропуск, обрезка, другой контейнер с теми же кодеками, лишняя дорожка, нет AAC, разрыв и перекрытие 100 и 101 мс. | Новую версию игнорируем. Подмену состава обнаруживаем до скачивания. При 100 мс принимаем, при 101 мс блокируем. Подтверждённый дефект не создаёт результат, остальные задачи продолжаются. |
-| V08 | Остановить сервис после PUT до commit. Повторить с таймаутом ответа, недоступностью S3, повреждённым или чужим объектом и на пятом запуске. | Исправная версия принимается без нового PUT. При дефекте пересборка в новый ключ в пределах лимита. Нет шестого запуска. |
-| V09 | Остановка после commit до ACK, возврат прежнего владельца и дубль. Отдельно имитировать потерю ответа commit работающим обработчиком при реальной фиксации и при откате. Отключить и вернуть чтение БД. | При недоступном чтении нет ACK. В новой транзакции видны вместе результат и `SUCCEEDED` либо ни того, ни другого. После восстановления один результат, неизменная дата первой готовности, нет повторного PUT видео. |
-| V10 | Анонимный запрос, права телефона, перезапись и удаление, чужой каталог, сеть, переменные и секреты, симлинк результата, зависание, остановка, превышение лимита пакетов и обязательного вывода FFprobe, отдельно избыток диагностики, отказ изоляции. | Доступ закрыт, при отказе изоляции медиа не запущено. При усечённой проверке нет PUT и результата. Избыток диагностики не мешает обработке. Нет утечек, зависших процессов или удаления активных файлов. После рестарта освобождены только осиротевшие каталоги. |
-| V11 | На целевом профиле во время сборки максимальной записи завершить доставку второго задания. Отключить обработку, принять ещё одну передачу, вернуться к 029, принять передачу без задачи, вернуть 031, прервать и повторить сверку истории. | Успех API в действующих таймаутах 029, нет ошибок из-за обработки. При начальном лимите 1 одновременно идёт не более одной тяжёлой работы. Для каждой исправной передачи одна задача и результат, очередь обработана полностью. Измерить CPU, пиковую память JVM и процессов, диск, время API, ожидания и обработки. |
-| V12 | На одном экземпляре оставить диспетчер включённым, остановить слушатель. Подготовить 1 000 ожидающих задач, партия 10. Пропустить несколько интервалов повторной отправки, затем вернуть слушатель. | При исправном брокере и пустой начальной очереди остаются 10 готовых сообщений. До захвата у всех 1 000 задач счётчик 0. После запуска обработать все ID на тестовом исполнителе. Повторить с потерей очереди и восстановлением маршрута. |
-| V13 | После загрузки двух видео сделать S3 недоступным на 30 минут. Первая задача запущена, вторая ждёт. Восстановить S3 без перезапуска приложения. Отдельно воспроизвести испорченную часть одного видео. | В паузе у первой задачи один запуск, у второй ноль. После возврата S3 обе завершаются. При дефекте одной записи остальные продолжают обрабатываться. |
-| V14 | Удерживать блокировку строки до истечения владения. Параллельно вызвать завершение старого запуска. Отдельно задержать диспетчер дольше срока владения при работающем FFmpeg. Задержать confirm при параллельном восстановлении разрешений Challenge. | После ожидания старый запуск не создаёт результат. Пока диспетчер задержан, действующий исполнитель продлевает срок. После завершения продления прекращаются. Расписание 029 сохраняет прогресс, публикации не накапливаются. |
-| V15 | Пятый PUT и потерянный ответ. Отдельно проверить уже сохранённый, задержанный и не дошедший PUT. В двух последних случаях после 5 минут отсутствия отключить чтение на 30 минут. Повторить с рестартом и без него. Выдать дубль и задержать сверку дольше `redispatch-after` при готовой обычной работе. | Уже записанный MP4 принят сразу. При аварии остаток 600 000 мс. Задержанный до восстановления MP4 принят без новой сборки. При отсутствии до конца окна — `BLOCKED` с сигналом. Объект после блокировки итог не меняет. Долгая сверка не резервируется повторно и сохраняет итог с первого прохода. При лимите 1 обычная работа ждёт в брокере без расхода срока ACK. При лимите 2 одна сборка может идти параллельно со сверкой. |
-| V16 | Отказ только PUT при работающем чтении. Разрешить запись вне `playback/`, запретить внутри него, включая `playback/health/`. Проверить рестарт и восстановление. Заполнить основную очередь одновременно с просроченной задачей и недоставленным сигналом. | У ожидающих счётчики не меняются. Сверка готового MP4 продолжается. Пауза сохраняется до восстановления прав целевого пути. Пробы ограничены, не содержат видео. При восстановлении работа возобновляется. Полная очередь не мешает восстановлению и сигналу. |
-| V17 | Менять лимиты под корректный пример 029 по одному. Размеры входа и манифеста, число частей ровно на границе, затем лимит на единицу меньше. Сравнить два тома с одинаковым свободным местом, один принципиально мал. Следом подать маленькую запись. Отдельно исчерпать диск во время сборки и освободить место. | На границе лимит не мешает. Превышение входного бюджета выявлено до GET частей. На малом томе заблокирована только большая запись. При временном дефиците — пауза, сигнал и автоматическое продолжение в пределах попыток. |
-| V18 | На тестовых ключах целевого S3 проверить 403/404, 409/412, потерю ответа, несколько версий, маркер удаления, отсутствие независимой SHA-256 и повреждённого кандидата перед исправным. | 403 не считается отсутствием. Нет перезаписи, выбора неоднозначной версии или доверия к ETag. Потоковое чтение по версии подтверждает хеш. Исправный кандидат принимаем сразу. Если после проверки всех ключей осталась только неоднозначная история, фиксируем `VERSION_AMBIGUOUS` без пересборки на обычной и завершающей сверке. |
-| V19 | На тестовом исполнителе поставить три разных задачи. Удерживать начатые работы до команды освобождения. Повторить с лимитами 1 и 2 после перезапуска той же сборки. Проверить неверные настройки и одновременный запрос места на диске, которого хватит только одному запуску. | До освобождения работают ровно 1 и 2 задачи соответственно. У ожидающих счётчик 0. Когда одна работа завершена, следующая стартует без превышения лимита. Все три завершаются по одному разу. Неверный лимит отклонён. Один и тот же объём диска не зарезервирован дважды. |
-| V20 | Бакет с остатком 10 МиБ отвергает MP4 50 МиБ, PUT одного байта успешен. Две задачи, несколько интервалов, рестарт, затем освобождение места. | По согласованному правилу ёмкости у начатой задачи один запуск, у ожидающей ноль до снятия паузы. После подтверждения обе успешны. Проверить недоступную и устаревшую квоту. |
-| V21 | На 30 минут поочерёдно запретить историю, чтение версии результата и исходника при работающих обычном GET и PUT. Проверить рестарт и запрет только по одному ключу. | Общий отказ блокирует новые захваты. При недоступной проверке результатов остаток не меняется. При недоступных только исходниках приём уже готового MP4 продолжается. После возврата прав нет повторного PUT подтверждённого файла. |
-| V22 | При N=1 и 2 удерживать активную работу дольше 5 с, поставить сверку и следующий ID. Отдельно зависание при живом канале, перезапуск брокера с диском и блокировка публикаций. | Занято не более N мест до фактического завершения. При N=1 ожидающая запись не доставлена на место сверки. Зависший запуск остановлен, канал восстановлен, следующая задача начата автоматически. |
-| V23 | Аварийно остановить JVM при работающем FFmpeg, оставить соседний активный каталог и перезапустить сервис. | До нового захвата завершены старые группы, освобождены только их файлы и резервы. Чужой каталог цел. При отказе изоляции API доступен, обработка выключена. |
-| V24 | Прервать RECONCILING после резерва, после GET, до и после commit остатка с потерей ответа. Вернуть старый срок, добавить длинные работы и повторные рестарты. | Прочитан фактически сохранённый остаток, включая 600 000 мс после подтверждённых 5 минут. Нет двойного списания, устаревшая запись отклонена. Один терминальный исход, нет FFmpeg, PUT видео или шестого запуска. Видно отсутствие прогресса. |
-| V25 | Сравнить [целевой профиль](#нагрузка-на-одном-сервере) без сборки и с реальными максимальными записями при N=1, 2, 5, 10. Параллельно сдавать другие задания. Сравнить медленный непрерывный PUT и отсутствие прогресса. | Записаны фактические показатели и причина остановки на каждом достигнутом уровне. Для разрешённого N сдача укладывается в согласованные пределы. Зависшая операция ограничена, медленная штатная передача проходит. |
-| V26 | По 100, 1 000, 10 000 задач на тестовом исполнителе, затем выборки на большой истории, остановка слушателя и восстановление. | При остановке готовая очередь ограничена, ожидающие попытки не расходуют. После восстановления каждый ID получает один результат. Зафиксировать планы SQL, скорость и возраст очереди отдельно от реального медиа. |
-| V27 | Проверить структуру итогового MP4 на полной и короткой записи, теги контейнера, дорожек и глав, профиль AVC, поворот, MIME на точной версии. | Индекс до первого mdat, перемежение в пределах 500 КБ, тип video/mp4, поворот сохранён, контрольные пользовательские теги и главы отсутствуют. Проверка плеера и HTTP/3 остаётся за пределами 031. |
-| V28 | Проверить ограниченную роль оператора, заполненную DLQ, затем потерю диска после confirm до чтения сигнала. Восстановить очереди. | По ID видны разрешённые поля, нет доступа к другим данным и изменениям. Все BLOCKED обнаружены, пропущенные оповещения восстановлены без повторной сборки. |
+| C1 | Миграция поверх 029, повтор подтверждения, гонка клиента и фона, недоступный брокер | Одна задача на `UPLOADED`, нет задач на другие состояния. После восстановления работа продолжается. |
+| C2 | Android, короткий хвост и точная граница, звук и поворот. Проверить права на бакет | Один целый MP4 той же записи. Доступ с учётными данными загрузки запрещён. |
+| C3 | Зависание процесса, перезапуск после PUT, потеря ответа на пятой попытке, дубль сообщения | Восстановление без телефона. Устаревший запуск не меняет результат. Не более пяти запусков. |
+| C4 | Повреждённая часть, нет звука, нет места на диске или в S3, затем исправное видео | Нет ложного успеха. Видна причина, каталог очищен. После освобождения места следующая запись проходит. |
 
-Для V02, захвата одного ID в V04 и V14 синхронизировать независимые транзакции барьером и дождаться фактического ожидания блокировки строки. Для двух диспетчеров V04 проверить получение второй строки до освобождения первой по правилам [SKIP LOCKED](https://www.postgresql.org/docs/17/sql-select.html). Образец запоздалого ответа — [ChallengeRefundSchedulerTest](../../services/challenge-service/src/test/java/io/github/returnaction/fitness/challenge/refund/scheduler/ChallengeRefundSchedulerTest.java). Для V08, V09 и V15 после восстановления считать вызовы FFmpeg и PUT видео отдельно от служебных проб. Если версия подтверждена, оба счётчика равны нулю. Проверки с управляемыми часами и тестовым исполнителем отделять в отчёте от длительного прогона на стенде.
+Для C2 сохранить проверку V27 из [плана просмотра](../../system-design/services/video-proof/23-video-storage-access.md#что-проверяет-сборка-031).
+Проверить у точной версии MIME, порядок `ftyp → moov → mdat`, перемежение аудио и видео,
+поворот и отсутствие посторонних метаданных. Плеер и сеть в проверку не входят.
 
-Для правил переходов и времени использовать управляемые часы в модульных тестах. Блокировки, время после ожидания и конкурентные транзакции проверять на настоящем PostgreSQL. Отдельно выполнить испытания с RabbitMQ, [MinIO стенда 029](../029-task-camera/minio.md), FFmpeg и физическим Android. На целевом S3 проверить версионирование, контрольные суммы и условную запись до включения.
-
-Локальный HTTP-стенд 029 подходит только для синтетики. Проверки доступа проводить под раздельными ограниченными ролями, административная учётная запись не подходит. Для тестовой записи с телефона использовать HTTPS с проверкой сертификата по [правилам 029](../029-task-camera/spec.md#выдача-ссылок). Сравнить права исходного и выходного бакетов. В отчёте отделить проверку на MinIO от результатов целевого S3.
-
-Из корня репозитория после реализации:
-
-```powershell
-.\mvnw.cmd -pl services/video-proof-service -am verify
-.\scripts\verify-markdown-links.ps1
-```
-
-Команда Maven не заменяет пробу на устройстве и аварийные сценарии. [Инструкция сервиса](../../services/video-proof-service/README.md#проверка) описывает текущее окружение. В отчёте приёмки разделить проверки модуля, инфраструктуры, устройства и пропущенные сценарии.
-
-### Справочные материалы
-
-[Подтверждения RabbitMQ](https://www.rabbitmq.com/docs/confirms) · [Лимит очереди](https://www.rabbitmq.com/docs/maxlength) · [Условная запись S3](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html) · [HEAD и права](https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadObject.html) · [История версий S3](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectVersions.html) · [Время PostgreSQL](https://www.postgresql.org/docs/current/functions-datetime.html) · [Копирование потоков FFmpeg](https://ffmpeg.org/ffmpeg.html#Streamcopy)
+**Предварительный опыт.** На синтетических записях 40 и 43 с FFmpeg 9.0.2
+сохранил 1 200 и 1 290 кадров. Хеши потоков совпали.
+[Подробности опыта](https://github.com/returnaction/fitness-platform/blob/a6575c5aed5d123e61f4f69115cd83a565bafefc/specs/031-video-assembly/plan.md#проба-формата-при-подготовке-спецификации).
+Эта проба не закрывает проверку 031 на телефоне.
 
 ## Риски и решения
 
-| Риск | Решение |
+| Риск | Решение первой версии |
 | --- | --- |
-| Реализация 029 изменится до начала работ | Сверить общую точку фиксации, SQL и реальную нарезку в T001. Сохранить публичный контракт. |
-| Не хватит ресурсов для проверки всех кадров | Измерить на предельной записи при одном обработчике. При превышении штатных лимитов не включать обработку до корректировки бюджета. |
-| Сбой единственного узла RabbitMQ | Загрузка продолжается, время ожидания растёт. После восстановления диспетчер возобновляет отправку. Сигналы после потери диска сверить по V28. Отказ всего хоста или потерю PostgreSQL и S3 эта схема не покрывает. |
-| Остаются лишние объекты после сбоев | Учитывать занимаемое место. Удаление выполнять только отдельной процедурой с проверкой принятых версий. |
-| Расхождение с будущей моделью | У 031 одна принятая версия, одна очередь обработки и очередь разбора. События Kafka, репликация хранилища и задачи модерации не активируются. |
-| Преждевременное удаление исходников | 031 фиксирует дату первой готовности MP4. [Предложение о сроках](spec.md#сроки-хранения) не меняет BR-02. Удаление видео не входит в эту работу. |
+| Диск заполнен надолго | После пяти неудач запись останется в `BLOCKED` даже после освобождения места. Автоматической очистки S3 и ручного перезапуска в 031 нет. |
+| Единственный сервер недоступен | Продолжить после восстановления при сохранных PostgreSQL и S3. Потеря самого диска не покрывается. |
+| Файлы занимают место после сбоя | В S3 могут остаться непринятые версии. Удалять их только отдельной процедурой с учётом активных задач и [сроков хранения](spec.md#сроки-хранения). |
