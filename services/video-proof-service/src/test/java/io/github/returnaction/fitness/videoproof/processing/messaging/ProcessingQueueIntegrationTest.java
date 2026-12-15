@@ -13,6 +13,7 @@ import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeAcc
 import io.github.returnaction.fitness.videoproof.processing.scheduler.ProcessingScheduler;
 import io.github.returnaction.fitness.videoproof.processing.service.ProcessingClaim;
 import io.github.returnaction.fitness.videoproof.processing.service.ProcessingWorker;
+import io.github.returnaction.fitness.videoproof.processing.storage.ProcessingCredentials;
 import io.github.returnaction.fitness.videoproof.processing.workspace.ProcessingWorkspace;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -95,6 +96,8 @@ class ProcessingQueueIntegrationTest {
     private Worker worker;
     @MockitoBean
     private ProcessingWorkspace workspace;
+    @MockitoBean
+    private ProcessingCredentials credentials;
 
     @BeforeEach
     void reset() {
@@ -102,6 +105,7 @@ class ProcessingQueueIntegrationTest {
         admin.purgeQueue(QUEUE, false);
         jdbc.execute("truncate table trusted_capture_devices cascade");
         worker.reset();
+        when(credentials.available()).thenReturn(true);
         when(workspace.clean(any())).thenReturn(true);
         scheduler.recover();
         listener.stop();

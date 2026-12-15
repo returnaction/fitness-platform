@@ -14,6 +14,7 @@ import com.rabbitmq.client.Channel;
 import io.github.returnaction.fitness.videoproof.processing.service.ProcessingClaim;
 import io.github.returnaction.fitness.videoproof.processing.service.ProcessingJobTransactions;
 import io.github.returnaction.fitness.videoproof.processing.service.ProcessingWorker;
+import io.github.returnaction.fitness.videoproof.processing.storage.ProcessingCredentials;
 import io.github.returnaction.fitness.videoproof.processing.workspace.ProcessingWorkspace;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -38,21 +39,35 @@ class ProcessingListenerTest {
     private final ProcessingJobTransactions transactions = mock(ProcessingJobTransactions.class);
     private final ProcessingWorkspace workspace = mock(ProcessingWorkspace.class);
     private final SimpleMessageListenerContainer container = mock(SimpleMessageListenerContainer.class);
-    private final ProcessingListener listener = new ProcessingListener(transactions, worker, workspace, container);
+    private final ProcessingCredentials credentials = mock(ProcessingCredentials.class);
+    private final ProcessingListener listener = new ProcessingListener(
+        transactions, worker, workspace, credentials, container);
 
     @BeforeEach
     void resume() {
         when(workspace.clean(any())).thenReturn(true);
+        when(credentials.available()).thenReturn(true);
         listener.resume();
     }
 
     @Test
     void returnsDeliveryWithoutClaimWhenOldRequestStillHasNoAnswer() throws IOException {
-        ProcessingListener restarted = new ProcessingListener(transactions, worker, workspace, container);
+        ProcessingListener restarted = new ProcessingListener(transactions, worker, workspace, credentials, container);
         when(workspace.clean(any())).thenReturn(false);
         restarted.resume();
         restarted.onMessage(delivery(), channel);
         verify(channel).basicReject(17, true);
+        verifyNoInteractions(transactions, worker);
+    }
+
+    @Test
+    void pausesAndReturnsDeliveryWhenKeysDisappearAfterStartup() throws IOException {
+        when(credentials.available()).thenReturn(false);
+        listener.onMessage(delivery(), channel);
+        assertThat(listener.paused()).isTrue();
+        verify(container).stop(any(Runnable.class));
+        verify(channel).basicReject(17, true);
+        verifyNoMoreInteractions(channel);
         verifyNoInteractions(transactions, worker);
     }
 

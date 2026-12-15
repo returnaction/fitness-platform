@@ -4,19 +4,15 @@ import static io.github.returnaction.fitness.videoproof.processing.service.Proce
 import static io.github.returnaction.fitness.videoproof.processing.service.ProcessingError.S3_UNAVAILABLE;
 import static io.github.returnaction.fitness.videoproof.processing.service.ProcessingError.TIMEOUT;
 
-import io.github.returnaction.fitness.videoproof.processing.configuration.ProcessingProperties;
 import io.github.returnaction.fitness.videoproof.processing.service.ProcessingFailure;
 import io.github.returnaction.fitness.videoproof.upload.configuration.S3Properties;
 import jakarta.annotation.PreDestroy;
-import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandler;
 import java.net.http.HttpResponse.BodySubscribers;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -42,14 +38,14 @@ final class ProcessingS3Client {
         .version(HttpClient.Version.HTTP_1_1).connectTimeout(OPERATION_TIMEOUT).build();
     private final AwsV4HttpSigner signer = AwsV4HttpSigner.create();
     private final S3Properties s3Properties;
-    private final ProcessingProperties processingProperties;
+    private final ProcessingCredentials processingCredentials;
     private final Clock clock;
     private final boolean allowed;
 
-    ProcessingS3Client(S3Properties s3Properties, ProcessingProperties processingProperties,
+    ProcessingS3Client(S3Properties s3Properties, ProcessingCredentials processingCredentials,
                        Clock clock, Environment environment) {
         this.s3Properties = s3Properties;
-        this.processingProperties = processingProperties;
+        this.processingCredentials = processingCredentials;
         this.clock = clock;
         URI endpoint = s3Properties.endpoint();
         String[] profiles = environment.getActiveProfiles();
@@ -141,12 +137,6 @@ final class ProcessingS3Client {
         if (!allowed) {
             throw new ProcessingFailure(S3_UNAVAILABLE);
         }
-        try {
-            String access = Files.readString(Path.of(processingProperties.accessKeyFile())).strip();
-            String secret = Files.readString(Path.of(processingProperties.secretKeyFile())).strip();
-            return AwsCredentialsIdentity.create(access, secret);
-        } catch (IOException | IllegalArgumentException unavailable) {
-            throw new ProcessingFailure(S3_UNAVAILABLE);
-        }
+        return processingCredentials.load().orElseThrow(() -> new ProcessingFailure(S3_UNAVAILABLE));
     }
 }

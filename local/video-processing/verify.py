@@ -66,25 +66,37 @@ os.kill(max(int(p.name) for p in workers), signal.SIGSTOP)
     print("PASS automatic restart after SIGSTOP, stale reply replaced by matching timeout")
 
 
-def check_damaged_media(work, data, original):
-    for source, output in ((data[:32], original), (data, original[:32])):
-        (work / "in/source.mp4").write_bytes(source)
-        playback = work / "out/playback.mp4"
-        playback.write_bytes(output)
-        stamp = playback.stat().st_mtime_ns
+def check_damaged_media(work, data, original, duration):
+    source = work / "in/source.mp4"
+    playback = work / "out/playback.mp4"
+    request = work / "in/request.json"
+    result = work / "out/result.json"
+
+    def submit(job, attempt, expected):
+        owner = {"jobId": job, "attemptCount": attempt}
         deadline = datetime.now(timezone.utc) + timedelta(seconds=30)
-        owner = {"jobId": str(uuid.uuid4()), "attemptCount": 1}
         temp = work / "in/request.tmp"
         temp.write_text(json.dumps(owner | {"deadlineAt": deadline.isoformat()}))
-        temp.rename(work / "in/request.json")
-        result = work / "out/result.json"
+        temp.rename(request)
         wait_file(result)
-        require(json.loads(result.read_text()) == owner | {"errorCode": "INVALID_MEDIA"}, "Damaged input/output")
-        require(playback.stat().st_mtime_ns == stamp and playback.read_bytes() == output, "Unexpected rebuild")
-        (work / "in/request.json").unlink()
+        require(json.loads(result.read_text()) == owner | expected, "Damaged media or retry")
+        request.unlink()
         result.unlink()
+
+    for content, output, error in ((data[:32], original, "INVALID_MEDIA"),
+                                   (data, original[:32], "WORKER_UNAVAILABLE")):
+        job = str(uuid.uuid4())
+        source.write_bytes(content)
+        playback.write_bytes(output)
+        stamp = playback.stat().st_mtime_ns
+        submit(job, 1, {"errorCode": error})
+        require(playback.stat().st_mtime_ns == stamp and playback.read_bytes() == output, "Unexpected rebuild")
         playback.unlink()
-    print("PASS damaged source and renamed MP4 rejected independently")
+        if error == "WORKER_UNAVAILABLE":
+            submit(job, 2, {"durationMs": duration})
+            require(playback.read_bytes() == original, "Retry changed playback")
+            playback.unlink()
+    print("PASS damaged input rejected, damaged output rebuilt only on the next attempt")
 
 
 def denied(operation, **params):
@@ -155,7 +167,7 @@ def check_media(work, compose):
     result.unlink()
     playback.unlink()
     data = source.read_bytes()
-    check_damaged_media(work, data, original)
+    check_damaged_media(work, data, original, reply["durationMs"])
     source.unlink()
     compose("exec", "-T", "media", "python3", "-B", "-", input=(HERE / "media_checks.py").read_bytes())
     check_watchdog(compose, work)

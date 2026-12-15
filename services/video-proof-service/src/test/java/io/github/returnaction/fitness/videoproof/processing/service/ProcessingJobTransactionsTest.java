@@ -4,10 +4,23 @@ import static io.github.returnaction.fitness.videoproof.processing.service.Proce
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeAccessClient;
+import io.github.returnaction.fitness.videoproof.processing.configuration.ProcessingProperties;
+import io.github.returnaction.fitness.videoproof.processing.messaging.ProcessingListener;
+import io.github.returnaction.fitness.videoproof.processing.messaging.ProcessingPublisher;
+import io.github.returnaction.fitness.videoproof.processing.scheduler.ProcessingScheduler;
+import io.github.returnaction.fitness.videoproof.processing.storage.ProcessingCredentials;
+import io.github.returnaction.fitness.videoproof.processing.workspace.ProcessingWorkspace;
 import io.github.returnaction.fitness.videoproof.upload.storage.S3UploadSigner;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.Timestamp;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -24,9 +37,11 @@ import lombok.RequiredArgsConstructor;
 import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.amqp.rabbit.listener.SimpleMessageListenerContainer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestComponent;
@@ -86,6 +101,48 @@ class ProcessingJobTransactionsTest {
     @BeforeEach
     void clearJobs() {
         jdbc.execute("truncate table trusted_capture_devices cascade");
+    }
+
+    @Test
+    void waitsForWorkspaceAndBothKeysWithoutSpendingAttempts(@TempDir Path root) throws IOException {
+        UUID job = pendingJob(jdbc);
+        Path access = root.resolve("access");
+        Path secret = root.resolve("secret");
+        ProcessingProperties properties = new ProcessingProperties(root.toString(), Duration.ofSeconds(5),
+            Duration.ofSeconds(30), Duration.ofMinutes(15), access.toString(), secret.toString());
+        SimpleMessageListenerContainer container = mock(SimpleMessageListenerContainer.class);
+        ProcessingPublisher publisher = mock(ProcessingPublisher.class);
+        ProcessingWorker worker = mock(ProcessingWorker.class);
+        ProcessingListener listener = new ProcessingListener(transactions, worker,
+            new ProcessingWorkspace(properties, Clock.systemUTC()), new ProcessingCredentials(properties), container);
+        ProcessingScheduler scheduler = new ProcessingScheduler(transactions, publisher, worker, listener);
+
+        Files.createDirectory(root.resolve("in"));
+        Files.createDirectory(root.resolve("out"));
+        scheduler.recover();
+        scheduler.dispatch();
+        Files.writeString(access, "test-access");
+        Files.writeString(secret, "  ");
+        scheduler.recover();
+        scheduler.dispatch();
+        verifyNoInteractions(container, publisher);
+        assertThat(jdbc.queryForObject("""
+            select state = 'PENDING' and attempt_count = 0 and next_dispatch_at = created_at
+              from video_processing_jobs where id = ?
+            """, Boolean.class, job)).isTrue();
+
+        Files.writeString(secret, "test-secret");
+        Files.delete(root.resolve("out"));
+        scheduler.recover();
+        scheduler.dispatch();
+        verifyNoInteractions(container, publisher);
+
+        Files.createDirectory(root.resolve("out"));
+        scheduler.recover();
+        scheduler.dispatch();
+        verify(container).start();
+        verify(publisher).publish(job);
+        assertThat(transactions.claim(job).orElseThrow().attemptCount()).isOne();
     }
 
     @Test

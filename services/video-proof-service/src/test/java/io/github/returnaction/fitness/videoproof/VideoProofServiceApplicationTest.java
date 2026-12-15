@@ -73,9 +73,8 @@ class VideoProofServiceApplicationTest {
     private int port;
 
     @Test
-    void doesNotConsumeUntilAssemblyWorkerIsAvailable(@Autowired SimpleMessageListenerContainer listener) {
+    void requiresExplicitListenerStartAfterReadinessChecks(@Autowired SimpleMessageListenerContainer listener) {
         assertFalse(listener.isAutoStartup());
-        assertFalse(listener.isRunning());
     }
 
     @Test

@@ -2,6 +2,7 @@ package io.github.returnaction.fitness.videoproof.processing.messaging;
 
 import io.github.returnaction.fitness.videoproof.processing.service.ProcessingJobTransactions;
 import io.github.returnaction.fitness.videoproof.processing.service.ProcessingWorker;
+import io.github.returnaction.fitness.videoproof.processing.storage.ProcessingCredentials;
 import io.github.returnaction.fitness.videoproof.processing.workspace.ProcessingWorkspace;
 import org.springframework.amqp.core.AcknowledgeMode;
 import org.springframework.amqp.core.Queue;
@@ -37,11 +38,12 @@ class ProcessingQueueConfiguration {
     @Bean
     ProcessingListener processingMessageListener(ProcessingJobTransactions processingJobTransactions,
             ProcessingWorker processingWorker, ProcessingWorkspace processingWorkspace,
-            SimpleMessageListenerContainer processingListener) {
+            ProcessingCredentials processingCredentials, SimpleMessageListenerContainer processingListener) {
         ProcessingListener listener = new ProcessingListener(
             processingJobTransactions,
             processingWorker,
             processingWorkspace,
+            processingCredentials,
             processingListener
         );
         processingListener.setMessageListener(listener);

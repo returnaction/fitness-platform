@@ -144,7 +144,16 @@ def assemble(deadline):
     remaining(deadline)
     if PART.exists():
         return {"errorCode": "WORKER_UNAVAILABLE"}
-    before, original, duration = inspect(SOURCE, deadline)
+    source = inspect(SOURCE, deadline)
+    try:
+        return prepare_playback(source, deadline)
+    except (ValueError, KeyError, TypeError, ArithmeticError):
+        # The input passed validation. Let Java clean the failed output and schedule a new attempt.
+        return {"errorCode": "WORKER_UNAVAILABLE"}
+
+
+def prepare_playback(source, deadline):
+    before, original, duration = source
     path = PLAYBACK
     if not PLAYBACK.exists():
         run(REMUX, deadline)

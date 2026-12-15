@@ -5,6 +5,7 @@ import io.github.returnaction.fitness.videoproof.processing.service.ProcessingCl
 import io.github.returnaction.fitness.videoproof.processing.service.ProcessingError;
 import io.github.returnaction.fitness.videoproof.processing.service.ProcessingJobTransactions;
 import io.github.returnaction.fitness.videoproof.processing.service.ProcessingWorker;
+import io.github.returnaction.fitness.videoproof.processing.storage.ProcessingCredentials;
 import io.github.returnaction.fitness.videoproof.processing.workspace.ProcessingWorkspace;
 import java.io.IOException;
 import java.time.Duration;
@@ -25,6 +26,7 @@ public final class ProcessingListener implements ChannelAwareMessageListener {
     private final ProcessingJobTransactions processingJobTransactions;
     private final ProcessingWorker processingWorker;
     private final ProcessingWorkspace processingWorkspace;
+    private final ProcessingCredentials processingCredentials;
     private final SimpleMessageListenerContainer processingListener;
     private volatile boolean paused = true;
     private volatile boolean stopping;
@@ -34,9 +36,12 @@ public final class ProcessingListener implements ChannelAwareMessageListener {
         return paused;
     }
 
-    /** Не запускает нового потребителя до полной остановки старого и уборки файлов. */
+    /** Сначала завершаем уборку, даже если ключи сборки временно недоступны. */
     public synchronized void resume() {
-        if (stopping || (paused && !cleanWorkspace())) {
+        if (stopping) {
+            return;
+        }
+        if (paused && (!cleanWorkspace() || !processingCredentials.available())) {
             return;
         }
         paused = false;
@@ -55,10 +60,15 @@ public final class ProcessingListener implements ChannelAwareMessageListener {
             paused = !cleanWorkspace();
         } finally {
             if (paused) {
-                stopping = true;
-                processingListener.stop(() -> stopping = false);
+                pause();
             }
         }
+    }
+
+    private synchronized void pause() {
+        paused = true;
+        stopping = true;
+        processingListener.stop(() -> stopping = false);
     }
 
     /** Проверяет барьер до захвата задачи и снимает запрос только после завершения обработки. */
@@ -75,6 +85,12 @@ public final class ProcessingListener implements ChannelAwareMessageListener {
         Optional<UUID> jobId = ProcessingMessage.read(message);
         if (jobId.isEmpty()) {
             channel.basicReject(tag, false);
+            return;
+        }
+        // Файлы могли исчезнуть после старта. Возвращаем доставку до расходования попытки.
+        if (!processingCredentials.available()) {
+            pause();
+            channel.basicReject(tag, true);
             return;
         }
         try {

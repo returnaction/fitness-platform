@@ -28,6 +28,22 @@ class MediaTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 media.track(stream, packets)
 
+    def test_bad_output_does_not_invalidate_source(self):
+        for path in (media.PART, media.PLAYBACK):
+            with self.subTest(path=path):
+                if path == media.PLAYBACK:
+                    path.write_bytes(b"damaged")
+                try:
+                    with patch.object(media, "inspect", side_effect=[({}, b"hash", 1000), ValueError()]), \
+                            patch.object(media, "run") as remux:
+                        self.assertEqual(worker.outcome(time.time() + 10), {"errorCode": "WORKER_UNAVAILABLE"})
+                        if path == media.PART:
+                            remux.assert_called_once()
+                        else:
+                            remux.assert_not_called()
+                finally:
+                    path.unlink(missing_ok=True)
+
     def test_restart_after_failed_result_publication(self):
         owner = {"jobId": "test", "attemptCount": 1}
         for path in (media.PART, media.PLAYBACK):

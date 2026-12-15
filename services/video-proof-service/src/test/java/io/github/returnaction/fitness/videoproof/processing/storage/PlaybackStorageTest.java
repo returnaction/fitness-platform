@@ -114,7 +114,8 @@ class PlaybackStorageTest {
         // После проверки конфигурации перенаправляем тестовые обращения на случайный порт.
         doReturn("http://127.0.0.1:" + server.getAddress().getPort() + "/video-test")
             .when(s3).bucketUrl(endpoint);
-        client = new ProcessingS3Client(s3, processing, Clock.fixed(NOW, ZoneOffset.UTC), environment);
+        client = new ProcessingS3Client(s3, new ProcessingCredentials(processing),
+            Clock.fixed(NOW, ZoneOffset.UTC), environment);
         storage = new PlaybackStorage(client);
     }
 

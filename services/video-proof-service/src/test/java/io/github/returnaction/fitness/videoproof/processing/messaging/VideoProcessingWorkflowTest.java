@@ -21,6 +21,7 @@ import io.github.returnaction.fitness.videoproof.processing.service.ProcessingSo
 import io.github.returnaction.fitness.videoproof.processing.service.ProcessingSourceReader;
 import io.github.returnaction.fitness.videoproof.processing.service.VideoProcessingWorker;
 import io.github.returnaction.fitness.videoproof.processing.storage.PlaybackStorage;
+import io.github.returnaction.fitness.videoproof.processing.storage.ProcessingCredentials;
 import io.github.returnaction.fitness.videoproof.processing.workspace.ProcessingWorkspace;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -158,7 +159,9 @@ class VideoProcessingWorkflowTest {
     }
 
     private void deliver(ProcessingClaim claim) throws IOException {
-        ProcessingListener listener = new ProcessingListener(transactions, worker, workspace, container);
+        ProcessingCredentials credentials = mock(ProcessingCredentials.class);
+        when(credentials.available()).thenReturn(true);
+        ProcessingListener listener = new ProcessingListener(transactions, worker, workspace, credentials, container);
         listener.resume();
         Message message = ProcessingMessage.create(jobId);
         message.getMessageProperties().setReceivedDeliveryMode(MessageDeliveryMode.PERSISTENT);
