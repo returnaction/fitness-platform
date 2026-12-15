@@ -78,7 +78,8 @@ class ProcessingStandIntegrationTest {
 
     @Test
     void resumesAfterContainerOutageAndRecoversNewestStoredVersions() throws IOException {
-        Fixture[] fixtures = JsonMapper.builder().build().readValue(ROOT.resolve("fixtures.json").toFile(), Fixture[].class);
+        JsonMapper mapper = JsonMapper.builder().build();
+        Fixture[] fixtures = mapper.readValue(ROOT.resolve("fixtures.json").toFile(), Fixture[].class);
         UUID first = prepare(fixtures[0]);
         processingScheduler.recover();
         processingScheduler.dispatch();
@@ -99,7 +100,9 @@ class ProcessingStandIntegrationTest {
         recoverExisting(fixtures[2], 5);
         assertThat(jdbc.queryForObject("select count(*) from video_assets", Integer.class)).isEqualTo(3);
         verifyNoSpace(fixtures[3], fixtures[4], fixtures[5], fixtures[6]);
-        Files.createFile(ROOT.resolve("passed"));
+        var assets = jdbc.queryForList("select object_key, object_version from video_assets");
+        assertThat(assets).hasSize(4);
+        mapper.writeValue(ROOT.resolve("assets.json").toFile(), assets);
     }
 
     /** После двух немедленных отказов и одного позднего ответа очередь продолжает обработку. */
@@ -131,7 +134,6 @@ class ProcessingStandIntegrationTest {
             checkBlocked(blocked);
             assertThat(processingJobTransactions.claim(blocked)).isEmpty();
         }
-        assertThat(jdbc.queryForObject("select count(*) from video_assets", Integer.class)).isEqualTo(4);
     }
 
     /** Синхронизирует смену условий стенда с verify.py вне рабочей папки. */

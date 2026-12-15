@@ -259,7 +259,9 @@ def verify_stand(root, compose, processing, cases, original):
         require(not history.get("Versions"), "PUT before container restart")
         compose("start", "media")
         check_no_space(root, compose, test)
-        require(test.wait() == 0 and (root / "passed").exists(), "Java stand test failed")
+        require(test.wait() == 0, "Java stand test failed")
+    assets = json.loads((root / "assets.json").read_text(encoding="utf-8"))
+    stored_versions = {}
     for case, numbers in zip(cases, ([2], [1, 2], [1, 5], [], [], [], [1]), strict=True):
         for part in case["source"]["parts"]:
             response = processing.get_object(Bucket=BUCKET, Key=part["objectKey"], VersionId=part["objectVersion"])
@@ -271,13 +273,17 @@ def verify_stand(root, compose, processing, cases, original):
         require(not history.get("DeleteMarkers"), "Deleted playback")
         require(sorted(v["Key"] for v in versions) == [f"{prefix}{n}.mp4" for n in numbers], "Extra PUT")
         for version in versions:
+            stored_versions[version["Key"]] = version["VersionId"]
             response = processing.get_object(Bucket=BUCKET, Key=version["Key"], VersionId=version["VersionId"])
             with response["Body"] as body:
                 require(body.read() == original and response["ContentType"] == "video/mp4"
                         and response["ServerSideEncryption"] == "AES256", "Stored bytes or headers")
+    for asset in assets:
+        key = asset["object_key"]
+        require(stored_versions[key] == asset["object_version"], f"Wrong video_assets.object_version for {key}")
     for folder in ("in", "out"):
         require(not any((root / "work" / folder).iterdir()), "Workspace not empty")
-    print("PASS stopped beyond lease, resumed, newest of two versions twice")
+    print("PASS stopped beyond lease, resumed, newest attempts recovered, all accepted MP4 versions match MinIO")
     print("PASS MinIO quota and ENOSPC before/after rename, late NO_SPACE, no retry, healthy successor,"
           " 14 source versions unchanged, 6 MP4s, clean workspace")
 
