@@ -28,10 +28,6 @@ internal class DeliveryJournal(private val queue: CapturePartQueue, val total: I
     private var persisted = false
     val onlyLost get() = pending.isNotEmpty() && lost.containsAll(pending)
 
-    companion object {
-        fun hasLostPart(queue: CapturePartQueue) = DeliveryJournal(queue, 0).lost.isNotEmpty()
-    }
-
     init {
         try {
             load()
@@ -45,7 +41,8 @@ internal class DeliveryJournal(private val queue: CapturePartQueue, val total: I
             pending.clear()
             repeat(readInt()) { pending.add(readInt()) }
             repeat(readInt()) { uncertain[readInt()] = readUTF().ifEmpty { null } }
-            if (available() > 0) repeat(readInt()) { lost.add(readInt()) }
+            // Older journals also stored lost numbers. Only a fresh MISSING
+            // can prove loss on this run. Their uncertain entries survive.
             persisted = true
         }
     }
@@ -59,7 +56,7 @@ internal class DeliveryJournal(private val queue: CapturePartQueue, val total: I
         }
         for (number in pending) {
             if (!queue.hasPart(number)) unavailable.add(number)
-            if ((!persisted && state != null || number in unavailable || number in lost) &&
+            if ((!persisted && state != null || number in unavailable) &&
                 number !in uncertain) uncertain[number] = null
         }
         save()
@@ -87,8 +84,6 @@ internal class DeliveryJournal(private val queue: CapturePartQueue, val total: I
             writeInt(number)
             writeUTF(version.orEmpty())
         }
-        writeInt(lost.size)
-        lost.forEach { writeInt(it) }
         persisted = true
     }
 

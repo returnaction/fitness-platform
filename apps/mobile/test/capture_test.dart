@@ -79,9 +79,16 @@ class _Auth extends Fake implements AuthRepository {
 
   @override
   Future<String> profileAccountId() async => 'test-owner';
+  SessionRestoreResult? refreshFailure;
+
   @override
-  Future<String?> refreshUploadAccess(String owner, String rejected) async =>
-      owner == 'test-owner' && rejected == 'fixture' ? 'rotated' : null;
+  Future<String?> refreshUploadAccess(String owner, String rejected) async {
+    if (refreshFailure case final result?) {
+      throw SessionRequestException(result);
+    }
+    return owner == 'test-owner' && rejected == 'fixture' ? 'rotated' : null;
+  }
+
   @override
   Future<T> authenticatedRequest<T>(Future<T> Function(String) request) =>
       request('fixture');
@@ -669,26 +676,108 @@ void main() {
   );
 
   testWidgets(
-    'T015 restored loss reported only to owner, continue reconciling without FAILED',
+    'T015 temporary session failure during SEALED polling retries GET',
     (tester) async {
       interrupted = [_attempt];
+      api.state = 'SEALED';
+      recovery.attach(auth, api, (_, _) {});
+      await tester.pump();
+      final pendingRead = Completer<_Response>();
+      api.delayedStatus = pendingRead;
+      await tester.pump(const Duration(seconds: 15));
+      pendingRead.completeError(
+        const SessionRequestException(
+          SessionRestoreResult.temporarilyUnavailable,
+        ),
+      );
+      await tester.pump();
+      expect(recoveries, isEmpty);
+      expect(deleted, 0);
+      api.delayedStatus = null;
       api.state = 'UPLOAD_STARTED';
       api.previouslySealed = true;
-      lostPart = true;
-      final messages = <String>[];
-      recovery.attach(auth, api, (message, _) => messages.add(message));
-      await tester.pump();
-      recovery.background();
-      recovery.foreground();
-      await tester.pump();
-      expect(messages, [CaptureRecovery.lost.message]);
-      expect(recovery.takeNotice(auth, _task), CaptureRecovery.lost);
-      expect(deleted, 0);
-      expect(recoveries, hasLength(2));
-      expect(api.calls, ['get', 'get']);
+      await tester.pump(const Duration(seconds: 15));
+      expect(api.calls, ['get', 'get', 'get']);
+      expect(recoveries.single['submissionId'], _key);
+      expect(api.finishes, isEmpty);
       recovery.dispose();
     },
   );
+
+  for (final state in ['UPLOAD_STARTED', 'FAILED', 'COMPLETED']) {
+    testWidgets('T015 stale loss cannot precede current $state', (
+      tester,
+    ) async {
+      interrupted = [_attempt];
+      lostPart = true;
+      api.state = state;
+      api.previouslySealed = true;
+      api.failure = 'UPLOAD_DEADLINE_PASSED';
+      final messages = <String>[];
+      recovery.attach(auth, api, (message, shown) {
+        messages.add(message);
+        shown?.call();
+      });
+      await tester.pump();
+      expect(api.calls, ['get']);
+      expect(messages, isNot(contains(CaptureRecovery.lost.message)));
+      if (state == 'UPLOAD_STARTED') {
+        expect(recoveries.single['submissionId'], _key);
+        expect(deleted, 0);
+      } else {
+        expect(recoveries, isEmpty);
+        expect(deleted, 1);
+        if (state == 'FAILED') {
+          expect(messages.single, contains('upload deadline'));
+        } else {
+          expect(recovery.takeNotice(auth, _task)?.message, 'Video uploaded.');
+        }
+      }
+      recovery.dispose();
+    });
+  }
+
+  testWidgets('T015 deadline before sealing does not block a new admission', (
+    tester,
+  ) async {
+    interrupted = [_attempt];
+    api.state = 'FAILED';
+    api.failure = 'TASK_DEADLINE_PASSED';
+    recovery.attach(auth, api, (_, _) => fail('Unexpected sealed refusal'));
+    await tester.pump();
+    expect(savedFailures, 0);
+    expect(deleted, 1);
+    expect(recovery.takeNotice(auth, _task), isNull);
+    recovery.dispose();
+  });
+
+  testWidgets('T015 post-seal refusal survives restart without a task card', (
+    tester,
+  ) async {
+    interrupted = [_attempt];
+    api.state = 'SEALED';
+    final messages = <String>[];
+    recovery.attach(auth, api, (message, _) => messages.add(message));
+    await tester.pump();
+    api.state = 'FAILED';
+    api.previouslySealed = true;
+    api.failure = 'TASK_DEADLINE_PASSED';
+    await tester.pump(const Duration(seconds: 15));
+    expect(messages.single, contains('task deadline'));
+    expect(uploadFailureCode, api.failure);
+    expect(deleted, 0);
+    recovery.dispose();
+    recovery = CaptureRecovery()
+      ..attach(auth, api, (message, shown) {
+        messages.add(message);
+        shown!();
+      });
+    await tester.pump();
+    expect(messages, [messages.first, messages.first]);
+    expect(api.calls, ['get', 'get']);
+    expect(deleted, 1);
+    recovery.dispose();
+  });
 
   testWidgets(
     'T015 offline abort waits for network, reads state before retry',
@@ -764,10 +853,31 @@ void main() {
 
       expect(await invoke('refreshUploadAccess', 'other'), isNull);
       expect(await invoke('refreshUploadAccess', 'test-owner'), 'rotated');
+      auth.refreshFailure = SessionRestoreResult.temporarilyUnavailable;
+      await expectLater(
+        invoke('refreshUploadAccess', 'test-owner'),
+        throwsA(
+          isA<PlatformException>().having(
+            (e) => e.code,
+            'code',
+            'identity_unavailable',
+          ),
+        ),
+      );
+      auth.refreshFailure = SessionRestoreResult.guest;
+      expect(await invoke('refreshUploadAccess', 'test-owner'), isNull);
+      auth.refreshFailure = null;
       await invoke('uploadPartLost', 'other');
       expect(messages, isEmpty);
       await invoke('uploadPartLost', 'test-owner');
       expect(messages, [CaptureRecovery.lost.message]);
+      recovery.background();
+      recovery.foreground();
+      await tester.pump();
+      expect(recovery.takeNotice(auth, _task), isNull);
+      await invoke('uploadPartLost', 'test-owner');
+      expect(messages, [CaptureRecovery.lost.message]);
+      expect(recovery.takeNotice(auth, _task), CaptureRecovery.lost);
       auth.sessionGeneration++;
       expect(await invoke('refreshUploadAccess', 'test-owner'), isNull);
       expect(recovery.takeNotice(auth, _task), isNull);
@@ -867,9 +977,15 @@ void main() {
     },
   );
 
-  testWidgets(
-    'T015 GET 11 after Home persists failure, foreground acknowledges only visible receipt',
-    (tester) async {
+  for (final (code, reason) in [
+    ('UPLOAD_DEADLINE_PASSED', 'upload deadline'),
+    ('TASK_NOT_FOUND', 'no longer available'),
+    ('TASK_UNAVAILABLE', 'no longer available'),
+    ('TASK_DEADLINE_PASSED', 'task deadline'),
+  ]) {
+    testWidgets('T015 GET 11 after Home persists $code until visible', (
+      tester,
+    ) async {
       final messages = <String>[];
       late VoidCallback shown;
       interrupted = [_attempt];
@@ -883,7 +999,7 @@ void main() {
       recovery.background();
       api.state = 'FAILED';
       api.previouslySealed = true;
-      api.failure = 'UPLOAD_DEADLINE_PASSED';
+      api.failure = code;
       delayed.complete(api.statusResponse());
       await tester.pump();
       expect(savedFailures, 1);
@@ -892,15 +1008,15 @@ void main() {
       expect(deleted, 0);
       recovery.foreground();
       await tester.pump();
-      expect(messages.single, contains('upload deadline'));
+      expect(messages.single, contains(reason));
       expect(api.calls, ['get']);
       expect(deleted, 0);
       shown();
       await tester.pump();
       expect(deleted, 1);
       recovery.dispose();
-    },
-  );
+    });
+  }
 
   testWidgets(
     'T015 abort reconciliation racing worker failure reports once and keeps receipt until shown',

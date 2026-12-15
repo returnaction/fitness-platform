@@ -147,6 +147,8 @@ bool isTemporaryCaptureError(Object error) =>
 // Creation, start and abort have separate replay rules.
 bool canRetryDelivery(Object error) =>
     isTemporaryCaptureError(error) ||
+    error is SessionRequestException &&
+        error.result == SessionRestoreResult.temporarilyUnavailable ||
     error is IdentityApiException && error.statusCode == 429;
 
 class CaptureBackoff {

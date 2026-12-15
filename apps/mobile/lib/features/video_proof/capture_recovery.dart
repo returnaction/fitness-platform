@@ -118,6 +118,12 @@ class CaptureRecovery extends ChangeNotifier {
           _reportLoss(auth, args['taskId'], args['attemptId']);
         }
       }
+    } on SessionRequestException catch (error) {
+      // A confirmed Identity outage keeps the same session and permits a retry.
+      if (_owns(auth, generation) &&
+          error.result == SessionRestoreResult.temporarilyUnavailable) {
+        throw PlatformException(code: 'identity_unavailable');
+      }
     } on Exception {
       // Session restoration is owned by AuthRepository. Keep the queue paused.
     }
@@ -125,12 +131,15 @@ class CaptureRecovery extends ChangeNotifier {
   }
 
   void _reportLoss(AuthRepository auth, String task, String id) {
-    if (!_active || _failures.containsKey(task) || !_lost.add(id)) return;
-    _showMessage?.call(lost.message, null);
+    if (!_active || _failures.containsKey(task)) return;
+    if (_lost.add(id)) _showMessage?.call(lost.message, null);
     _publish(auth, task, lost);
   }
 
-  static const _uploadFailures = {
+  static const _sealedFailures = {
+    'TASK_NOT_FOUND',
+    'TASK_UNAVAILABLE',
+    'TASK_DEADLINE_PASSED',
     'INTEGRITY_CHECK_FAILED',
     'UPLOAD_DEADLINE_PASSED',
   };
@@ -144,7 +153,7 @@ class CaptureRecovery extends ChangeNotifier {
     final code = item['uploadFailureCode'];
     if (!_active ||
         !_owns(auth, generation) ||
-        !_uploadFailures.contains(code) ||
+        !_sealedFailures.contains(code) ||
         item['registrationChallengeId'] is! String ||
         item['deviceId'] is! String) {
       return null;
@@ -156,7 +165,7 @@ class CaptureRecovery extends ChangeNotifier {
     _polls.remove(id)?.cancel();
     if (!_announced.add(id)) return notice;
     _publish(auth, task, notice);
-    // WorkManager already removed the video. A queued SnackBar can disappear
+    // Android already removed the video. A queued SnackBar can disappear
     // at logout before becoming visible. Keep the receipt until it was shown.
     _showMessage?.call(notice.message, () async {
       if (!_owns(auth, generation)) return;
@@ -218,6 +227,8 @@ class CaptureRecovery extends ChangeNotifier {
 
   void background() {
     _active = false;
+    // A previous MISSING can become CONFIRMED while the app is away.
+    _notices.removeWhere((_, notice) => notice == lost);
     for (final timer in _polls.values) {
       timer.cancel();
     }
@@ -327,9 +338,6 @@ class CaptureRecovery extends ChangeNotifier {
       );
       final id = item['attemptId'] as String;
       try {
-        if (item['lostPart'] == true && _owns(auth, generation)) {
-          _reportLoss(auth, api.taskId, id);
-        }
         final notice = await _restoreAttempt(
           api,
           id,
@@ -651,8 +659,7 @@ class CaptureRecovery extends ChangeNotifier {
     final failure = uploadFailure(api.auth, api.taskId);
     if (failure != null) return failure;
     if (status.state == 'FAILED' || status.state == 'ABORTED') {
-      if (_uploadFailures.contains(status.failure) &&
-          _owns(api.auth, api.generation)) {
+      if (status.sealedAt != null && _owns(api.auth, api.generation)) {
         // GET 11 can win the race with the worker or finish after Home.
         // Persist the same receipt before either path can acknowledge it.
         final identity = await api.captureIdentity(id);
@@ -673,14 +680,16 @@ class CaptureRecovery extends ChangeNotifier {
       if (status.sealedAt == null) return null;
       return _failure(status.failure);
     }
-    if (status.state == 'COMPLETED') await _deleteParts(api, id);
+    if (status.state == 'COMPLETED') {
+      _lost.remove(id);
+      await _deleteParts(api, id);
+    }
     if (status.state == 'SEALED') {
       if (!status.authorizationBlocked) recheck(api, id);
       return waiting;
     }
     if (status.state == 'UPLOAD_STARTED') {
       await api.recoverUpload(id, status.submissionId!);
-      if (_lost.contains(id)) return lost;
     }
     if (status.state == 'AUTHORIZED') return unknown;
     return _accepted(status.state);

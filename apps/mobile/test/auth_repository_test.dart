@@ -74,6 +74,49 @@ void main() {
     );
   }
 
+  test(
+    'T015 worker can retry the same session after identity_unavailable',
+    () async {
+      final storage = TokenStorage(_MemorySecureValueStore());
+      final subject = base64Url.encode(utf8.encode('{"sub":"test-owner"}'));
+      final access = 'a.$subject.old';
+      final rotated = 'a.$subject.new';
+      await storage.write(
+        SessionTokens(accessToken: access, refreshToken: 'once'),
+      );
+      var requests = 0;
+      final api = _FakeAuthApiClient(
+        postAction: (path, {data, headers}) async {
+          expect(path, '/api/v1/auth/refresh');
+          expect(data, {'refreshToken': 'once'});
+          if (++requests == 1) {
+            throw const IdentityApiException(
+              statusCode: 503,
+              code: 'identity_unavailable',
+              message: '',
+            );
+          }
+          return {'accessToken': rotated, 'refreshToken': 'replacement'};
+        },
+      );
+      final auth = AuthRepository(api, storage, SessionOperationCoordinator());
+      await expectLater(
+        auth.refreshUploadAccess('test-owner', access),
+        throwsA(
+          isA<SessionRequestException>().having(
+            (e) => e.result,
+            'result',
+            SessionRestoreResult.temporarilyUnavailable,
+          ),
+        ),
+      );
+      expect((await storage.read())?.refreshToken, 'once');
+      expect(await auth.refreshUploadAccess('test-owner', access), rotated);
+      expect((await storage.read())?.refreshToken, 'replacement');
+      expect(requests, 2);
+    },
+  );
+
   for (final status in [401, 403, 502, 504]) {
     test(
       'refresh $status discards tokens and never sends them again',

@@ -31,11 +31,7 @@ internal class CapturePartsChannel(private val context: Context) : MethodChannel
                 val files = CaptureFiles(context, origin + ("accountId" to owner))
                 val queue = files.open(UUID.fromString(origin.getValue("attemptId")))
                 val failure = queue.uploadFailureCode()
-                when {
-                    failure != null -> origin + ("uploadFailureCode" to failure)
-                    DeliveryJournal.hasLostPart(queue) -> origin + ("lostPart" to true)
-                    else -> origin
-                }
+                if (failure == null) origin else origin + ("uploadFailureCode" to failure)
             }
         }
         val files = CaptureFiles(context, args)

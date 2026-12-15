@@ -27,6 +27,11 @@ class UploadStateTest {
         assertFalse(read().terminal)
         assertFalse(read(status = SubmissionStatus.VERIFYING).terminal)
         assertTrue(read(status = SubmissionStatus.FAILED, reason = "UPLOAD_DEADLINE_PASSED").terminal)
+        assertTrue(read(status = SubmissionStatus.FAILED, reason = "INTEGRITY_CHECK_FAILED").terminal)
+        // Refusals before a submission exists belong to GET 11 only.
+        assertThrows(IllegalArgumentException::class.java) {
+            read(status = SubmissionStatus.FAILED, reason = "TASK_UNAVAILABLE")
+        }
         assertTrue(read(listOf(-1, 0, 1), emptyList(), 3, 200, SubmissionStatus.UPLOADED).terminal)
         assertThrows(IllegalArgumentException::class.java) { read(confirmed = listOf(0, -1)) }
         assertThrows(IllegalArgumentException::class.java) { read(pending = listOf(0)) }
@@ -43,6 +48,23 @@ class UploadStateTest {
         assertThrows(UploadPaused::class.java) {
             connections.connect<Unit>("http://127.0.0.1/part") { error("Unexpected request") }
         }
+    }
+
+    @Test
+    fun temporaryIdentityOutageEscapesAccessRetryUnlessTheOwnerLeft() {
+        val reply = UploadAccessReply()
+        reply.error("identity_unavailable", null, null)
+        var requests = 0
+        assertThrows(UploadAccessUnavailable::class.java) {
+            withUploadAccess<Unit>({ "old" }, { reply.await { true } }) {
+                requests++
+                throw InvalidUploadAccess()
+            }
+        }
+        assertEquals(1, requests)
+        assertNull(reply.await { false })
+        assertNull(UploadAccessReply().apply { notImplemented() }.await { true })
+        assertEquals("new", UploadAccessReply().apply { success("new") }.await { true })
     }
 
     @Test

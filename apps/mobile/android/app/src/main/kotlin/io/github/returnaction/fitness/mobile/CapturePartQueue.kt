@@ -197,7 +197,10 @@ internal class CapturePartQueue(
     fun failureRecorded() = File(directory, "uploadFailure").isFile
 
     fun saveUploadFailure(code: String) {
-        require(code == "INTEGRITY_CHECK_FAILED" || code == "UPLOAD_DEADLINE_PASSED")
+        require(code in setOf(
+            "INTEGRITY_CHECK_FAILED", "UPLOAD_DEADLINE_PASSED",
+            "TASK_NOT_FOUND", "TASK_UNAVAILABLE", "TASK_DEADLINE_PASSED",
+        ))
         // GET 11 can arrive after Flutter has already acknowledged the worker's GET 14.
         if (!File(directory, "origin").isFile || uploadFailureCode() != null) return
         saveRecord("uploadFailure") { writeUTF(code) }

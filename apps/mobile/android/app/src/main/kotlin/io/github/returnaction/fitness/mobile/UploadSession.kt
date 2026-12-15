@@ -24,24 +24,16 @@ internal object UploadFlutter {
 
     fun refresh(owner: String, rejected: String, active: () -> Boolean): String? {
         val target = channel ?: return null
-        val pending = CountDownLatch(1)
-        var answer: String? = null
+        val reply = UploadAccessReply()
         main.post {
             if (channel !== target || !active()) {
-                pending.countDown()
+                reply.success(null)
                 return@post
             }
             val args = mapOf("accountId" to owner, "access" to rejected)
-            target.invokeMethod("refreshUploadAccess", args, object : MethodChannel.Result {
-                override fun success(result: Any?) {
-                    if (channel === target) answer = result as? String
-                    pending.countDown()
-                }
-                override fun error(code: String, message: String?, details: Any?) = pending.countDown()
-                override fun notImplemented() = pending.countDown()
-            })
+            target.invokeMethod("refreshUploadAccess", args, reply)
         }
-        return if (pending.await(30, TimeUnit.SECONDS) && active()) answer else null
+        return reply.await { channel === target && active() }
     }
 
     fun failed(owner: String, origin: Map<String, String>, code: String, active: () -> Boolean) {
@@ -65,6 +57,34 @@ internal object UploadFlutter {
                 ))
             }
         }
+    }
+}
+
+internal class UploadAccessUnavailable : Exception()
+
+// A temporary Identity outage must leave the work scheduled. A missing Flutter
+// session waits for the owner to sign in or reopen the app.
+internal class UploadAccessReply : MethodChannel.Result {
+    private val pending = CountDownLatch(1)
+    private var access: String? = null
+    private var unavailable = false
+
+    override fun success(result: Any?) {
+        access = result as? String
+        pending.countDown()
+    }
+
+    override fun error(code: String, message: String?, details: Any?) {
+        unavailable = code == "identity_unavailable"
+        pending.countDown()
+    }
+
+    override fun notImplemented() = pending.countDown()
+
+    fun await(active: () -> Boolean): String? {
+        if (!pending.await(30, TimeUnit.SECONDS) || !active()) return null
+        if (unavailable) throw UploadAccessUnavailable()
+        return access
     }
 }
 

@@ -87,6 +87,8 @@ class VideoUploadWorker(context: Context, parameters: WorkerParameters) : Worker
 
     override fun doWork(): Result = try {
         deliver()
+    } catch (_: UploadAccessUnavailable) {
+        Result.retry()
     } catch (_: UploadPaused) {
         // A permanent denial must neither delete files nor cancel the next recording in the chain.
         Result.success()

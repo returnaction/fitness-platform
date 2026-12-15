@@ -117,7 +117,10 @@ class VideoDeliveryTest {
     fun failedGetRetainsOnlyEncryptedNoticeAndOriginUntilFlutterAcknowledgesIt() {
         val neighbor = files()
         save(neighbor, 0)
-        for (code in listOf("UPLOAD_DEADLINE_PASSED", "INTEGRITY_CHECK_FAILED")) {
+        for (code in listOf(
+            "UPLOAD_DEADLINE_PASSED", "INTEGRITY_CHECK_FAILED",
+            "TASK_NOT_FOUND", "TASK_UNAVAILABLE", "TASK_DEADLINE_PASSED",
+        )) {
             val directory = folder.newFolder()
             val recording = files(directory)
             recording.saveOrigin("task", "registration", "device")
@@ -129,16 +132,13 @@ class VideoDeliveryTest {
             journal.start(null)
             assertTrue(journal.missing(2))
             journal.save()
-            assertTrue(DeliveryJournal.hasLostPart(recording))
+            assertTrue(DeliveryJournal(recording, 4).uncertain.containsKey(2))
             assertThrows(IllegalArgumentException::class.java) {
                 recording.saveUploadFailure("VERIFYING")
             }
             assertArrayEquals(payload, recording.media(0))
 
-            val terminal = UploadState(
-                SubmissionStatus.FAILED, 0, 5, 4, listOf(-1), listOf(0, 1, 2), 1, 1, 4, code,
-            )
-            recording.saveUploadFailure(requireNotNull(terminal.failure))
+            recording.saveUploadFailure(code)
             val receipt = directory.resolve("uploadFailure").readBytes()
             files(directory).saveUploadFailure(code)
             assertArrayEquals(receipt, directory.resolve("uploadFailure").readBytes())
@@ -148,7 +148,7 @@ class VideoDeliveryTest {
             val restarted = files(directory)
             assertEquals(origin, restarted.origin())
             assertEquals(code, restarted.uploadFailureCode())
-            assertFalse(DeliveryJournal.hasLostPart(restarted))
+            assertFalse(directory.resolve("delivery").exists())
             assertNull(restarted.readRecord("submission") { readUTF() })
             assertArrayEquals(payload, neighbor.media(0))
             assertNull(neighbor.uploadFailureCode())
@@ -233,16 +233,44 @@ class VideoDeliveryTest {
             api.verdict = { if (it == 0) result else Receipt.CONFIRMED }
             var notices = 0
             val delivery = VideoDelivery(api, journal, 5, { true }, { "version" }, onLost = {
-                assertTrue(DeliveryJournal.hasLostPart(files))
+                assertTrue(DeliveryJournal(files, 3).uncertain.containsKey(0))
                 notices++
             })
             assertEquals(result == Receipt.CONFIRMED, delivery.run(3, false))
             assertEquals(mapOf(0 to null), api.receipts.first())
             assertEquals(listOf(-1, 1), api.requests.single())
             assertEquals(if (result == Receipt.MISSING) 1 else 0, notices)
-            assertEquals(result == Receipt.MISSING, DeliveryJournal.hasLostPart(files))
-            assertEquals(result == Receipt.MISSING, DeliveryJournal(files, 3).onlyLost)
+            assertEquals(result == Receipt.MISSING, journal.onlyLost)
+            assertFalse(DeliveryJournal(files, 3).onlyLost)
             assertNull(files.description(0))
+        }
+    }
+
+    @Test
+    fun restartRechecksPreviousLossBeforeNotifyingOrStoppingRetries() {
+        for (result in listOf(Receipt.MISSING, Receipt.VERIFYING, Receipt.CONFIRMED)) {
+            val files = files()
+            // Previous app version persisted part 0 in all three sets.
+            files.saveRecord("delivery") {
+                writeInt(1)
+                writeInt(0) // pending
+                writeInt(1)
+                writeInt(0) // uncertain, no version
+                writeUTF("")
+                writeInt(1)
+                writeInt(0) // previously lost
+            }
+            val journal = DeliveryJournal(files, 2)
+            journal.start(state(2, listOf(-1)))
+            val api = Gateway().apply { verdict = { result } }
+            var notices = 0
+            val delivery = VideoDelivery(api, journal, 5, { true }, { error("Unexpected PUT") },
+                onLost = { notices++ })
+            assertEquals(result == Receipt.CONFIRMED, delivery.run(1, false))
+            assertEquals(mapOf(0 to null), api.receipts.single())
+            assertTrue(api.requests.isEmpty())
+            assertEquals(if (result == Receipt.MISSING) 1 else 0, notices)
+            assertEquals(result == Receipt.MISSING, journal.onlyLost)
         }
     }
 
