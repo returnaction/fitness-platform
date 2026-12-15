@@ -487,7 +487,7 @@ class CaptureAttemptIntegrationTest {
 
     /** Пока второй сервер фиксирует FINAL, первый уже начал конкурирующую команду. */
     @ParameterizedTest
-    @ValueSource(strings = {"create", "commit", "abort"})
+    @ValueSource(strings = {"create", "start", "commit", "abort"})
     void finishWinsAgainstAnotherInstance(String operationName, @Autowired DeviceLock lock) throws Exception {
         allowLongTask();
         UUID id = authorize();
@@ -496,6 +496,7 @@ class CaptureAttemptIntegrationTest {
         doThrow(Status.DEADLINE_EXCEEDED.asRuntimeException()).when(secondChallenge).beginProofUpload(any(), any());
         Callable<HttpResponse<String>> competing = switch (operationName) {
             case "create" -> () -> create(task, UUID.randomUUID());
+            case "start" -> () -> start(id);
             case "commit" -> () -> commit(id, part(id, 1, 150, 5000,
                 Base64.getUrlDecoder().decode(manifest.lastCommitmentHash())));
             case "abort" -> () -> abort(id, "USER_CANCELLED");
