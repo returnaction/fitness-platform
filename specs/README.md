@@ -77,7 +77,7 @@ specs/
 
 [031 — Сборка видео из фрагментов и сохранение в S3](031-video-assembly/spec.md) — `draft`. [План](031-video-assembly/plan.md) · [Задачи](031-video-assembly/tasks.md).
 
-[032 — Проверка видео с подсказкой ИИ](specs/032-video-review/spec.md) — `draft`. [План](specs/032-video-review/plan.md) · [Задачи](specs/032-video-review/tasks.md).
+[032 — Проверка видео с подсказкой ИИ](032-video-review/spec.md) — `draft`. [План](032-video-review/plan.md) · [Задачи](032-video-review/tasks.md).
 
 [028 — Мои задания](028-my-tasks/spec.md) — `implemented`. [Результаты приёмки](028-my-tasks/verification.md). [Макет My Tasks](028-my-tasks/my-tasks.html) · [План](028-my-tasks/plan.md) · [Задачи](028-my-tasks/tasks.md).
 
