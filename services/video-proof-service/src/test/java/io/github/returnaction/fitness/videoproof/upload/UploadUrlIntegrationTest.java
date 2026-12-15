@@ -489,6 +489,8 @@ class UploadUrlIntegrationTest {
         assertThat(replay.get("confirmedBytes").asLong()).isEqualTo(609);
         verifyNoInteractions(verifier);
         assertThat(storedParts()).isEqualTo(6);
+        assertThat(jdbc.queryForObject("select object_version from video_parts where submission_id=? and part_number=4",
+            String.class, submission)).isEqualTo("verified-4");
         assertThat(jdbc.queryForObject("select version from video_submissions where id=?", Long.class, submission))
             .isEqualTo(3L);
         assertThat(jdbc.queryForObject("select state from video_capture_attempts where id=?", String.class, attempt))

@@ -102,8 +102,8 @@ It remains open for P11. No second phone was available and the emulator failed a
 recovery and signed manifest validation.
 [T013](specs/029-task-camera/T013-verification.md) covers finish, atomic SEALED,
 Challenge authorization, server recovery and signed PUT URLs. Verified without a phone.
-[T014](specs/029-task-camera/T014-verification.md) adds part confirmation and Android delivery.
-Android build, WorkManager and live MinIO verification remain open.
+[T014](specs/029-task-camera/T014-verification.md) covers part confirmation and Android delivery.
+Verified on Samsung SM-S938B with WorkManager, Gateway, Video Proof, MinIO and PostgreSQL.
 T006 and T008 remain open. Do not start T015 or other work without explicit user approval.
 
 [Completed specification 028 and Android verification](specs/028-my-tasks/verification.md).

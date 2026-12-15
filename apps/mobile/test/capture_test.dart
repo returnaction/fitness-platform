@@ -763,6 +763,7 @@ void main() {
         'manifest': savedManifest,
         'signature': 'signed-finish',
       });
+      expect(uploads, isEmpty);
       expect(controller.notice, CaptureRecovery.waiting);
       expect(deleted, 0);
       controller.dispose();
@@ -790,17 +791,20 @@ void main() {
     },
   );
 
+  const shortDeadline = '2026-12-13T16:04:28.002Z';
   for (final (submission, deadline, enqueue) in [
     ('UPLOADING', _deadline, true),
     ('VERIFYING', _deadline, false),
-    ('UPLOADING', '2026-12-13T16:04:28.000001Z', false),
+    ('UPLOADING', shortDeadline, false),
   ]) {
     testWidgets(
       'T014 lost finish retries identical request, enqueues once only with time left ($submission $deadline)',
       (tester) async {
         await finalAction(tester);
+        final reply = deadline == shortDeadline ? Completer<void>() : null;
         api.finish = () async {
           if (api.finishes.length == 1) throw const IdentityNetworkException();
+          if (reply != null) await reply.future;
           return (
             status: 200,
             body: {
@@ -821,6 +825,15 @@ void main() {
         await tester.pump();
         expect(api.calls.skip(7), ['finish', 'get']);
         await tester.pump(const Duration(seconds: 1));
+        if (reply != null) {
+          expect(api.finishKeys, [_key, _key]);
+          // A fake pump cannot advance the real Stopwatch in CaptureRequests.
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+          reply.complete();
+          await tester.pump();
+        }
         await done;
         expect(api.calls.skip(7), ['finish', 'get', 'finish']);
         expect(api.finishKeys, [_key, _key]);

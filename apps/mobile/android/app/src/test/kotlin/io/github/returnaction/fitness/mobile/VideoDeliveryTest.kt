@@ -154,6 +154,7 @@ class VideoDeliveryTest {
 
     @Test
     fun verifyingRetainsVersionAndFileWithoutASecondPutAndBlocksNoOtherNumber() {
+        queue.save(0, 100, payload, CaptureCommitment.hash(payload), ByteArray(32), "signed")
         val api = Gateway()
         api.verdict = { if (it == 0) Receipt.VERIFYING else Receipt.CONFIRMED }
         val calls = ConcurrentLinkedQueue<Int>()
@@ -164,9 +165,11 @@ class VideoDeliveryTest {
         assertFalse(delivery.run(3, true))
         assertEquals((-1..5).toList(), calls.sorted())
         assertEquals(mapOf(0 to "saved"), DeliveryJournal(queue, 7).uncertain)
+        assertArrayEquals(payload, queue.media(0))
         api.verdict = { Receipt.CONFIRMED }
         val retry = VideoDelivery(api, DeliveryJournal(queue, 7), 5, { true }, { error("Repeated PUT") })
         assertTrue(retry.run(3, false))
+        assertNull(queue.description(0))
     }
 
     @Test
