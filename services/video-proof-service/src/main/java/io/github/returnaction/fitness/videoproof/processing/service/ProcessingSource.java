@@ -10,6 +10,12 @@ public record ProcessingSource(UUID submissionId, long durationMs, List<Part> pa
         parts = List.copyOf(parts);
     }
 
+    /** Манифест измеряет видео. Звук может продлить MP4 ещё на 200 мс. */
+    public boolean acceptsPlaybackDuration(long playbackMs) {
+        long differenceMs = playbackMs - durationMs;
+        return differenceMs >= -100 && differenceMs <= 200;
+    }
+
     /** Размер и SHA-256 в нижнем шестнадцатеричном регистре взяты из подтверждения 029. */
     public record Part(String objectKey, String objectVersion, long sizeBytes, String sha256) {
         @Override

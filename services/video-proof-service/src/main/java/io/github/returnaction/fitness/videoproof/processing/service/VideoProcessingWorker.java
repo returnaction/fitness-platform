@@ -48,7 +48,7 @@ public class VideoProcessingWorker implements ProcessingWorker {
         }
         playbackStorage.download(source, processingWorkspace.source(), deadline);
         long durationMs = processingWorkspace.assemble(claim);
-        if (Math.abs(durationMs - source.durationMs()) > 100) {
+        if (!source.acceptsPlaybackDuration(durationMs)) {
             throw new ProcessingFailure(ProcessingError.INVALID_MEDIA);
         }
         return playbackStorage.save(claim, source, processingWorkspace.playback(), durationMs, deadline);

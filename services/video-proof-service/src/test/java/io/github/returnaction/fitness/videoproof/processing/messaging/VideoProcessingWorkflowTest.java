@@ -50,7 +50,7 @@ class VideoProcessingWorkflowTest {
     private final ProcessingClaim first = new ProcessingClaim(jobId, 1, deadline);
     private final ProcessingClaim reconciliation = new ProcessingClaim(jobId, 5, null);
     private final ProcessingSource source = new ProcessingSource(UUID.randomUUID(), 1000, List.of());
-    private final PlaybackAsset asset = new PlaybackAsset("key", "version", 100, "ab".repeat(32), 1100);
+    private final PlaybackAsset asset = new PlaybackAsset("key", "version", 100, "ab".repeat(32), 1200);
     private final ProcessingJobTransactions transactions = mock(ProcessingJobTransactions.class);
     private final ProcessingSourceReader reader = mock(ProcessingSourceReader.class);
     private final PlaybackStorage storage = mock(PlaybackStorage.class);
@@ -77,8 +77,8 @@ class VideoProcessingWorkflowTest {
 
     @Test
     void acceptsDurationAtToleranceAndCommitsBeforeAck() throws IOException {
-        when(workspace.assemble(first)).thenReturn(1100L);
-        when(storage.save(first, source, Path.of("playback.mp4"), 1100, deadline)).thenReturn(asset);
+        when(workspace.assemble(first)).thenReturn(1200L);
+        when(storage.save(first, source, Path.of("playback.mp4"), 1200, deadline)).thenReturn(asset);
         when(workspace.clean(any())).thenReturn(true);
         deliver(first);
         InOrder order = inOrder(transactions, reader, storage, workspace, channel);
@@ -87,7 +87,7 @@ class VideoProcessingWorkflowTest {
         order.verify(reader).read(jobId);
         order.verify(storage).download(source, Path.of("source.mp4"), deadline);
         order.verify(workspace).assemble(first);
-        order.verify(storage).save(first, source, Path.of("playback.mp4"), 1100, deadline);
+        order.verify(storage).save(first, source, Path.of("playback.mp4"), 1200, deadline);
         order.verify(transactions).succeed(first, asset);
         order.verify(workspace).clean(any());
         order.verify(channel).basicAck(17, false);
@@ -106,7 +106,7 @@ class VideoProcessingWorkflowTest {
     }
 
     @ParameterizedTest
-    @ValueSource(longs = {899, 1101})
+    @ValueSource(longs = {899, 1201})
     void rejectsIncorrectDurationBeforePut(long duration) {
         when(workspace.assemble(first)).thenReturn(duration);
         worker.process(first);

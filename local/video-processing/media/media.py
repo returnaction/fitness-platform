@@ -13,6 +13,7 @@ SOURCE = Path("in/source.mp4")
 PART = Path("out/playback.part.mp4")
 PLAYBACK = Path("out/playback.mp4")
 TOLERANCE = 0.100
+TRACK_END_TOLERANCE = 0.200
 INPUT = ["-protocol_whitelist", "file", "-f", "mov", "-i"]
 FFMPEG = ["ffmpeg", "-nostdin", "-v", "error", "-xerror", "-n", *INPUT, SOURCE,
           "-map", "0:v:0", "-map", "0:a:0"]
@@ -130,7 +131,8 @@ def inspect(path, deadline):
     video, audio = tracks["h264"], tracks["aac"]
     duration = Decimal(report["format"]["duration"])
     if (not duration.is_finite() or duration <= 0
-            or abs(video[1] - audio[1]) > TOLERANCE or abs(video[2] - audio[2]) > TOLERANCE
+            or abs(video[1] - audio[1]) > TOLERANCE
+            or round(abs(video[2] - audio[2]), 6) > TRACK_END_TOLERANCE
             or abs(float(duration) - max(video[2], audio[2])) > TOLERANCE):
         raise ValueError
     # Decode both complete tracks, with a fixed-size digest of the decoded frames.

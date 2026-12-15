@@ -214,6 +214,16 @@ class PlaybackStorageTest {
     }
 
     @Test
+    void acceptsAudioTailOnRecoveryUpToTwoHundredMilliseconds() {
+        history.put(FIRST, VERSION);
+        ProcessingClaim retry = new ProcessingClaim(JOB, 2, DEADLINE);
+        ProcessingSource shorter = new ProcessingSource(SUBMISSION, 800, source.parts());
+        assertThat(storage.recover(retry, shorter, DEADLINE)).isPresent();
+        ProcessingSource tooShort = new ProcessingSource(SUBMISSION, 799, source.parts());
+        failure(() -> storage.recover(retry, tooShort, DEADLINE), INTEGRITY_FAILED, false);
+    }
+
+    @Test
     void selectsLatestValidVersionWithoutPutOnRetryAndFinalReconciliation() {
         history.put(FIRST, VERSION);
         history.put(SECOND, VERSION);

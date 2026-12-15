@@ -145,7 +145,7 @@ public class PlaybackStorage {
             || !source.submissionId().toString().equals(headers.firstValue(SUBMISSION).orElse(""))
             || length <= 0 || !Long.toString(length).equals(headers.firstValue(SIZE).orElse(""))
             || !digest.equals(headers.firstValue(HASH).orElse(""))
-            || duration <= 0 || Math.abs(duration - source.durationMs()) > 100) {
+            || duration <= 0 || !source.acceptsPlaybackDuration(duration)) {
             throw new ProcessingFailure(INTEGRITY_FAILED);
         }
         return new PlaybackAsset(key, version, length, digest, duration);

@@ -20,6 +20,19 @@ class MediaTest(unittest.TestCase):
         with self.assertRaises(ChildProcessError):
             os.waitpid(-1, os.WNOHANG)
 
+    def test_track_end_tolerance(self):
+        for end, accepted in ((22.293333, True), (22.382893, True), (22.382894, False)):
+            report = dict(streams=[dict(index=0, codec_name="h264"), dict(index=1, codec_name="aac")],
+                          packets=[], format=dict(duration=str(end)))
+            tracks = [(0, 22.182893, []), (0, end, [])]
+            with self.subTest(end=end), patch.object(media, "track", side_effect=tracks), \
+                    patch.object(media, "run", side_effect=[json.dumps(report), b"hash"]):
+                if accepted:
+                    media.inspect(media.SOURCE, time.time() + 10)
+                else:
+                    with self.assertRaises(ValueError):
+                        media.inspect(media.SOURCE, time.time() + 10)
+
     def test_gap_hidden_by_sample_duration(self):
         for codec in ("h264", "aac"):
             stream = dict(index=0, codec_name=codec, sample_rate=48000)
