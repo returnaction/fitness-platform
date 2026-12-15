@@ -110,7 +110,9 @@ T015 remains open for unattended delivery after reboot and trusted provider timi
 and local cleanup after a confirmed refusal. Verified with automated tests and an Android emulator.
 [T017](specs/029-task-camera/T017-verification.md) covers the automated camera checks,
 including two-instance races, registration and Kotlin-to-Java signatures.
-T006 and T008 remain open. Do not start T018 or other work without explicit user approval.
+[T018](specs/029-task-camera/T018-verification.md) remains open. USB access was denied
+before installation. Physical LOCAL and STRICT checks and delivery across the deadline are pending.
+T006 and T008 remain open. Do not start T019 or other work without explicit user approval.
 
 [Completed specification 028 and Android verification](specs/028-my-tasks/verification.md).
 
