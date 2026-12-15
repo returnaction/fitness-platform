@@ -10,6 +10,7 @@ import io.github.returnaction.fitness.videoproof.upload.repository.ConfirmationR
 import io.github.returnaction.fitness.videoproof.upload.repository.UploadUrlRepository;
 import io.github.returnaction.fitness.videoproof.upload.repository.projection.ConfirmationRow;
 import io.github.returnaction.fitness.videoproof.upload.repository.projection.UploadPartRow;
+import io.github.returnaction.fitness.videoproof.upload.repository.projection.VerificationClaim;
 import io.github.returnaction.fitness.videoproof.upload.service.PartVerifier.Verification;
 import jakarta.annotation.PreDestroy;
 import java.time.Instant;
@@ -65,19 +66,31 @@ public class PartConfirmationService {
             hints.put(part.partNumber(), part.hint());
         }
         List<Integer> numbers = parts.stream().map(Part::partNumber).toList();
-        Map<Integer, Verification> checks = verify(submissionId, row, numbers, hints);
+        List<UploadPartRow> expected = uploadUrlRepo.findParts(submissionId, row.getAttemptId(), numbers);
+        // По первичным ключам дубликат или чужой номер уменьшает размер выборки.
+        if (expected.size() != numbers.size()) {
+            throw new CaptureException("invalid_request");
+        }
+        Map<Integer, Verification> checks = verify(submissionId, row.getUploadStartedAt(),
+            row.getUploadDeadlineAt(), expected, hints);
         return transactions.saveClient(userId, submissionId, row.getAttemptId(), checks)
             .orElseThrow(() -> new CaptureException("invalid_submission_state"));
     }
 
-    /** Сервер сверяет назначенные номера по истории хранилища независимо от отзыва устройства. */
-    public void reconcile(UUID userId, UUID submissionId, List<Integer> numbers) {
-        ConfirmationRow row = submission(userId, submissionId);
-        if ("UPLOADED".equals(row.getSubmissionState()) || "FAILED".equals(row.getSubmissionState())) {
+    /** Сервер сверяет только недостающие номера партиями такого же размера, как для confirm-parts. */
+    public void reconcile(VerificationClaim claim) {
+        UUID submissionId = claim.getSubmissionId();
+        List<UploadPartRow> pending = confirmationRepo.pending(submissionId, claim.getVersion());
+        if (pending.isEmpty()) {
             return;
         }
-        Map<Integer, Verification> checks = verify(submissionId, row, numbers, Map.of());
-        transactions.saveBackground(submissionId, row.getAttemptId(), checks);
+        int limit = uploadProperties.maxPartsPerRequest();
+        Map<Integer, Verification> checks = new LinkedHashMap<>();
+        for (int first = 0; first < pending.size(); first += limit) {
+            List<UploadPartRow> batch = pending.subList(first, Math.min(first + limit, pending.size()));
+            checks.putAll(verify(submissionId, claim.getUploadStartedAt(), claim.getUploadDeadlineAt(), batch, Map.of()));
+        }
+        transactions.saveBackground(claim, checks);
     }
 
     private ConfirmationRow submission(UUID userId, UUID submissionId) {
@@ -85,16 +98,10 @@ public class PartConfirmationService {
             .orElseThrow(() -> new CaptureException("submission_not_found"));
     }
 
-    /** Первичные ключи гарантируют, что дубликат или чужой номер уменьшит размер выборки. */
-    private Map<Integer, Verification> verify(UUID submissionId, ConfirmationRow row, List<Integer> numbers,
-                                               Map<Integer, String> hints) {
-        List<UploadPartRow> parts = uploadUrlRepo.findParts(submissionId, row.getAttemptId(), numbers);
-        if (parts.size() != numbers.size()) {
-            throw new CaptureException("invalid_request");
-        }
+    /** Готовит сетевые проверки только для номеров без сохранённого подтверждения. */
+    private Map<Integer, Verification> verify(UUID submissionId, Instant start, Instant deadline,
+                                               List<UploadPartRow> parts, Map<Integer, String> hints) {
         List<Callable<Verification>> checks = new ArrayList<>();
-        Instant start = row.getUploadStartedAt();
-        Instant deadline = row.getUploadDeadlineAt();
         for (UploadPartRow part : parts) {
             if (!part.isConfirmed()) {
                 int number = part.getPartNumber();

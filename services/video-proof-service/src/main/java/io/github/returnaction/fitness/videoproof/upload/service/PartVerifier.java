@@ -21,5 +21,20 @@ public interface PartVerifier {
         public Verification(Status status) {
             this(status, null, null, null, null, null);
         }
+
+        /** Применяет строгий дедлайн к доверенному интервалу завершения проверенной версии с учётом погрешности. */
+        public static Verification measured(String bucket, String objectKey, String objectVersion,
+                                            Instant from, Instant to, Instant deadline) {
+            if (from == null || to == null || from.isAfter(to)) {
+                return new Verification(Status.VERIFYING);
+            }
+            if (!from.isBefore(deadline)) {
+                return new Verification(Status.LATE);
+            }
+            if (!to.isBefore(deadline)) {
+                return new Verification(Status.VERIFYING);
+            }
+            return new Verification(Status.CONFIRMED, bucket, objectKey, objectVersion, from, to);
+        }
     }
 }

@@ -13,6 +13,8 @@ import 'package:fitness_app/features/profile/edit_profile_screen.dart';
 import 'package:fitness_app/features/profile/profile_store.dart';
 import 'package:fitness_app/features/home/wallet_store.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show MethodCall;
+import 'package:fitness_app/features/video_proof/upload_channel.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -20,6 +22,15 @@ void main() {
   setUp(() => WidgetController.hitTestWarningShouldBeFatal = true);
   tearDown(() => WidgetController.hitTestWarningShouldBeFatal = false);
   Future<Setup> open(WidgetTester tester) async {
+    // AppShell scans native attempts on login and awaits pause on session loss.
+    // Complete both operations inside the widget test's simulated event loop.
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(UploadChannel.parts, (MethodCall call) async {
+      if (call.method == 'storedAttempts') return [];
+      expect(call.method, 'pauseUploads');
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(UploadChannel.parts, null));
     final setup = Setup();
     await setup.tokens.write(SessionTokens(accessToken: setup.api.token(), refreshToken: 'r0'));
     final dio = Dio(BaseOptions(baseUrl: 'http://127.0.0.1:8088'))..httpClientAdapter = setup.api;
@@ -36,6 +47,70 @@ void main() {
     expect(find.text('Your fitness journey'), findsOneWidget);
     return setup;
   }
+
+  testWidgets('T015 logout waits for queued upload and native pause', (tester) async {
+    final setup = await open(tester);
+    final auth = setup.container.read(authRepositoryProvider);
+    final generation = auth.sessionGeneration;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final started = Completer<void>();
+    final stopped = Completer<void>();
+    final calls = <String>[];
+    messenger.setMockMethodCallHandler(UploadChannel.parts, (MethodCall call) async {
+      calls.add(call.method);
+      if (call.method == 'enqueueUpload') await started.future;
+      if (call.method == 'pauseUploads') await stopped.future;
+      return null;
+    });
+    void check() => auth.checkSession(generation);
+    final enqueue = UploadChannel.start('enqueueUpload', {}, check);
+    final stale = expectLater(UploadChannel.start('recoverUpload', {}, check), throwsA(isA<SessionChangedException>()));
+    var done = false;
+    final logout = setup.container.read(authControllerProvider.notifier).logout().then((_) => done = true);
+    await tester.pump();
+    expect(calls, ['enqueueUpload']);
+    started.complete();
+    await tester.pump();
+    await enqueue;
+    await stale;
+    await tester.pump();
+    expect(calls, ['enqueueUpload', 'pauseUploads']);
+    expect(done, isFalse);
+    stopped.complete();
+    await tester.pumpAndSettle();
+    await logout;
+    expect(done, isTrue);
+    expect(await setup.tokens.read(), isNull);
+  });
+
+  testWidgets('T015 logout clears visible and queued worker messages', (tester) async {
+    final setup = await open(tester);
+    final channel = UploadChannel.parts;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    for (final task in ['task-one', 'task-two']) {
+      final event = channel.codec.encodeMethodCall(MethodCall('uploadPartLost', {
+        'accountId': setup.api.account,
+        'taskId': task,
+        'attemptId': 'attempt-$task',
+      }));
+      await messenger.handlePlatformMessage(channel.name, event, (_) {});
+    }
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Фрагмент утрачен'), findsOneWidget);
+    final logout = setup.container.read(authControllerProvider.notifier).logout();
+    await tester.pumpAndSettle();
+    await logout;
+    expect(find.text('Fitness App'), findsOneWidget);
+    expect(find.textContaining('Фрагмент утрачен'), findsNothing);
+    setup.api.account = 'AccountB';
+    final login = setup.container.read(authControllerProvider.notifier)
+      .login(email: 'b@example.test', password: 'test-password');
+    await tester.pumpAndSettle();
+    await login;
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Фрагмент утрачен'), findsNothing);
+  });
 
   Future<void> edit(WidgetTester tester) async {
     await tester.tap(find.text('Profile'));

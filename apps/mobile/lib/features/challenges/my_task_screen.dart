@@ -134,7 +134,7 @@ class _MyTaskScreenState extends ConsumerState<MyTaskScreen>
           // A pause cancels preparation, but it can also be the reason an
           // already opened recording ended. Show that result to its owner.
           _notice = currentOwner() && (!_interrupted || _cameraPresented)
-              ? result
+              ? _recovery.uploadFailure(auth, widget.taskId) ?? result
               : null;
         });
       }

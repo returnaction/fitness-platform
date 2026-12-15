@@ -25,6 +25,7 @@ class MainActivity : FlutterActivity() {
         channels += backgroundChannel("fitness/device_registration", DeviceRegistrationChannel)
         channels += backgroundChannel("fitness/capture_signature", CaptureSignatureChannel)
         channels += backgroundChannel("fitness/capture_parts", CapturePartsChannel(applicationContext))
+            .also(UploadFlutter::attach)
         channels += backgroundChannel("fitness/profile_storage", SecureStorageChannel(applicationContext))
     }
 
@@ -40,7 +41,10 @@ class MainActivity : FlutterActivity() {
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         permissions.cancel()
-        channels.forEach { it.setMethodCallHandler(null) }
+        channels.forEach {
+            UploadFlutter.detach(it)
+            it.setMethodCallHandler(null)
+        }
         channels.clear()
         super.cleanUpFlutterEngine(flutterEngine)
     }

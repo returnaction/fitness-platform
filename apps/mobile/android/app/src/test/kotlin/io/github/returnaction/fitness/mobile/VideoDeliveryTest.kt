@@ -104,6 +104,204 @@ class VideoDeliveryTest {
         }
     }
 
+    private fun state(total: Int, confirmed: List<Int>) = UploadState(
+        SubmissionStatus.UPLOADING, 60000, 5, total, confirmed,
+        (-1 until total - 1).filterNot { it in confirmed }, confirmed.size,
+        confirmed.size.toLong(), total.toLong(), null,
+    )
+
+    private fun save(files: CapturePartQueue, number: Int) =
+        files.save(number, 100, payload, CaptureCommitment.hash(payload), ByteArray(32), "signed")
+
+    @Test
+    fun failedGetRetainsOnlyEncryptedNoticeAndOriginUntilFlutterAcknowledgesIt() {
+        val neighbor = files()
+        save(neighbor, 0)
+        for (code in listOf("UPLOAD_DEADLINE_PASSED", "INTEGRITY_CHECK_FAILED")) {
+            val directory = folder.newFolder()
+            val recording = files(directory)
+            recording.saveOrigin("task", "registration", "device")
+            val origin = recording.origin()
+            (-1..1).forEach { save(recording, it) }
+            recording.saveRecord("submission") { writeUTF("submission") }
+            recording.saveRecord("finish") { writeUTF("manifest") }
+            val journal = DeliveryJournal(recording, 4)
+            journal.start(null)
+            assertTrue(journal.missing(2))
+            journal.save()
+            assertTrue(DeliveryJournal.hasLostPart(recording))
+            assertThrows(IllegalArgumentException::class.java) {
+                recording.saveUploadFailure("VERIFYING")
+            }
+            assertArrayEquals(payload, recording.media(0))
+
+            val terminal = UploadState(
+                SubmissionStatus.FAILED, 0, 5, 4, listOf(-1), listOf(0, 1, 2), 1, 1, 4, code,
+            )
+            recording.saveUploadFailure(requireNotNull(terminal.failure))
+            val receipt = directory.resolve("uploadFailure").readBytes()
+            files(directory).saveUploadFailure(code)
+            assertArrayEquals(receipt, directory.resolve("uploadFailure").readBytes())
+            assertTrue(recording.failureRecorded())
+            assertEquals(setOf("origin", "uploadFailure"), directory.list()!!.toSet())
+            assertFalse(directory.resolve("uploadFailure").readBytes().decodeToString().contains(code))
+            val restarted = files(directory)
+            assertEquals(origin, restarted.origin())
+            assertEquals(code, restarted.uploadFailureCode())
+            assertFalse(DeliveryJournal.hasLostPart(restarted))
+            assertNull(restarted.readRecord("submission") { readUTF() })
+            assertArrayEquals(payload, neighbor.media(0))
+            assertNull(neighbor.uploadFailureCode())
+            assertTrue(directory.resolve("origin").delete())
+            assertTrue(directory.resolve("uploadFailure").delete())
+            recording.saveUploadFailure(code)
+            assertFalse(recording.failureRecorded())
+        }
+    }
+
+    @Test
+    fun restartCompletesInterruptedFailureCleanupBeforeAnyUpload() {
+        val directory = folder.newFolder()
+        val recording = files(directory)
+        recording.saveOrigin("task", "registration", "device")
+        save(recording, -1)
+        recording.saveRecord("submission") { writeUTF("submission") }
+        recording.saveRecord("uploadFailure") { writeUTF("INTEGRITY_CHECK_FAILED") }
+        val restarted = files(directory)
+        assertEquals("INTEGRITY_CHECK_FAILED", restarted.uploadFailureCode())
+        assertEquals(setOf("origin", "uploadFailure"), directory.list()!!.toSet())
+        assertEquals("INTEGRITY_CHECK_FAILED", restarted.uploadFailureCode())
+    }
+
+    @Test
+    fun recovered43SecondsVerifiesUnknownPart2BeforeRequestingSecondBatch() {
+        for (missing in listOf(false, true)) {
+            val directory = folder.newFolder()
+            val files = files(directory)
+            (-1..4).forEach { save(files, it) }
+            val beforeRestart = DeliveryJournal(files, 6)
+            beforeRestart.uncertain[2] = null
+            beforeRestart.save()
+            val afterRestart = DeliveryJournal(files(directory), 6)
+            afterRestart.start(state(6, listOf(-1, 0, 1, 3)))
+            val api = Gateway()
+            api.verdict = { if (missing && it == 2 && api.requests.isEmpty()) Receipt.MISSING else Receipt.CONFIRMED }
+            val delivery = VideoDelivery(api, afterRestart, 5, { true }, { "version" })
+            assertTrue(delivery.run(3, false))
+            assertEquals(mapOf(2 to null), api.receipts.first())
+            assertEquals(if (missing) listOf(2, 4) else listOf(4), api.requests.single())
+            assertTrue(DeliveryJournal(files, 6).pending.isEmpty())
+        }
+    }
+
+    @Test
+    fun absentOrDamagedJournalChecksEveryUnconfirmedNumberFirst() {
+        for (damaged in listOf(false, true)) {
+            val directory = folder.newFolder()
+            val files = files(directory)
+            (-1..4).forEach { save(files, it) }
+            if (damaged) java.io.File(directory, "delivery").writeBytes(byteArrayOf(1, 2))
+            val journal = DeliveryJournal(files, 6)
+            journal.start(state(6, listOf(1)))
+            val api = Gateway()
+            api.verdict = {
+                when {
+                    it == 0 -> Receipt.VERIFYING
+                    it == 2 && api.requests.isEmpty() -> Receipt.MISSING
+                    else -> Receipt.CONFIRMED
+                }
+            }
+            val delivery = VideoDelivery(api, journal, 5, { true }, { "version" })
+            assertFalse(delivery.run(3, false))
+            assertEquals(listOf(-1, 0, 2, 3, 4), api.receipts.first().keys.toList())
+            assertTrue(api.receipts.first().values.all { it == null })
+            assertEquals(listOf(2), api.requests.single())
+            assertArrayEquals(payload, files.media(0))
+            assertNull(files.description(1))
+        }
+    }
+
+    @Test
+    fun lostFileOnlyReportsAfterMissingAndOtherPartsStillUpload() {
+        for (result in listOf(Receipt.CONFIRMED, Receipt.VERIFYING, Receipt.MISSING)) {
+            val files = files()
+            save(files, -1)
+            save(files, 1)
+            val journal = DeliveryJournal(files, 3)
+            journal.start(null)
+            val api = Gateway()
+            api.verdict = { if (it == 0) result else Receipt.CONFIRMED }
+            var notices = 0
+            val delivery = VideoDelivery(api, journal, 5, { true }, { "version" }, onLost = {
+                assertTrue(DeliveryJournal.hasLostPart(files))
+                notices++
+            })
+            assertEquals(result == Receipt.CONFIRMED, delivery.run(3, false))
+            assertEquals(mapOf(0 to null), api.receipts.first())
+            assertEquals(listOf(-1, 1), api.requests.single())
+            assertEquals(if (result == Receipt.MISSING) 1 else 0, notices)
+            assertEquals(result == Receipt.MISSING, DeliveryJournal.hasLostPart(files))
+            assertEquals(result == Receipt.MISSING, DeliveryJournal(files, 3).onlyLost)
+            assertNull(files.description(0))
+        }
+    }
+
+    @Test
+    fun lostConfirmationReadsSubmissionAndRemovesConfirmedFilesBeforeRetry() {
+        val api = Gateway()
+        (-1..1).forEach { save(queue, it) }
+        val journal = DeliveryJournal(queue, 3)
+        journal.start(null)
+        var reads = 0
+        api.verdict = { if (reads == 0) throw java.io.IOException() else Receipt.CONFIRMED }
+        val delivery = VideoDelivery(api, journal, 5, { true }, { "v${it.number}" }, {}, reread = {
+            reads++
+            journal.start(state(3, listOf(-1, 0)))
+            5
+        })
+        assertTrue(delivery.run(3, true))
+        assertEquals(1, reads)
+        assertEquals(listOf(-1, 0, 1), api.requests.single())
+        assertEquals(mapOf(1 to "v1"), api.receipts.last())
+        (-1..1).forEach { assertNull(queue.description(it)) }
+    }
+
+    @Test
+    fun storageConflictAndExpiredUrlNeverForwardErrorVersionToGateway() {
+        for (status in listOf(403, 409, 412)) {
+            ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1")).use { server ->
+                val response = FutureTask {
+                    server.accept().use { socket ->
+                        socket.soTimeout = 5000
+                        val input = socket.getInputStream()
+                        val head = StringBuilder()
+                        while (!head.endsWith("\r\n\r\n")) {
+                            val b = input.read()
+                            check(b >= 0)
+                            head.append(b.toChar())
+                        }
+                        java.io.DataInputStream(input).readFully(ByteArray(payload.size))
+                        socket.getOutputStream().write(
+                            "HTTP/1.1 $status Error\r\nContent-Length: 0\r\nx-amz-version-id: bad\r\n\r\n".toByteArray(),
+                        )
+                    }
+                }
+                Thread(response).start()
+                val api = Gateway()
+                val journal = DeliveryJournal(files(), 2)
+                journal.pending.remove(-1)
+                val delivery = VideoDelivery(api, journal, 5, { true }, {
+                    val link = UploadLink(it.number, "http://127.0.0.1:${server.localPort}/part", headers)
+                    UploadConnections { true }.put(link, payload)
+                })
+                assertTrue(delivery.run(3, false))
+                response.get(5, TimeUnit.SECONDS)
+                assertEquals(mapOf(0 to null), api.receipts.single())
+                assertEquals(listOf(0), api.requests.single())
+            }
+        }
+    }
+
     @Test
     fun resizesEitherPostAndKeepsVersionsWhileSplitting() {
         for (urls in listOf(true, false)) {

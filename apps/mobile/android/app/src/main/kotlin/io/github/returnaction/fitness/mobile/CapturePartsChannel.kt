@@ -21,16 +21,30 @@ internal class CapturePartsChannel(private val context: Context) : MethodChannel
 
     private fun execute(call: MethodCall, receivedAt: Long): Any? {
         if (call.method == "pauseUploads") {
-            VideoUploadWorker.pause()
+            VideoUploadWorker.pause(context)
             return null
         }
         val args = call.arguments as Map<*, *>
-        if (call.method == "storedAttempts") return CaptureFiles.origins(context, args["accountId"] as String)
+        if (call.method == "storedAttempts") {
+            val owner = args["accountId"] as String
+            return CaptureFiles.origins(context, owner).map { origin ->
+                val files = CaptureFiles(context, origin + ("accountId" to owner))
+                val queue = files.open(UUID.fromString(origin.getValue("attemptId")))
+                val failure = queue.uploadFailureCode()
+                when {
+                    failure != null -> origin + ("uploadFailureCode" to failure)
+                    DeliveryJournal.hasLostPart(queue) -> origin + ("lostPart" to true)
+                    else -> origin
+                }
+            }
+        }
         val files = CaptureFiles(context, args)
         if (call.method == "interruptedAttempts") return files.attempts()
         val attempt = UUID.fromString(args["attemptId"] as String)
         val queue = files.open(attempt)
         when (call.method) {
+            "recoverUpload" -> VideoUploadWorker.recover(context, args, queue)
+            "saveUploadFailure" -> queue.saveUploadFailure(args["uploadFailureCode"] as String)
             "enqueueUpload" -> {
                 val deadline = receivedAt + (args["remainingMs"] as Number).toLong()
                 if (SystemClock.elapsedRealtime() < deadline) VideoUploadWorker.enqueue(context, args, queue, deadline)

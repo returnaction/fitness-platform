@@ -45,6 +45,45 @@ internal class CapturePartStore(context: Context, args: Map<*, *>) {
 
 private val keys by lazy { KeyStore.getInstance("AndroidKeyStore").apply { load(null) } }
 
+private fun generateStorageKey(alias: String): SecretKey {
+    val spec = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+        .setKeySize(256)
+        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+        .build()
+    return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
+        init(spec)
+        generateKey()
+    }
+}
+
+// A single encrypted access credential, separate from the per-attempt keys retained on logout.
+internal class UploadAccessStore(context: Context) {
+    private val directory = File(context.noBackupFilesDir, "upload-access-v1")
+    private val alias = "fitness.video.upload.access.v1"
+
+    fun read() = CapturePartQueue(directory) { keys.getKey(alias, null) as SecretKey }
+        .readRecord("session", 128 * 1024) { UploadSession(readUTF(), readUTF(), readUTF()) }
+
+    fun write(session: UploadSession) = synchronized(keys) {
+        check(directory.isDirectory || directory.mkdir())
+        val key = keys.getKey(alias, null) as SecretKey? ?: generateStorageKey(alias)
+        CapturePartQueue(directory) { key }.saveRecord("session") {
+            writeUTF(session.owner)
+            writeUTF(session.baseUrl)
+            writeUTF(session.access)
+        }
+    }
+
+    fun clear() = synchronized(keys) {
+        try {
+            check(directory.deleteRecursively())
+        } finally {
+            keys.deleteEntry(alias)
+        }
+    }
+}
+
 internal class CaptureFiles(context: Context, args: Map<*, *>) {
     private val owner = args["accountId"] as String
     private val registration = UUID.fromString(args["registrationChallengeId"] as String)
@@ -96,15 +135,7 @@ internal class CaptureFiles(context: Context, args: Map<*, *>) {
         if (!directory.mkdirs()) throw IOException("Could not create capture directory")
         val alias = alias(directory)
         check(keys.getKey(alias, null) == null)
-        val spec = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-            .setKeySize(256)
-            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-            .build()
-        val key = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
-            init(spec)
-            generateKey()
-        }
+        val key = generateStorageKey(alias)
         CapturePartQueue(directory) { key }.also {
             it.saveOrigin(task, registration.toString(), device.toString())
         }

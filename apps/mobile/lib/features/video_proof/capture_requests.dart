@@ -10,6 +10,7 @@ import '../../core/network/identity_api_error.dart';
 import '../auth/auth_repository.dart';
 import 'registration_challenge.dart';
 import 'registration_preparation.dart';
+import 'upload_channel.dart';
 
 typedef _Json = Map<String, dynamic>;
 typedef _Response = ({int? status, _Json body});
@@ -98,6 +99,8 @@ typedef CapturePrompt = ({String id, CaptureAction action});
 
 typedef CaptureStatus = ({
   String state,
+  String? submissionId,
+  bool authorizationBlocked,
   DateTime serverTime,
   DateTime deadline,
   DateTime? startedAt,
@@ -178,6 +181,7 @@ class CaptureRequests {
   final int _generation;
 
   bool get current => auth.sessionGeneration == _generation;
+  int get generation => _generation;
 
   Future<CaptureAttempt> create(String key, {void Function()? onSend}) async {
     final response = await _requestAttempt(key, onSend: onSend);
@@ -496,30 +500,53 @@ class CaptureRequests {
     }
     _id(body['submissionId']);
     _time(body['uploadStartedAt']);
-    final budget = _time(
-      body['uploadDeadlineAt'],
-    ).difference(_time(body['serverTime']));
-    if (body['submissionStatus'] == 'UPLOADING' && budget > Duration.zero) {
-      final identity = await captureIdentity(id);
-      await auth.authenticatedRequest((token) async {
-        auth.checkSession(_generation);
-        final remainingMs = (budget - elapsed.elapsed).inMilliseconds;
-        if (remainingMs <= 0) return;
-        await const MethodChannel('fitness/capture_parts').invokeMethod<void>(
-          'enqueueUpload',
-          {
-            ...identity,
-            'access': token,
-            'baseUrl': AppConfig.apiBaseUrl,
-            'submissionId': body['submissionId'],
-            'remainingMs': remainingMs,
+    final budget = _time(body['uploadDeadlineAt'])
+        .difference(_time(body['serverTime']));
+    if (body['state'] == 'UPLOAD_STARTED') {
+      if (body['submissionStatus'] == 'UPLOADING' && budget > elapsed.elapsed) {
+        await _startUpload(
+          id,
+          body['submissionId'],
+          initial: {
             'maxPartsPerRequest': body['maxPartsPerRequest'],
             'totalParts': body['totalParts'],
           },
+          remaining: () => budget - elapsed.elapsed,
         );
-      });
+      } else {
+        await recoverUpload(id, body['submissionId']);
+      }
     }
     return body['state'] as String;
+  }
+
+  // GET 11 gives us only the submission identity. The worker reads GET 14
+  // for authoritative progress and deadlines, including VERIFYING.
+  Future<void> recoverUpload(String id, String submission) =>
+      _startUpload(id, submission);
+
+  Future<void> _startUpload(
+    String id,
+    String submission, {
+    Map<String, int>? initial,
+    Duration Function()? remaining,
+  }) async {
+    final identity = await captureIdentity(id);
+    auth.checkSession(_generation);
+    await auth.authenticatedRequest(
+      (token) => UploadChannel.start(
+        initial == null ? 'recoverUpload' : 'enqueueUpload',
+        {
+          ...identity,
+          'access': token,
+          'baseUrl': AppConfig.apiBaseUrl,
+          'submissionId': submission,
+          ...?initial,
+        },
+        () => auth.checkSession(_generation),
+        remaining: remaining,
+      ),
+    );
   }
 
   Future<CaptureStatus> status(String id) async {
@@ -578,6 +605,8 @@ class CaptureRequests {
     }
     return (
       state: state,
+      submissionId: body['submissionId'] as String?,
+      authorizationBlocked: body['authorizationRecoveryBlocked'] == true,
       serverTime: _time(body['serverTime']),
       deadline: _time(body['taskDeadlineAt']),
       startedAt: started == null ? null : _time(started),

@@ -8,7 +8,12 @@ import kotlin.io.encoding.Base64
 internal class UploadConnections(private val active: () -> Boolean) {
     private val current = ConcurrentHashMap.newKeySet<HttpURLConnection>()
 
-    fun cancel() = current.forEach { it.disconnect() }
+    @Volatile private var cancelled = false
+
+    fun cancel() {
+        cancelled = true
+        current.forEach { it.disconnect() }
+    }
 
     fun <T> connect(address: String, request: HttpURLConnection.() -> T): T {
         val url = URL(address)
@@ -16,7 +21,7 @@ internal class UploadConnections(private val active: () -> Boolean) {
         val connection = url.openConnection() as HttpURLConnection
         current.add(connection)
         try {
-            if (!active()) throw UploadPaused()
+            if (cancelled || !active()) throw UploadPaused()
             connection.instanceFollowRedirects = false
             connection.useCaches = false
             connection.connectTimeout = 15000

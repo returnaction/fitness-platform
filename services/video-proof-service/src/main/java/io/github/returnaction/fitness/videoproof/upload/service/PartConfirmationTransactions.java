@@ -3,16 +3,20 @@ package io.github.returnaction.fitness.videoproof.upload.service;
 import io.github.returnaction.fitness.videoproof.capture.exception.CaptureException;
 import io.github.returnaction.fitness.videoproof.capture.repository.projection.AttemptRow;
 import io.github.returnaction.fitness.videoproof.capture.service.CaptureAccess;
+import io.github.returnaction.fitness.videoproof.upload.configuration.UploadRecoveryProperties;
 import io.github.returnaction.fitness.videoproof.upload.dto.ConfirmPartsResponse;
 import io.github.returnaction.fitness.videoproof.upload.dto.ConfirmPartsResponse.Result;
 import io.github.returnaction.fitness.videoproof.upload.repository.ConfirmationRepository;
 import io.github.returnaction.fitness.videoproof.upload.repository.UploadUrlRepository;
 import io.github.returnaction.fitness.videoproof.upload.repository.projection.LockedUploadRow;
 import io.github.returnaction.fitness.videoproof.upload.repository.projection.PartProgressRow;
+import io.github.returnaction.fitness.videoproof.upload.repository.projection.VerificationClaim;
 import io.github.returnaction.fitness.videoproof.upload.service.PartVerifier.Status;
 import io.github.returnaction.fitness.videoproof.upload.service.PartVerifier.Verification;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -21,6 +25,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,11 +33,21 @@ import org.springframework.transaction.annotation.Transactional;
 /** Сериализует подтверждения после S3, сохраняя новые версии и оба конечных состояния атомарно. */
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class PartConfirmationTransactions {
     private final ConfirmationRepository confirmationRepo;
     private final UploadUrlRepository uploadUrlRepo;
     private final CaptureAccess captureAccess;
+    private final UploadRecoveryProperties uploadRecoveryProperties;
     private final Clock clock;
+
+    /** Фиксирует время подхвата на случай аварии до обращения за версиями в S3. */
+    @Transactional
+    public List<VerificationClaim> claim() {
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        Instant retryAt = now.plus(uploadRecoveryProperties.verificationDelay());
+        return confirmationRepo.claim(now, retryAt, uploadRecoveryProperties.verificationBatchSize());
+    }
 
     /** Как при выдаче ссылок, блокируем регистрацию раньше передачи. За время сверки ключ могли отозвать. */
     @Transactional
@@ -41,18 +56,43 @@ public class PartConfirmationTransactions {
         AttemptRow device = uploadUrlRepo.lockDevice(userId, submissionId)
             .orElseThrow(() -> new CaptureException("submission_not_found"));
         captureAccess.requireActive(device.getDeviceStatus(), device.getAttestationMode());
-        return save(submissionId, attemptId, checks);
+        LockedUploadRow submission = confirmationRepo.lockForConfirmation(submissionId, attemptId);
+        return save(submissionId, attemptId, submission, checks);
     }
 
-    /** Сверка самого сервера не требует действующего клиентского ключа. */
+    /** Изменение только расписания другим экземпляром не отменяет доказательство доставки. */
     @Transactional
-    public void saveBackground(UUID submissionId, UUID attemptId, Map<Integer, Verification> checks) {
-        save(submissionId, attemptId, checks);
+    public void saveBackground(VerificationClaim claim, Map<Integer, Verification> checks) {
+        UUID submissionId = claim.getSubmissionId();
+        UUID attemptId = claim.getAttemptId();
+        LockedUploadRow submission = confirmationRepo.lockForConfirmation(submissionId, attemptId);
+        if (!"VERIFYING".equals(submission.getState()) || submission.getVersion() != claim.getVersion()) {
+            return;
+        }
+        Optional<ConfirmPartsResponse> result = save(submissionId, attemptId, submission, checks);
+        if (result.isPresent() && "VERIFYING".equals(result.get().status())
+                && checks.values().stream().noneMatch(check -> check.status() == Status.CONFIRMED)) {
+            postpone(claim);
+        }
+    }
+
+    /** Увеличивает паузу с длительностью ожидания с последнего прогресса без нового счётчика в БД. */
+    private void postpone(VerificationClaim claim) {
+        Instant now = clock.instant();
+        Duration base = uploadRecoveryProperties.verificationDelay();
+        Duration elapsed = Duration.between(claim.getUpdatedAt(), now);
+        Duration delay = elapsed.isNegative() ? base : base.plus(elapsed);
+        Duration maximum = uploadRecoveryProperties.maxRetryDelay();
+        Instant retryAt = now.plus(delay.compareTo(maximum) > 0 ? maximum : delay);
+        if (confirmationRepo.postpone(claim.getSubmissionId(), claim.getVersion(),
+                claim.getNextVerificationAt(), retryAt) == 1) {
+            log.info("Ожидается доказательство доставки submission_id={} retry_at={}", claim.getSubmissionId(), retryAt);
+        }
     }
 
     /** Всегда пересчитывает прогресс по актуальной версии, даже когда конкурент принял часть во время проверки. */
-    private Optional<ConfirmPartsResponse> save(UUID submissionId, UUID attemptId, Map<Integer, Verification> checks) {
-        LockedUploadRow submission = confirmationRepo.lockForConfirmation(submissionId, attemptId);
+    private Optional<ConfirmPartsResponse> save(UUID submissionId, UUID attemptId, LockedUploadRow submission,
+                                                Map<Integer, Verification> checks) {
         if ("FAILED".equals(submission.getState())) {
             return Optional.empty();
         }

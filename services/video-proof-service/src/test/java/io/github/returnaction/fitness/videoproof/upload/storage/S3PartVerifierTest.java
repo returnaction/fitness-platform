@@ -139,6 +139,14 @@ class S3PartVerifierTest {
     }
 
     @Test
+    void firstLateInspectionCannotTreatLastModifiedAsProofOfPutCompletion() throws Exception {
+        history = page(VERSION.replace("</Version>",
+            "<LastModified>" + DEADLINE.minusSeconds(2) + "</LastModified></Version>"));
+        assertThat(check(null, DEADLINE.plusSeconds(120), 100L).status()).isEqualTo(Status.VERIFYING);
+        assertThat(calls).containsExactly("LIST", "HEAD");
+    }
+
+    @Test
     void distinguishesProofBeforeDeadlineFromAmbiguousTimeAndProvenAbsence() throws Exception {
         assertThat(check(null, NOW, null).status()).isEqualTo(Status.VERIFYING);
         assertThat(check(null, DEADLINE.minusMillis(100), 100L).status()).isEqualTo(Status.VERIFYING);
@@ -190,6 +198,7 @@ class S3PartVerifierTest {
                 exchange.getResponseHeaders().set("x-amz-version-id", headVersion);
                 exchange.getResponseHeaders().set("Content-Length", String.valueOf(headLength));
                 exchange.getResponseHeaders().set("ETag", "untrusted");
+                exchange.getResponseHeaders().set("Last-Modified", "Tue, 15 Dec 2026 10:00:03 GMT");
                 if (encryption != null) {
                     exchange.getResponseHeaders().set("x-amz-server-side-encryption", encryption);
                 }

@@ -9,8 +9,8 @@ spring:
   task:
     scheduling:
       pool:
-        # Обработка партии BeginProofUpload не должна задерживать очистку попыток.
-        size: 2
+        # Сверка S3 и BeginProofUpload могут одновременно ждать сеть. Оставляем поток для задач БД.
+        size: 3
 
   jackson:
     deserialization:
@@ -90,6 +90,12 @@ video-proof:
   upload:
     verification-timeout: 5s
     max-parts-per-request: ${VIDEO_PROOF_MAX_PARTS_PER_REQUEST}
+    recovery:
+      deadline-delay: ${VIDEO_PROOF_UPLOAD_DEADLINE_DELAY}
+      deadline-batch-size: ${VIDEO_PROOF_UPLOAD_DEADLINE_BATCH_SIZE}
+      verification-delay: ${VIDEO_PROOF_UPLOAD_VERIFICATION_DELAY}
+      verification-batch-size: ${VIDEO_PROOF_UPLOAD_VERIFICATION_BATCH_SIZE}
+      max-retry-delay: ${VIDEO_PROOF_UPLOAD_MAX_RETRY_DELAY}
 
   s3:
     endpoint: ${VIDEO_PROOF_S3_ENDPOINT}

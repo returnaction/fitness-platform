@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:fitness_app/core/network/identity_api_client.dart';
 import 'package:fitness_app/core/network/identity_api_error.dart';
 import 'package:fitness_app/core/security/token_storage.dart';
@@ -7,6 +10,70 @@ import 'package:fitness_app/features/auth/session_operation_coordinator.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  for (final lost in [false, true]) {
+    test(
+      'T015 concurrent worker and screen use a single refresh, lost=$lost',
+      () async {
+        final storage = TokenStorage(_MemorySecureValueStore());
+        final subject = base64Url.encode(utf8.encode('{"sub":"test-owner"}'));
+        final access = 'a.$subject.old';
+        final rotated = 'a.$subject.new';
+        await storage.write(
+          SessionTokens(accessToken: access, refreshToken: 'once'),
+        );
+        var refreshes = 0;
+        final started = Completer<void>();
+        final finish = Completer<void>();
+        final api = _FakeAuthApiClient(
+          postAction: (path, {data, headers}) async {
+            expect(path, '/api/v1/auth/refresh');
+            expect(data, {'refreshToken': 'once'});
+            refreshes++;
+            started.complete();
+            await finish.future;
+            if (lost) throw const IdentityNetworkException();
+            return {'accessToken': rotated, 'refreshToken': 'replacement'};
+          },
+        );
+        final auth = AuthRepository(
+          api,
+          storage,
+          SessionOperationCoordinator(),
+        );
+        expect(await auth.refreshUploadAccess('other-owner', access), isNull);
+        expect(refreshes, 0);
+        final reject = Completer<void>();
+        final screenStarted = Completer<void>();
+        final screen = auth.authenticatedRequest((token) async {
+          if (token == access) {
+            screenStarted.complete();
+            await reject.future;
+            throw const IdentityApiException(
+              statusCode: 401,
+              code: 'invalid_access_token',
+              message: '',
+            );
+          }
+          return token;
+        });
+        await screenStarted.future;
+        final worker = auth.refreshUploadAccess('test-owner', access);
+        await started.future;
+        reject.complete();
+        final result = Future.wait([screen, worker]);
+        finish.complete();
+        if (lost) {
+          await expectLater(result, throwsA(isA<SessionRequestException>()));
+          expect(await storage.read(), isNull);
+        } else {
+          expect(await result, [rotated, rotated]);
+          expect(await auth.refreshUploadAccess('test-owner', access), rotated);
+        }
+        expect(refreshes, 1);
+      },
+    );
+  }
+
   for (final status in [401, 403, 502, 504]) {
     test(
       'refresh $status discards tokens and never sends them again',

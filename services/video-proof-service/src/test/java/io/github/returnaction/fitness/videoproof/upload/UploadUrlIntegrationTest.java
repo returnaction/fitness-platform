@@ -20,7 +20,11 @@ import com.nimbusds.jose.jwk.gen.ECKeyGenerator;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeAccessClient;
+import io.github.returnaction.fitness.videoproof.upload.repository.projection.VerificationClaim;
+import io.github.returnaction.fitness.videoproof.upload.scheduler.UploadDeadlineJob;
+import io.github.returnaction.fitness.videoproof.upload.scheduler.UploadVerificationJob;
 import io.github.returnaction.fitness.videoproof.upload.service.PartConfirmationService;
+import io.github.returnaction.fitness.videoproof.upload.service.PartConfirmationTransactions;
 import io.github.returnaction.fitness.videoproof.upload.service.PartVerifier;
 import io.github.returnaction.fitness.videoproof.upload.service.PartVerifier.Status;
 import io.github.returnaction.fitness.videoproof.upload.service.PartVerifier.Verification;
@@ -45,6 +49,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 import java.util.Queue;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -70,6 +75,8 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.TaskScheduler;
+import org.springframework.scheduling.config.FixedDelayTask;
+import org.springframework.scheduling.config.ScheduledTaskHolder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -142,7 +149,11 @@ class UploadUrlIntegrationTest {
     @MockitoBean
     private PartVerifier verifier;
     @Autowired
-    private PartConfirmationService confirmations;
+    private UploadDeadlineJob deadlineJob;
+    @Autowired
+    private UploadVerificationJob verificationJob;
+    @Autowired
+    private PartConfirmationTransactions transactions;
 
     private final HttpClient client = HttpClient.newHttpClient();
     private final UUID user = UUID.randomUUID();
@@ -155,6 +166,7 @@ class UploadUrlIntegrationTest {
     @BeforeEach
     void prepareAuthorizedUpload() throws Exception {
         when(clock.instant()).thenReturn(NOW);
+        jdbc.execute("truncate table trusted_capture_devices cascade");
         bearer = token(user);
         KeyPairGenerator generator = KeyPairGenerator.getInstance("EC");
         generator.initialize(new ECGenParameterSpec("secp256r1"));
@@ -208,7 +220,7 @@ class UploadUrlIntegrationTest {
     }
 
     @Test
-    void acceptsBothSharedSignatureVectorsWithContentLengthAndChunkedBody() throws Exception {
+    void acceptsSharedSignatureVectorsWithContentLengthAndChunkedBody() throws Exception {
         JsonNode examples = json.readTree(Path.of("../../contracts/examples/video-proof-v1/vectors.json").toFile());
         UUID deviceId = UUID.fromString(examples.get("deviceId").asString());
         UUID submissionId = UUID.fromString("f79c0cee-26ac-47a1-933a-8fd6889bbf97");
@@ -219,22 +231,23 @@ class UploadUrlIntegrationTest {
         List<Integer> checked = new ArrayList<>();
         for (JsonNode vector : examples.get("vectors")) {
             int operation = vector.get("operation").asInt();
-            if (operation == 12 || operation == 13) {
+            if (operation == 12 || operation == 13 || operation == 14) {
                 URI uri = URI.create("http://127.0.0.1:" + port + vector.get("path").asString());
                 byte[] body = vector.get("rawBody").asString().getBytes(UTF_8);
                 HttpRequest.Builder request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(15))
                     .header("Content-Type", "application/json").header("Authorization", bearer)
                     .header("X-Device-Id", vector.at("/headers/X-Device-Id").asString())
                     .header("X-Device-Signature", vector.at("/headers/X-Device-Signature").asString());
-                HttpRequest fixed = request.POST(HttpRequest.BodyPublishers.ofByteArray(body)).build();
-                HttpRequest chunked = request.POST(HttpRequest.BodyPublishers.ofInputStream(
+                String method = vector.get("method").asString();
+                HttpRequest fixed = request.method(method, HttpRequest.BodyPublishers.ofByteArray(body)).build();
+                HttpRequest chunked = request.method(method, HttpRequest.BodyPublishers.ofInputStream(
                     () -> new ByteArrayInputStream(body))).build();
                 ok(client.send(fixed, HttpResponse.BodyHandlers.ofString()));
                 ok(client.send(chunked, HttpResponse.BodyHandlers.ofString()));
                 checked.add(operation);
             }
         }
-        assertThat(checked).containsExactlyInAnyOrder(12, 13);
+        assertThat(checked).containsExactlyInAnyOrder(12, 13, 14);
     }
 
     @Test
@@ -362,6 +375,14 @@ class UploadUrlIntegrationTest {
     static class ParallelOperation {
         private final JdbcTemplate jdbc;
         private final Clock clock;
+
+        /** Другое соединение должно закончить подбор, пока строка передачи ещё занята. */
+        @Transactional
+        public List<VerificationClaim> claimAroundLock(UUID id, ExecutorService worker,
+                                                       PartConfirmationTransactions transactions) throws Exception {
+            jdbc.queryForObject("select id from video_submissions where id=? for update", UUID.class, id);
+            return worker.submit(transactions::claim).get(5, TimeUnit.SECONDS);
+        }
 
         /** Выдача уже держит регистрацию и ждёт передачу. Отзыв должен ждать эту выдачу. */
         @Transactional
@@ -495,7 +516,8 @@ class UploadUrlIntegrationTest {
     }
 
     @Test
-    void serializesFinalConfirmationWithBackgroundVerificationAndDoesNotRecount() throws Exception {
+    void serializesFinalConfirmationWithBackgroundVerificationAndDoesNotRecount(
+            @Autowired PartConfirmationService partConfirmationService) throws Exception {
         CyclicBarrier simultaneous = new CyclicBarrier(2);
         when(verification()).thenAnswer(call -> {
             int number = call.getArgument(1);
@@ -506,8 +528,12 @@ class UploadUrlIntegrationTest {
         });
         assertThat(ok(confirm(FIRST_FIVE)).get("confirmedBytes").asLong()).isEqualTo(505);
         assertThat(SqlTrace.statements).hasSize(11);
+        when(clock.instant()).thenReturn(DEADLINE);
+        deadlineJob.expire();
         try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
-            Future<?> background = worker.submit(() -> confirmations.reconcile(user, submission, List.of(4)));
+            // Проверяем исключения самой сверки. Планировщик логирует сбой и продолжает партию.
+            VerificationClaim claim = transactions.claim().getFirst();
+            Future<?> background = worker.submit(() -> partConfirmationService.reconcile(claim));
             JsonNode last = ok(confirm(LAST));
             background.get(10, TimeUnit.SECONDS);
             assertThat(last.get("status").asString()).isEqualTo("UPLOADED");
@@ -525,7 +551,7 @@ class UploadUrlIntegrationTest {
         assertThat(jdbc.queryForObject("select object_version from video_parts where submission_id=? and part_number=4",
             String.class, submission)).isEqualTo("verified-4");
         assertThat(jdbc.queryForObject("select version from video_submissions where id=?", Long.class, submission))
-            .isEqualTo(3L);
+            .isEqualTo(4L);
         assertThat(jdbc.queryForObject("select state from video_capture_attempts where id=?", String.class, attempt))
             .isEqualTo("COMPLETED");
     }
@@ -535,10 +561,12 @@ class UploadUrlIntegrationTest {
         when(verification()).thenAnswer(call -> {
             jdbc.update("update trusted_capture_devices set status='REVOKED', revoked_at=? where id=?", Timestamp.from(NOW), device);
             return confirmed(0);
-        }).thenReturn(confirmed(0));
+        }).thenAnswer(call -> call.<Integer>getArgument(1) == 0 ? confirmed(0) : new Verification(Status.VERIFYING));
         error(confirm(CONFIRM), 409, "device_revoked");
         assertThat(storedParts()).isZero();
-        confirmations.reconcile(user, submission, List.of(0));
+        when(clock.instant()).thenReturn(DEADLINE);
+        deadlineJob.expire();
+        verificationJob.verify();
         assertThat(storedParts()).isOne();
     }
 
@@ -597,6 +625,216 @@ class UploadUrlIntegrationTest {
             jdbc.execute("drop function prevent_completion()");
         }
         assertThat(ok(confirm(LAST)).get("status").asString()).isEqualTo("UPLOADED");
+    }
+
+    @Test
+    void restoresTwoBatchesWithOneReadAfterLostRepliesIncludingRevokedDevice() throws Exception {
+        when(verification()).thenAnswer(call -> {
+            assertThat((String) call.getArgument(2)).isNull();
+            return confirmed(call.getArgument(1));
+        });
+        ok(confirm(FIRST_FIVE));
+        clearInvocations(verifier);
+        SqlTrace.statements.clear();
+        JsonNode progress = read();
+        assertThat(progress.size()).isEqualTo(12);
+        assertThat(progress.get("submissionId").asString()).isEqualTo(submission.toString());
+        assertThat(progress.get("status").asString()).isEqualTo("UPLOADING");
+        assertThat(progress.get("serverTime").asString()).isEqualTo(NOW.toString());
+        assertThat(progress.get("uploadDeadlineAt").asString()).isEqualTo(DEADLINE.toString());
+        assertThat(progress.get("maxPartsPerRequest").asInt()).isEqualTo(5);
+        assertThat(progress.get("confirmedPartNumbers").toString()).isEqualTo("[-1,0,1,2,3]");
+        assertThat(progress.get("unconfirmedPartNumbers").toString()).isEqualTo("[4]");
+        assertThat(progress.get("totalBytes").asLong()).isEqualTo(609);
+        assertThat(progress.get("confirmedBytes").asLong()).isEqualTo(505);
+        assertThat(progress.get("totalParts").asInt()).isEqualTo(6);
+        assertThat(progress.get("confirmedParts").asInt()).isEqualTo(5);
+        assertThat(progress.get("failureCode").isNull()).isTrue();
+        jdbc.update("update trusted_capture_devices set status='REVOKED', revoked_at=? where id=?", Timestamp.from(NOW), device);
+        assertThat(read()).isEqualTo(progress);
+        assertThat(SqlTrace.statements).hasSize(2).allMatch(sql -> sql.contains("left join video_parts")
+            && sql.contains("order by c.part_number") && !sql.contains("for update"));
+        verifyNoInteractions(verifier);
+    }
+
+    @Test
+    void readRequiresOriginalRegistrationOwnerResourceAndSignatureForEmptyBody() throws Exception {
+        String signature = sign(14, submission, "");
+        error(read(token(UUID.randomUUID()), device, signature), 404, "submission_not_found");
+        error(read(bearer, UUID.randomUUID(), signature), 409, "device_mismatch");
+        error(read(bearer, device, sign(11, submission, "")), 422, "invalid_device_signature");
+        error(read(bearer, device, sign(14, UUID.randomUUID(), "")), 422, "invalid_device_signature");
+        error(read(bearer, device, sign(14, submission, "{}")), 422, "invalid_device_signature");
+        when(clock.instant()).thenReturn(DEADLINE);
+        assertThat(read().get("status").asString()).isEqualTo("UPLOADING");
+        error(post(ONE), 409, "upload_deadline_passed");
+        verifyNoInteractions(verifier);
+    }
+
+    @Test
+    void verifiesTheLastLostConfirmationAfterDeadlineWithoutThePhone(@Autowired ScheduledTaskHolder tasks)
+            throws Exception {
+        for (String method : List.of(UploadDeadlineJob.class.getName() + ".expire",
+                UploadVerificationJob.class.getName() + ".verify")) {
+            assertThat(tasks.getScheduledTasks()).filteredOn(task -> method.equals(task.toString()))
+                .singleElement().satisfies(scheduled -> assertThat(((FixedDelayTask) scheduled.getTask())
+                    .getIntervalDuration()).isEqualTo(Duration.ofSeconds(30)));
+        }
+        when(verification()).thenAnswer(call -> confirmed(call.getArgument(1)));
+        ok(confirm(FIRST_FIVE));
+        when(clock.instant()).thenReturn(DEADLINE.minusNanos(1));
+        deadlineJob.expire();
+        verificationJob.verify();
+        assertThat(read().get("status").asString()).isEqualTo("UPLOADING");
+        when(clock.instant()).thenReturn(DEADLINE);
+        deadlineJob.expire();
+        assertThat(read().get("status").asString()).isEqualTo("VERIFYING");
+        when(clock.instant()).thenReturn(DEADLINE.plusSeconds(120));
+        clearInvocations(verifier);
+        when(verification()).thenAnswer(call -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            assertThat((int) call.getArgument(1)).isEqualTo(4);
+            assertThat((String) call.getArgument(2)).isNull();
+            Instant delivered = DEADLINE.minusSeconds(2);
+            return Verification.measured("test", submission + "/4", "v4", delivered, delivered, DEADLINE);
+        });
+        SqlTrace.statements.clear();
+        verificationJob.verify();
+        assertThat(SqlTrace.statements).hasSize(7);
+        assertThat(read().get("status").asString()).isEqualTo("UPLOADED");
+        assertThat(read().get("confirmedBytes").asLong()).isEqualTo(609);
+        assertThat(jdbc.queryForObject("select storage_completed_to from video_parts where submission_id=? and part_number=4",
+            Timestamp.class, submission).toInstant()).isEqualTo(DEADLINE.minusSeconds(2));
+        assertThat(nextVerification()).isNull();
+        assertThat(transactions.claim()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0,0,FAILED", "1,2,FAILED", "-500,500,VERIFYING", "1,-1,VERIFYING"})
+    void distinguishesLateInitFromUncertainOrContradictoryEvidence(long fromMillis, long toMillis,
+                                                                   String state) throws Exception {
+        when(clock.instant()).thenReturn(DEADLINE.plusSeconds(120));
+        deadlineJob.expire();
+        when(verification()).thenAnswer(call -> {
+            int number = call.getArgument(1);
+            return number == -1 ? Verification.measured("test", submission + "/init", "init-version",
+                DEADLINE.plusMillis(fromMillis), DEADLINE.plusMillis(toMillis), DEADLINE) : confirmed(number);
+        });
+        verificationJob.verify();
+        JsonNode result = read();
+        assertThat(result.get("status").asString()).isEqualTo(state);
+        assertThat(result.get("unconfirmedPartNumbers").toString()).isEqualTo("[-1]");
+        assertThat(storedParts()).isEqualTo(5);
+        if (state.equals("FAILED")) {
+            assertThat(result.get("failureCode").asString()).isEqualTo("UPLOAD_DEADLINE_PASSED");
+            assertThat(nextVerification()).isNull();
+            assertThat(jdbc.queryForObject("select failure_code from video_capture_attempts where id=? and state='FAILED'",
+                String.class, attempt)).isEqualTo("UPLOAD_DEADLINE_PASSED");
+        } else {
+            assertThat(result.get("failureCode").isNull()).isTrue();
+            assertThat(nextVerification()).isNotNull();
+        }
+        error(post(ONE), 409, "invalid_submission_state");
+    }
+
+    @Test
+    void skipsLockedTransferAndBoundsTheClaimWithoutWaitingForTheOtherInstance(
+            @Autowired ParallelOperation locks) throws Exception {
+        KeyPairGenerator generator = KeyPairGenerator.getInstance("EC");
+        generator.initialize(new ECGenParameterSpec("secp256r1"));
+        List<UUID> others = List.of(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+        for (UUID id : others) {
+            seed(UUID.randomUUID(), UUID.randomUUID(), id, generator.generateKeyPair().getPublic().getEncoded());
+        }
+        when(clock.instant()).thenReturn(DEADLINE);
+        deadlineJob.expire();
+        try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
+            List<VerificationClaim> claims = locks.claimAroundLock(submission, worker, transactions);
+            assertThat(claims).hasSize(2).extracting(VerificationClaim::getSubmissionId)
+                .doesNotContain(submission).doesNotHaveDuplicates();
+            List<VerificationClaim> remaining = transactions.claim();
+            assertThat(remaining).hasSize(2).extracting(VerificationClaim::getSubmissionId).contains(submission);
+            assertThat(transactions.claim()).isEmpty();
+        }
+        verifyNoInteractions(verifier);
+    }
+
+    @Test
+    void anotherInstanceTakesOverAfterCrashAndOnlyCurrentClaimCanPostpone() throws Exception {
+        when(clock.instant()).thenReturn(DEADLINE);
+        deadlineJob.expire();
+        VerificationClaim first = transactions.claim().getFirst();
+        assertThat(first.getNextVerificationAt()).isEqualTo(DEADLINE.plusSeconds(30));
+        when(clock.instant()).thenReturn(DEADLINE.plusSeconds(30).minusMillis(1));
+        assertThat(transactions.claim()).isEmpty();
+        when(clock.instant()).thenReturn(DEADLINE.plusSeconds(30));
+        VerificationClaim second = transactions.claim().getFirst();
+        assertThat(second.getVersion()).isEqualTo(first.getVersion());
+        when(clock.instant()).thenReturn(DEADLINE.plusSeconds(45));
+        Map<Integer, Verification> uncertain = Map.of(-1, new Verification(Status.VERIFYING));
+        transactions.saveBackground(first, uncertain);
+        assertThat(nextVerification()).isEqualTo(DEADLINE.plusSeconds(60));
+        transactions.saveBackground(second, uncertain);
+        assertThat(nextVerification()).isEqualTo(DEADLINE.plusSeconds(120));
+        when(clock.instant()).thenReturn(nextVerification());
+        when(verification()).thenAnswer(call -> confirmed(call.getArgument(1)));
+        verificationJob.verify();
+        assertThat(read().get("status").asString()).isEqualTo("UPLOADED");
+        assertThat(nextVerification()).isNull();
+    }
+
+    @Test
+    void slowFirstVerificationCanCompleteAfterReclaimAndLateResultCannotOverwriteIt() throws Exception {
+        when(verification()).thenAnswer(call -> confirmed(call.getArgument(1)));
+        ok(confirm(FIRST_FIVE));
+        when(clock.instant()).thenReturn(DEADLINE);
+        deadlineJob.expire();
+        VerificationClaim first = transactions.claim().getFirst();
+        when(clock.instant()).thenReturn(DEADLINE.plusSeconds(30));
+        VerificationClaim second = transactions.claim().getFirst();
+        when(clock.instant()).thenReturn(DEADLINE.plusSeconds(45));
+        transactions.saveBackground(first, Map.of(4, confirmed(4)));
+        when(clock.instant()).thenReturn(DEADLINE.plusSeconds(75));
+        transactions.saveBackground(second, Map.of(4, new Verification(Status.LATE)));
+        assertThat(nextVerification()).isNull();
+        JsonNode result = read();
+        assertThat(result.get("status").asString()).isEqualTo("UPLOADED");
+        assertThat(result.get("uploadDeadlineAt").asString()).isEqualTo(DEADLINE.toString());
+    }
+
+    @Test
+    void staleFailureCannotReplaceClientProgressInVerifying() throws Exception {
+        when(clock.instant()).thenReturn(DEADLINE);
+        deadlineJob.expire();
+        VerificationClaim first = transactions.claim().getFirst();
+        when(verification()).thenAnswer(call -> confirmed(call.getArgument(1)));
+        ok(confirm(CONFIRM));
+        transactions.saveBackground(first, Map.of(4, new Verification(Status.LATE)));
+        JsonNode result = read();
+        assertThat(result.get("status").asString()).isEqualTo("VERIFYING");
+        assertThat(result.get("confirmedPartNumbers").toString()).isEqualTo("[0]");
+        assertThat(nextVerification()).isEqualTo(first.getNextVerificationAt());
+        when(clock.instant()).thenReturn(nextVerification());
+        verificationJob.verify();
+        assertThat(read().get("status").asString()).isEqualTo("UPLOADED");
+    }
+
+    private Instant nextVerification() {
+        Timestamp next = jdbc.queryForObject("select next_verification_at from video_submissions where id=?",
+            Timestamp.class, submission);
+        return next == null ? null : next.toInstant();
+    }
+
+    private JsonNode read() throws Exception {
+        return ok(read(bearer, device, sign(14, submission, "")));
+    }
+
+    private HttpResponse<String> read(String authorization, UUID deviceId, String signature) throws Exception {
+        URI uri = URI.create("http://127.0.0.1:" + port + "/api/v1/video-proof/submissions/" + submission);
+        HttpRequest request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(15))
+            .header("Authorization", authorization).header("X-Device-Id", deviceId.toString())
+            .header("X-Device-Signature", signature).GET().build();
+        return client.send(request, HttpResponse.BodyHandlers.ofString());
     }
 
     private Verification verification() {

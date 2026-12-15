@@ -53,6 +53,7 @@ internal class CapturePartQueue(
 
     private val cursor = File(directory, "next")
     private fun part(number: Int) = File(directory, "$number.part")
+    fun hasPart(number: Int) = part(number).isFile
     // The encoder writes every part in order using a single queue handle.
     private val encryptedParts by lazy { MessageDigest.getInstance("SHA-256") }
 
@@ -182,11 +183,37 @@ internal class CapturePartQueue(
         }
     } catch (_: AEADBadTagException) {
         throw IncompleteCapture()
+    } catch (_: EOFException) {
+        throw IncompleteCapture()
     }
 
     fun removeConfirmed(number: Int) {
         val file = part(number)
         if (file.exists() && !file.delete()) throw IOException("Could not remove confirmed part")
+    }
+
+    // Publish the authenticated result first. A restart during cleanup must not resume PUTs.
+    // Flutter acknowledges the notice with deleteParts, which also removes origin and the key.
+    fun failureRecorded() = File(directory, "uploadFailure").isFile
+
+    fun saveUploadFailure(code: String) {
+        require(code == "INTEGRITY_CHECK_FAILED" || code == "UPLOAD_DEADLINE_PASSED")
+        // GET 11 can arrive after Flutter has already acknowledged the worker's GET 14.
+        if (!File(directory, "origin").isFile || uploadFailureCode() != null) return
+        saveRecord("uploadFailure") { writeUTF(code) }
+        removeFailedUploadData()
+    }
+
+    fun uploadFailureCode(): String? = readRecord("uploadFailure") { readUTF() }?.also {
+        removeFailedUploadData()
+    }
+
+    private fun removeFailedUploadData() {
+        val records = directory.listFiles() ?: throw IOException("Could not list failed upload")
+        for (file in records) {
+            if (file.name == "origin" || file.name == "uploadFailure") continue
+            if (!file.delete() && file.exists()) throw IOException("Could not remove failed upload data")
+        }
     }
 
     fun description(number: Int): Map<String, Any?>? {

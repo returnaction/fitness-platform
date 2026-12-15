@@ -1,0 +1,76 @@
+package io.github.returnaction.fitness.mobile
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class UploadStateTest {
+    @Test
+    fun restartUsesServerTimeAndRoundsRemainingBudgetDown() {
+        val deadline = "2026-12-13T20:05:00Z"
+        assertEquals(2010L, uploadDeadline(10, "2026-12-13T20:04:58Z", deadline))
+        assertEquals(2009L, uploadDeadline(10, "2026-12-13T20:04:58.000001Z", deadline))
+        assertEquals(10L, uploadDeadline(10, deadline, deadline))
+        assertEquals(10L, uploadDeadline(10, "2026-12-13T20:07:00Z", deadline))
+        assertThrows(IllegalArgumentException::class.java) {
+            uploadDeadline(0, "2026-12-13T20:04:58+01:00", deadline)
+        }
+    }
+
+    @Test
+    fun partialOrInconsistentGetCannotAuthorizeDeletion() {
+        fun read(
+            confirmed: List<Int> = listOf(-1, 0), pending: List<Int> = listOf(1),
+            count: Int = 2, bytes: Long = 100, status: SubmissionStatus = SubmissionStatus.UPLOADING,
+            reason: String? = null,
+        ) = UploadState(status, 1000, 5, 3, confirmed, pending, count, bytes, 200, reason)
+
+        assertFalse(read().terminal)
+        assertFalse(read(status = SubmissionStatus.VERIFYING).terminal)
+        assertTrue(read(status = SubmissionStatus.FAILED, reason = "UPLOAD_DEADLINE_PASSED").terminal)
+        assertTrue(read(listOf(-1, 0, 1), emptyList(), 3, 200, SubmissionStatus.UPLOADED).terminal)
+        assertThrows(IllegalArgumentException::class.java) { read(confirmed = listOf(0, -1)) }
+        assertThrows(IllegalArgumentException::class.java) { read(pending = listOf(0)) }
+        assertThrows(IllegalArgumentException::class.java) { read(count = 0) }
+        assertThrows(IllegalArgumentException::class.java) { read(bytes = 200) }
+        assertThrows(IllegalArgumentException::class.java) { read(status = SubmissionStatus.FAILED) }
+        assertThrows(IllegalArgumentException::class.java) { read(status = SubmissionStatus.UPLOADED) }
+    }
+
+    @Test
+    fun lateConnectionCannotStartAfterCancellationEvenWhenClockIsStillWithinBudget() {
+        val connections = UploadConnections { true }
+        connections.cancel()
+        assertThrows(UploadPaused::class.java) {
+            connections.connect<Unit>("http://127.0.0.1/part") { error("Unexpected request") }
+        }
+    }
+
+    @Test
+    fun gatewayAccessRetriesOnceOnlyWithAnotherCredential() {
+        val seen = mutableListOf<String>()
+        val result = withUploadAccess({ "old" }, { "new" }) {
+            seen.add(it)
+            if (it == "old") throw InvalidUploadAccess()
+            "done"
+        }
+        assertEquals("done", result)
+        assertEquals(listOf("old", "new"), seen)
+        for (replacement in listOf(null, "old", "new")) {
+            seen.clear()
+            var refreshes = 0
+            assertThrows(UploadPaused::class.java) {
+                withUploadAccess<Unit>({ "old" }, { refreshes++; replacement }) {
+                    seen.add(it)
+                    throw InvalidUploadAccess()
+                }
+            }
+            assertEquals(1, refreshes)
+            assertEquals(if (replacement == "new") listOf("old", "new") else listOf("old"), seen)
+        }
+        assertThrows(UploadPaused::class.java) {
+            withUploadAccess<Unit>({ "old" }, { error("No refresh for a permanent denial") }) {
+                throw UploadPaused()
+            }
+        }
+    }
+}

@@ -107,6 +107,7 @@ class CaptureController extends ChangeNotifier {
         return;
       }
       _attempt = attempt;
+      recovery.claim(attempt.id);
       // Include time in transit. A replay has its own serverTime and send instant.
       _taskEnd = sentAt + attempt.taskBudget;
       _startBy = sentAt + attempt.startBudget;
@@ -205,7 +206,6 @@ class CaptureController extends ChangeNotifier {
     _show(CaptureStage.finishing);
     final queue = _commitments!;
     final id = _attempt!.id;
-    recovery.beginClosing(id);
     try {
       await _camera!.invokeMethod<void>('finishCapture', {
         'finalPromptId': prompt!.id,
@@ -248,7 +248,8 @@ class CaptureController extends ChangeNotifier {
     } catch (error) {
       if (finishing) _commitmentFailed(error);
     } finally {
-      recovery.endClosing(id);
+      recovery.release(id);
+      if (notice == CaptureRecovery.unknown) recovery.recheck(api, id);
     }
   }
 
@@ -523,7 +524,7 @@ class CaptureController extends ChangeNotifier {
           reason,
           verify: verify,
           stopped: _stopCamera(),
-        ),
+        ).whenComplete(() => recovery.release(attempt.id)),
       );
     }
     notice = message;

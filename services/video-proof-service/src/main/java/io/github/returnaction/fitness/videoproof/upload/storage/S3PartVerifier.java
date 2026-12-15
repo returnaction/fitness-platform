@@ -48,12 +48,11 @@ final class S3PartVerifier implements PartVerifier {
                 return new Verification(status);
             }
             Instant completed = clock.instant();
-            if (error == null || started.isBefore(uploadStartedAt) || completed.isBefore(started)
-                || !completed.plusMillis(error).isBefore(uploadDeadlineAt)) {
+            if (error == null || started.isBefore(uploadStartedAt) || completed.isBefore(started)) {
                 return new Verification(Status.VERIFYING);
             }
-            return new Verification(Status.CONFIRMED, properties.bucket(), key, version,
-                uploadStartedAt.minusMillis(error), completed.plusMillis(error));
+            return Verification.measured(properties.bucket(), key, version,
+                uploadStartedAt.minusMillis(error), completed.plusMillis(error), uploadDeadlineAt);
         } catch (IOException | IllegalArgumentException errorReadingVersion) {
             // Отказ провайдера и повреждённые метаданные не доказывают потерю файла.
             return new Verification(Status.VERIFYING);

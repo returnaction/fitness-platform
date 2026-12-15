@@ -6,6 +6,7 @@ import io.github.returnaction.fitness.videoproof.device.configuration.DeviceRegi
 import io.github.returnaction.fitness.videoproof.submission.configuration.AuthorizationRecoveryProperties;
 import io.github.returnaction.fitness.videoproof.upload.configuration.S3Properties;
 import io.github.returnaction.fitness.videoproof.upload.configuration.UploadProperties;
+import io.github.returnaction.fitness.videoproof.upload.configuration.UploadRecoveryProperties;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -13,7 +14,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 
 @SpringBootApplication
 @EnableConfigurationProperties({DeviceRegistrationProperties.class, CaptureSettings.class, CaptureCleanupProperties.class,
-    AuthorizationRecoveryProperties.class, UploadProperties.class, S3Properties.class})
+    AuthorizationRecoveryProperties.class, UploadProperties.class, UploadRecoveryProperties.class, S3Properties.class})
 @EnableScheduling
 public class VideoProofServiceApplication {
 

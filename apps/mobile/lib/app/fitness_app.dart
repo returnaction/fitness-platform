@@ -15,12 +15,18 @@ class FitnessApp extends ConsumerStatefulWidget {
 
 class _FitnessAppState extends ConsumerState<FitnessApp> {
   final _navigatorKey = GlobalKey<NavigatorState>();
+  final _messengerKey = GlobalKey<ScaffoldMessengerState>();
 
   @override
   Widget build(BuildContext context) {
     ref.listen(authControllerProvider, (previous, next) {
       if (previous?.asData?.value == AuthStatus.authenticated &&
           next.asData?.value != AuthStatus.authenticated) {
+        // The root messenger survives sign-out, including messages queued on
+        // other routes. Drop both the queue and the currently visible reason.
+        _messengerKey.currentState
+          ?..clearSnackBars()
+          ..removeCurrentSnackBar();
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) _navigatorKey.currentState?.popUntil((route) => route.isFirst);
         });
@@ -28,6 +34,7 @@ class _FitnessAppState extends ConsumerState<FitnessApp> {
     });
     return MaterialApp(
       navigatorKey: _navigatorKey,
+      scaffoldMessengerKey: _messengerKey,
       title: 'Fitness App',
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.indigo),

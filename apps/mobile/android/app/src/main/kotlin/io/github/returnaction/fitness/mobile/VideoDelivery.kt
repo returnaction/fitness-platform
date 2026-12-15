@@ -1,6 +1,7 @@
 package io.github.returnaction.fitness.mobile
 
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorCompletionService
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -19,16 +20,63 @@ internal interface UploadApi {
 }
 
 // The presence of a number, including a null version, forbids PUT until the server returns MISSING.
-internal class DeliveryJournal(private val queue: CapturePartQueue, total: Int) {
+internal class DeliveryJournal(private val queue: CapturePartQueue, val total: Int) {
     val pending = (-1 until total - 1).toMutableSet()
     val uncertain = linkedMapOf<Int, String?>()
+    private val lost = mutableSetOf<Int>()
+    private val unavailable = ConcurrentHashMap.newKeySet<Int>()
+    private var persisted = false
+    val onlyLost get() = pending.isNotEmpty() && lost.containsAll(pending)
+
+    companion object {
+        fun hasLostPart(queue: CapturePartQueue) = DeliveryJournal(queue, 0).lost.isNotEmpty()
+    }
 
     init {
+        try {
+            load()
+        } catch (_: IncompleteCapture) {
+            // Treat a damaged authenticated journal as lost history, never as permission to PUT.
+        }
+    }
+
+    private fun load() {
         queue.readRecord("delivery", 1024 * 1024) {
             pending.clear()
             repeat(readInt()) { pending.add(readInt()) }
             repeat(readInt()) { uncertain[readInt()] = readUTF().ifEmpty { null } }
+            if (available() > 0) repeat(readInt()) { lost.add(readInt()) }
+            persisted = true
         }
+    }
+
+    // On a fresh finish we know no PUT was started. On recovery an absent journal
+    // means *every* unconfirmed number could already have reached object storage.
+    fun start(state: UploadState?) {
+        if (state != null) {
+            require(state.total == total)
+            state.confirmed.forEach(::confirmed)
+        }
+        for (number in pending) {
+            if (!queue.hasPart(number)) unavailable.add(number)
+            if ((!persisted && state != null || number in unavailable || number in lost) &&
+                number !in uncertain) uncertain[number] = null
+        }
+        save()
+    }
+
+    fun unreadable(number: Int) {
+        unavailable.add(number)
+    }
+
+    fun missing(number: Int): Boolean {
+        if (number in unavailable) {
+            uncertain[number] = null
+            return lost.add(number)
+        }
+        uncertain.remove(number)
+        lost.remove(number)
+        return false
     }
 
     fun save() = queue.saveRecord("delivery") {
@@ -39,12 +87,16 @@ internal class DeliveryJournal(private val queue: CapturePartQueue, total: Int) 
             writeInt(number)
             writeUTF(version.orEmpty())
         }
+        writeInt(lost.size)
+        lost.forEach { writeInt(it) }
+        persisted = true
     }
 
     fun confirmed(number: Int) {
         queue.removeConfirmed(number)
         uncertain.remove(number)
         pending.remove(number)
+        lost.remove(number)
     }
 }
 
@@ -55,7 +107,10 @@ internal class VideoDelivery(
     private val active: () -> Boolean,
     private val put: (UploadLink) -> String?,
     private val sleep: (Long) -> Unit = Thread::sleep,
+    private val reread: () -> Int = { limit },
+    private val onLost: () -> Unit = {},
 ) {
+    private var confirmationUnknown = false
     // False asks WorkManager to continue with backoff. The next run first verifies ambiguous PUTs.
     fun run(parallelism: Int, quickRetries: Boolean): Boolean {
         val executor = Executors.newFixedThreadPool(parallelism)
@@ -65,8 +120,14 @@ internal class VideoDelivery(
                 if (journal.pending.isEmpty()) return true
                 if (!active()) throw UploadPaused()
                 if (delay > 0) sleep(delay)
+                if (!active()) throw UploadPaused()
+                if (confirmationUnknown) {
+                    limit = reread()
+                    confirmationUnknown = false
+                }
                 confirm(journal.uncertain.keys.toList())
                 sendPending(executor, parallelism)
+                if (journal.onlyLost) return false
             }
             return journal.pending.isEmpty()
         } finally {
@@ -129,6 +190,7 @@ internal class VideoDelivery(
         } catch (_: IOException) {
             null
         } catch (_: IncompleteCapture) {
+            journal.unreadable(link.number)
             null
         }
     }
@@ -138,20 +200,23 @@ internal class VideoDelivery(
             api.confirm(batch.associateWith(journal.uncertain::get))
         } catch (_: IOException) {
             // Keep this batch uncertain. Other numbers can still be uploaded and confirmed.
+            confirmationUnknown = true
             return@batches
         }
         if (!active()) throw UploadPaused()
         require(results.keys == batch.toSet())
+        var lost = false
         results.forEach { (number, state) ->
             when (state) {
                 Receipt.CONFIRMED -> journal.confirmed(number)
-                Receipt.MISSING -> journal.uncertain.remove(number)
+                Receipt.MISSING -> if (journal.missing(number)) lost = true
                 Receipt.VERIFYING -> Unit
                 // Discard the conflicting hint, never PUT again without a proven MISSING.
                 Receipt.CONFLICT -> journal.uncertain[number] = null
             }
         }
         journal.save()
+        if (lost) onLost()
     }
 
     private inline fun batches(numbers: List<Int>, request: (List<Int>) -> Unit) {

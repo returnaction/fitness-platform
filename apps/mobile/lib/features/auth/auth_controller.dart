@@ -1,6 +1,3 @@
-import 'dart:async';
-
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:uuid/uuid.dart';
@@ -9,6 +6,7 @@ import '../../core/network/identity_api_client.dart';
 import '../../core/security/token_storage.dart';
 import '../profile/profile_store.dart';
 import '../home/wallet_store.dart';
+import '../video_proof/upload_channel.dart';
 import 'auth_repository.dart';
 import 'session_operation_coordinator.dart';
 
@@ -26,20 +24,23 @@ final authRepositoryProvider = Provider<AuthRepository>(
   (ref) {
     final profileStore = ref.watch(profileStoreProvider);
     final walletStore = ref.watch(walletStoreProvider);
+    Future<bool>? paused;
     return AuthRepository(
     ref.watch(identityApiClientProvider),
     ref.watch(tokenStorageProvider),
     ref.watch(sessionOperationCoordinatorProvider),
     invalidateSessionData: () {
-      unawaited(const OptionalMethodChannel('fitness/capture_parts')
-          .invokeMethod<void>('pauseUploads'));
+      paused = UploadChannel.pause().then((_) => true, onError: (_) => false);
       profileStore.invalidate();
       walletStore.invalidate();
     },
-    clearSessionData: () => Future.wait([
-      profileStore.clear(),
-      walletStore.clear(),
-    ]),
+    clearSessionData: () async {
+      final stopped = await paused;
+      await Future.wait([profileStore.clear(), walletStore.clear()]);
+      if (stopped == false) {
+        throw StateError('Could not pause background uploads.');
+      }
+    },
     onRequestSessionFailure: (result, generation) {
       if (ref.mounted) {
         ref.read(authControllerProvider.notifier).handleRequestSessionFailure(result, generation);

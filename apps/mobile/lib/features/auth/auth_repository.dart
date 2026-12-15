@@ -185,26 +185,42 @@ class AuthRepository {
         if (error.statusCode != 401 || error.code != 'invalid_access_token') {
           rethrow;
         }
-        tokens = await _coordinator.run(() async {
-          final current = await _requestTokens(generation);
-          if (attempt == 1) {
-            final result = await _clearAfterUncertainRefresh();
-            throw SessionRequestException(result);
-          }
-          // Another request may already have rotated this access token.
-          if (current.accessToken == tokens.accessToken) {
-            final result = await _restore();
-            _checkGeneration(generation);
-            if (result != SessionRestoreResult.authenticated) {
-              throw SessionRequestException(result);
-            }
-          }
-          return _requestTokens(generation);
-        });
+        tokens = await _recoverAccess(generation, tokens.accessToken,
+            repeated: attempt == 1);
       }
     }
     throw const SessionRequestException(SessionRestoreResult.guest);
   }
+
+  // The Android worker reports a Gateway 401. It never sees the refresh token.
+  Future<String?> refreshUploadAccess(String owner, String rejected) async {
+    final generation = _sessionGeneration;
+    if (await profileAccountId() != owner) return null;
+    checkSession(generation);
+    final tokens = await _runForSession(
+      generation, () => _recoverAccess(generation, rejected),
+    );
+    if (await profileAccountId() != owner) return null;
+    checkSession(generation);
+    return tokens.accessToken;
+  }
+
+  Future<SessionTokens> _recoverAccess(
+    int generation, String rejected, {bool repeated = false}
+  ) => _coordinator.run(() async {
+    final current = await _requestTokens(generation);
+    if (repeated) {
+      throw SessionRequestException(await _clearAfterUncertainRefresh());
+    }
+    // Another request may already have rotated this access token.
+    if (current.accessToken != rejected) return current;
+    final result = await _restore();
+    _checkGeneration(generation);
+    if (result != SessionRestoreResult.authenticated) {
+      throw SessionRequestException(result);
+    }
+    return _requestTokens(generation);
+  });
 
   Future<SessionTokens> _requestTokens(int generation) async {
     _checkGeneration(generation);

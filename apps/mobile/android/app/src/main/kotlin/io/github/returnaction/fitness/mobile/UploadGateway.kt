@@ -1,5 +1,6 @@
 package io.github.returnaction.fitness.mobile
 
+import android.os.SystemClock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -11,6 +12,7 @@ internal class UploadGateway(
     private val submission: UUID,
     private val device: UUID,
     private val token: () -> String,
+    private val refresh: (String) -> String?,
     private val sign: (ByteArray) -> String,
 ) : UploadApi {
     private val path = baseUrl.trimEnd('/') + "/api/v1/video-proof/submissions/$submission"
@@ -42,6 +44,8 @@ internal class UploadGateway(
             items.put(part)
         }
         val response = call(13, "/confirm-parts", JSONObject().put("parts", items))
+        if (response.getString("status") == "VERIFYING") throw ReadSubmission()
+        require(response.getString("status") in setOf("UPLOADING", "UPLOADED"))
         val results = response.getJSONArray("results")
         require(results.length() == parts.size)
         return (0 until results.length()).associate { index ->
@@ -51,30 +55,63 @@ internal class UploadGateway(
         }
     }
 
-    override fun readLimit(): Int {
+    fun read(): UploadState {
+        val startedAt = SystemClock.elapsedRealtime()
         val response = call(14, "", null)
         require(response.getString("submissionId") == submission.toString())
-        if (response.getString("status") != "UPLOADING") throw UploadPaused()
-        return response.get("maxPartsPerRequest") as Int
+        fun numbers(key: String) = response.getJSONArray(key).let { values ->
+            List(values.length()) { values.get(it) as Int }
+        }
+        fun bytes(key: String) = when (val value = response.get(key)) {
+            is Int -> value.toLong()
+            is Long -> value
+            else -> throw IllegalArgumentException()
+        }
+        return UploadState(
+            SubmissionStatus.valueOf(response.getString("status")),
+            uploadDeadline(startedAt, response.getString("serverTime"), response.getString("uploadDeadlineAt")),
+            response.get("maxPartsPerRequest") as Int, response.get("totalParts") as Int,
+            numbers("confirmedPartNumbers"), numbers("unconfirmedPartNumbers"),
+            response.get("confirmedParts") as Int, bytes("confirmedBytes"), bytes("totalBytes"),
+            response.get("failureCode").let { if (it === JSONObject.NULL) null else it as String },
+        )
+    }
+
+    override fun readLimit(): Int {
+        val state = read()
+        if (state.status != SubmissionStatus.UPLOADING || state.deadline <= SystemClock.elapsedRealtime()) {
+            throw ReadSubmission(state)
+        }
+        return state.limit
     }
 
     private fun call(operation: Int, suffix: String, body: JSONObject?): JSONObject {
         val bytes = body?.toString()?.toByteArray() ?: byteArrayOf()
-        val signature = sign(CaptureProof.request(operation, device, submission, bytes))
-        return connections.connect(path + suffix) {
-            setRequestProperty("Authorization", "Bearer " + token())
-            setRequestProperty("X-Device-Id", device.toString())
-            setRequestProperty("X-Device-Signature", signature)
-            if (body != null) {
-                requestMethod = "POST"
-                setRequestProperty("Content-Type", "application/json")
-                send(bytes)
-            }
-            when (responseCode) {
-                200 -> JSONObject(inputStream.bufferedReader().use { it.readText() })
-                400 -> throw BatchRejected()
-                429, in 500..599 -> throw IOException("Video service unavailable")
-                else -> throw UploadPaused()
+        return withUploadAccess(token, refresh) { access ->
+            val signature = sign(CaptureProof.request(operation, device, submission, bytes))
+            connections.connect(path + suffix) {
+                setRequestProperty("Authorization", "Bearer " + access)
+                setRequestProperty("X-Device-Id", device.toString())
+                setRequestProperty("X-Device-Signature", signature)
+                if (body != null) {
+                    requestMethod = "POST"
+                    setRequestProperty("Content-Type", "application/json")
+                    send(bytes)
+                }
+                when (responseCode) {
+                    200 -> JSONObject(inputStream.bufferedReader().use { it.readText() })
+                    400 -> if (body == null) throw UploadPaused() else throw BatchRejected()
+                    401, 409 -> {
+                        val raw = errorStream?.bufferedReader()?.use { it.readText() } ?: throw UploadPaused()
+                        val code = JSONObject(raw).optJSONObject("error")?.optString("code")
+                        if (responseCode == 401 && code == "invalid_access_token") throw InvalidUploadAccess()
+                        if (responseCode == 409 && body != null &&
+                            code in setOf("invalid_submission_state", "upload_deadline_passed")) throw ReadSubmission()
+                        throw UploadPaused()
+                    }
+                    429, in 500..599 -> throw IOException("Video service unavailable")
+                    else -> throw UploadPaused()
+                }
             }
         }
     }

@@ -29,27 +29,255 @@ class _RecordingFailure extends TaskNotice {
 class CaptureRecovery extends ChangeNotifier {
   final _notices = <(AuthRepository, int, String), TaskNotice>{};
 
+  // An upload failure is final for this task, even after its notification
+  // journal is acknowledged and the user reopens the card.
+  final _failures = <String, _RecordingFailure>{};
+  final _announced = <String>{};
+
+  TaskNotice? uploadFailure(AuthRepository auth, String taskId) =>
+      _owns(auth, auth.sessionGeneration) ? _failures[taskId] : null;
+
   TaskNotice? takeNotice(AuthRepository auth, String taskId) =>
+      uploadFailure(auth, taskId) ??
       _notices.remove((auth, auth.sessionGeneration, taskId));
 
   final _pending = <String, _Interruption>{};
-  final _recovering = <String, Future<TaskNotice?>>{};
+  final _recovering = <(AuthRepository, int, String), Future<TaskNotice?>>{};
   // A concurrent account scan must not drain a recording while its live
   // controller still owns the encoder, the queue or the finish request.
-  final _closing = <String>{};
+  final _live = <String>{};
 
-  void beginClosing(String id) => _closing.add(id);
-  void endClosing(String id) => _closing.remove(id);
+  void claim(String id) => _live.add(id);
+  void release(String id) => _live.remove(id);
   static const _parts = CaptureCommitments.channel;
   static const unknown = TaskNotice(
     'Could not confirm the recording. Your files are kept on this device. Check again.',
   );
   static const waiting = TaskNotice(
     'Recording saved on this device. Waiting for upload authorization…',
+    blockStart: true,
+  );
+  static const lost = TaskNotice(
+    'Фрагмент утрачен. Завершить загрузку невозможно.',
+    blockStart: true,
   );
   static const rejected = TaskNotice(
     'Recording could not be submitted. Files kept until the server confirms the result.',
   );
+
+  final _polls = <String, Timer>{};
+  final _lost = <String>{};
+  AuthRepository? _auth;
+  IdentityApiClient? _client;
+  int? _generation;
+  void Function(String, VoidCallback?)? _showMessage;
+  bool _active = false;
+
+  bool _owns(AuthRepository auth, int generation) =>
+      auth == _auth &&
+      generation == _generation &&
+      generation == auth.sessionGeneration;
+
+  void attach(
+    AuthRepository auth,
+    IdentityApiClient client,
+    void Function(String, VoidCallback?) showMessage,
+  ) {
+    _auth = auth;
+    _client = client;
+    _generation = auth.sessionGeneration;
+    _showMessage = showMessage;
+    _parts.setMethodCallHandler(_workerCall);
+    foreground();
+  }
+
+  Future<String?> _workerCall(MethodCall call) async {
+    final auth = _auth;
+    final generation = _generation;
+    if (auth == null || generation == null || !_owns(auth, generation)) {
+      return null;
+    }
+    final args = call.arguments;
+    if (args is! Map || args['accountId'] is! String) return null;
+    try {
+      if (call.method == 'refreshUploadAccess' && args['access'] is String) {
+        final access = await auth.refreshUploadAccess(
+          args['accountId'],
+          args['access'],
+        );
+        return _owns(auth, generation) ? access : null;
+      }
+      if ((call.method == 'uploadPartLost' || call.method == 'uploadFailed') &&
+          args['taskId'] is String &&
+          args['attemptId'] is String &&
+          await auth.profileAccountId() == args['accountId'] &&
+          _owns(auth, generation)) {
+        if (call.method == 'uploadFailed') {
+          _reportFailure(auth, generation, args['accountId'], args);
+        } else {
+          _reportLoss(auth, args['taskId'], args['attemptId']);
+        }
+      }
+    } on Exception {
+      // Session restoration is owned by AuthRepository. Keep the queue paused.
+    }
+    return null;
+  }
+
+  void _reportLoss(AuthRepository auth, String task, String id) {
+    if (!_active || _failures.containsKey(task) || !_lost.add(id)) return;
+    _showMessage?.call(lost.message, null);
+    _publish(auth, task, lost);
+  }
+
+  static const _uploadFailures = {
+    'INTEGRITY_CHECK_FAILED',
+    'UPLOAD_DEADLINE_PASSED',
+  };
+
+  TaskNotice? _reportFailure(
+    AuthRepository auth,
+    int generation,
+    String account,
+    Map item,
+  ) {
+    final code = item['uploadFailureCode'];
+    if (!_active ||
+        !_owns(auth, generation) ||
+        !_uploadFailures.contains(code) ||
+        item['registrationChallengeId'] is! String ||
+        item['deviceId'] is! String) {
+      return null;
+    }
+    auth.checkSession(generation);
+    final task = item['taskId'] as String;
+    final id = item['attemptId'] as String;
+    final notice = _failures.putIfAbsent(task, () => _failure(code));
+    _polls.remove(id)?.cancel();
+    if (!_announced.add(id)) return notice;
+    _publish(auth, task, notice);
+    // WorkManager already removed the video. A queued SnackBar can disappear
+    // at logout before becoming visible. Keep the receipt until it was shown.
+    _showMessage?.call(notice.message, () async {
+      if (!_owns(auth, generation)) return;
+      if (!_active) {
+        _announced.remove(id);
+        return;
+      }
+      try {
+        auth.checkSession(generation);
+        await _parts.invokeMethod<void>('deleteParts', {
+          'accountId': account,
+          'taskId': task,
+          'attemptId': id,
+          'registrationChallengeId': item['registrationChallengeId'],
+          'deviceId': item['deviceId'],
+        });
+      } on Exception {
+        if (_owns(auth, generation)) _announced.remove(id);
+      }
+    });
+    return notice;
+  }
+
+  void _publish(AuthRepository auth, String task, TaskNotice notice) {
+    _notices[(auth, auth.sessionGeneration, task)] = notice;
+    if (hasListeners) notifyListeners();
+  }
+
+  void foreground() {
+    if (_active) return;
+    _active = true;
+    unawaited(_scan());
+  }
+
+  Future<void> _scan() async {
+    final auth = _auth;
+    final client = _client;
+    final generation = _generation;
+    if (auth == null ||
+        client == null ||
+        generation == null ||
+        !_owns(auth, generation)) {
+      return;
+    }
+    try {
+      final owner = await auth.profileAccountId();
+      if (_active && _owns(auth, generation)) {
+        for (final entry in _pending.values.toList()) {
+          if (entry.api.auth == auth && entry.api.current) {
+            unawaited(_retryInterruption(entry));
+          }
+        }
+        await checkStoredAttempts(auth, client, owner);
+      }
+    } on Exception {
+      // A missing session cannot authorize any attempt on this phone.
+    }
+  }
+
+  void background() {
+    _active = false;
+    for (final timer in _polls.values) {
+      timer.cancel();
+    }
+    _polls.clear();
+  }
+
+  void detach() {
+    if (_auth == null) return;
+    background();
+    _parts.setMethodCallHandler(null);
+    _lost.clear();
+    _failures.clear();
+    _announced.clear();
+    _notices.clear();
+    _auth = null;
+    _client = null;
+    _showMessage = null;
+  }
+
+  @override
+  void dispose() {
+    detach();
+    super.dispose();
+  }
+
+  // Match the server's default SEALED recovery interval. Only one outstanding
+  // read per attempt. A blocked authorization waits for the next foreground.
+  void recheck(CaptureRequests api, String id, {int? retryAfter}) {
+    _schedule(api, id, () async {
+      try {
+        await _restoreAttempt(api, id, background: true);
+      } on Exception {
+        // Transient failures schedule another read inside _restoreAttempt.
+      }
+    }, retryAfter);
+  }
+
+  void _schedule(
+    CaptureRequests api,
+    String id,
+    Future<void> Function() retry,
+    int? retryAfter,
+  ) {
+    if (!_active ||
+        !_owns(api.auth, api.generation) ||
+        _failures.containsKey(api.taskId)) {
+      return;
+    }
+    _polls.remove(id)?.cancel();
+    _polls[id] = Timer(
+      Duration(
+        seconds: retryAfter != null && retryAfter > 15 ? retryAfter : 15,
+      ),
+      () async {
+        _polls.remove(id);
+        if (!_active || !_owns(api.auth, api.generation)) return;
+        await retry();
+      },
+    );
+  }
 
   // A task can disappear from My Tasks before the player returns. A status
   // read does not require camera permissions or a new device registration.
@@ -78,6 +306,16 @@ class CaptureRecovery extends ChangeNotifier {
     for (final item in attempts ?? const []) {
       if (auth.sessionGeneration != generation) return null;
       if (taskId != null && item['taskId'] != taskId) continue;
+      if (item['uploadFailureCode'] != null) {
+        final notice = _reportFailure(auth, generation, account, item);
+        if (taskId != null) return notice ?? unknown;
+        continue;
+      }
+      final pending = _pending[item['taskId']];
+      if (pending != null && pending.api.current && pending.api.auth == auth) {
+        if (taskId != null) return unknown;
+        continue;
+      }
       final api = CaptureRequests(
         auth,
         client,
@@ -89,6 +327,9 @@ class CaptureRecovery extends ChangeNotifier {
       );
       final id = item['attemptId'] as String;
       try {
+        if (item['lostPart'] == true && _owns(auth, generation)) {
+          _reportLoss(auth, api.taskId, id);
+        }
         final notice = await _restoreAttempt(
           api,
           id,
@@ -135,16 +376,36 @@ class CaptureRecovery extends ChangeNotifier {
     String id, {
     required bool background,
   }) {
-    return _recovering.putIfAbsent(id, () async {
+    final key = (api.auth, api.generation, id);
+    return _recovering.putIfAbsent(key, () async {
+      if (_owns(api.auth, api.generation)) _polls.remove(id)?.cancel();
       try {
         final notice = await _restoreStored(api, id, background);
-        if (background && api.current && notice is _RecordingFailure) {
-          _notices[(api.auth, api.auth.sessionGeneration, api.taskId)] = notice;
-          if (hasListeners) notifyListeners();
+        final failure = uploadFailure(api.auth, api.taskId);
+        if (failure != null) return failure;
+        if (background &&
+            api.current &&
+            notice != null &&
+            (notice is _RecordingFailure ||
+                notice.blockStart && _owns(api.auth, api.generation))) {
+          _publish(api.auth, api.taskId, notice);
         }
         return notice;
+      } on Exception catch (error) {
+        final failure = uploadFailure(api.auth, api.taskId);
+        if (failure != null) return failure;
+        if (canRetryDelivery(error)) {
+          recheck(
+            api,
+            id,
+            retryAfter: error is IdentityApiException
+                ? error.retryAfterSeconds
+                : null,
+          );
+        }
+        rethrow;
       } finally {
-        _recovering.remove(id);
+        _recovering.remove(key);
       }
     });
   }
@@ -154,10 +415,13 @@ class CaptureRecovery extends ChangeNotifier {
     String id,
     bool background,
   ) async {
-    if (_closing.contains(id)) return unknown;
+    if (_live.contains(id)) return unknown;
     final clock = Stopwatch()..start();
     final status = await api.status(id);
-    if (_closing.contains(id)) return unknown;
+    api.auth.checkSession(api.generation);
+    final failure = uploadFailure(api.auth, api.taskId);
+    if (failure != null) return failure;
+    if (_live.contains(id)) return unknown;
     if (status.state != 'CAPTURING' && status.state != 'AUTHORIZED') {
       return _result(api, id, status);
     }
@@ -169,21 +433,28 @@ class CaptureRecovery extends ChangeNotifier {
           'finishState',
           identity,
         );
-        if (_closing.contains(id)) return unknown;
+        if (_live.contains(id)) return unknown;
         if (settings != null) {
           return await _resumeFinish(api, identity, status, settings, clock);
         }
       } on PlatformException catch (error) {
         if (error.code != 'capture_incomplete') rethrow;
-        if (_closing.contains(id)) return unknown;
+        if (_live.contains(id)) return unknown;
         return _incomplete(api, id);
       }
     }
-    if (background && reason == null) return null;
+    final interrupted = status.state == 'AUTHORIZED'
+        ? 'CAMERA_START_FAILED'
+        : 'CAMERA_INTERRUPTED';
     await _resolve(
-      _Interruption(api, reason ?? 'CAMERA_INTERRUPTED', () async => id),
+      _Interruption(api, reason ?? interrupted, () async => id),
       false,
     );
+    if (background && reason == null) {
+      return const _RecordingFailure(
+        'The recording was interrupted. Try again.',
+      );
+    }
     return null;
   }
 
@@ -306,7 +577,10 @@ class CaptureRecovery extends ChangeNotifier {
         remaining,
         retry: retryIn != null,
       );
-      if (status == null) return state == 'SEALED' ? waiting : unknown;
+      if (status == null) {
+        recheck(api, id);
+        return state == 'SEALED' ? waiting : unknown;
+      }
       if (status.state != 'CAPTURING') {
         return await _result(api, id, status) ??
             const _RecordingFailure(
@@ -354,29 +628,60 @@ class CaptureRecovery extends ChangeNotifier {
           blockStart: true,
         );
 
+  _RecordingFailure _failure(String? code) {
+    final reason = switch (code) {
+      'TASK_DEADLINE_PASSED' => 'The task deadline has passed.',
+      'TASK_NOT_FOUND' ||
+      'TASK_UNAVAILABLE' => 'This task is no longer available.',
+      'INTEGRITY_CHECK_FAILED' => 'The recording failed the integrity check.',
+      'UPLOAD_DEADLINE_PASSED' => 'The upload deadline has passed.',
+      _ => 'Upload failed.',
+    };
+    return _RecordingFailure(
+      '$reason You cannot record this task again.',
+      blockStart: true,
+    );
+  }
+
   Future<TaskNotice?> _result(
     CaptureRequests api,
     String id,
     CaptureStatus status,
   ) async {
+    final failure = uploadFailure(api.auth, api.taskId);
+    if (failure != null) return failure;
     if (status.state == 'FAILED' || status.state == 'ABORTED') {
+      if (_uploadFailures.contains(status.failure) &&
+          _owns(api.auth, api.generation)) {
+        // GET 11 can win the race with the worker or finish after Home.
+        // Persist the same receipt before either path can acknowledge it.
+        final identity = await api.captureIdentity(id);
+        final reported = uploadFailure(api.auth, api.taskId);
+        if (reported != null) return reported;
+        if (!_owns(api.auth, api.generation)) return unknown;
+        final receipt = {...identity, 'uploadFailureCode': status.failure!};
+        await _parts.invokeMethod<void>('saveUploadFailure', receipt);
+        return _reportFailure(
+              api.auth,
+              api.generation,
+              identity['accountId']!,
+              receipt,
+            ) ??
+            unknown;
+      }
       await _deleteParts(api, id);
       if (status.sealedAt == null) return null;
-      final reason = switch (status.failure) {
-        'TASK_DEADLINE_PASSED' => 'The task deadline has passed.',
-        'TASK_NOT_FOUND' ||
-        'TASK_UNAVAILABLE' => 'This task is no longer available.',
-        'INTEGRITY_CHECK_FAILED' => 'The recording failed the integrity check.',
-        'UPLOAD_DEADLINE_PASSED' => 'The upload deadline has passed.',
-        _ => 'Upload failed.',
-      };
-      return _RecordingFailure(
-        '$reason You cannot record this task again.',
-        blockStart: true,
-      );
+      return _failure(status.failure);
     }
     if (status.state == 'COMPLETED') await _deleteParts(api, id);
-    if (status.state == 'SEALED') return waiting;
+    if (status.state == 'SEALED') {
+      if (!status.authorizationBlocked) recheck(api, id);
+      return waiting;
+    }
+    if (status.state == 'UPLOAD_STARTED') {
+      await api.recoverUpload(id, status.submissionId!);
+      if (_lost.contains(id)) return lost;
+    }
     if (status.state == 'AUTHORIZED') return unknown;
     return _accepted(status.state);
   }
@@ -393,10 +698,26 @@ class CaptureRecovery extends ChangeNotifier {
   Future<void> _remember(_Interruption entry, bool verify) async {
     if (!entry.api.current) return;
     _pending[entry.api.taskId] = entry;
+    await _retryInterruption(entry, verify: verify);
+  }
+
+  Future<void> _retryInterruption(
+    _Interruption entry, {
+    bool verify = true,
+  }) async {
+    final api = entry.api;
+    if (!identical(_pending[api.taskId], entry) || !api.current) return;
     try {
       await _resolve(entry, verify);
-    } catch (_) {
-      // An offline lookup or abort is resumed on the next visit to this task.
+    } on Exception catch (error) {
+      if (canRetryDelivery(error)) {
+        _schedule(
+          api,
+          'abort:${api.taskId}',
+          () => _retryInterruption(entry),
+          error is IdentityApiException ? error.retryAfterSeconds : null,
+        );
+      }
     }
   }
 
@@ -410,7 +731,10 @@ class CaptureRecovery extends ChangeNotifier {
     await _resolve(entry, true);
   }
 
-  Future<void> _resolve(_Interruption entry, bool verify) async {
+  Future<void> _resolve(_Interruption entry, bool verify) => entry.resolving ??=
+      _resolveOnce(entry, verify).whenComplete(() => entry.resolving = null);
+
+  Future<void> _resolveOnce(_Interruption entry, bool verify) async {
     final api = entry.api;
     try {
       await _reconcile(entry, verify);
@@ -431,7 +755,10 @@ class CaptureRecovery extends ChangeNotifier {
         rethrow;
       }
     }
-    if (identical(_pending[api.taskId], entry)) _pending.remove(api.taskId);
+    if (identical(_pending[api.taskId], entry)) {
+      _pending.remove(api.taskId);
+      _polls.remove('abort:${api.taskId}')?.cancel();
+    }
   }
 
   Future<void> _reconcile(_Interruption entry, bool verify) async {
@@ -478,11 +805,19 @@ class CaptureRecovery extends ChangeNotifier {
     String id, [
     Future<void>? stopped,
   ]) async {
-    final state = (await api.status(id)).state;
-    if (state == 'ABORTED' || state == 'FAILED') {
-      await _deleteParts(api, id, stopped);
+    final status = await api.status(id);
+    if (status.state == 'AUTHORIZED' || status.state == 'CAPTURING') {
+      return status.state;
     }
-    return state == 'AUTHORIZED' || state == 'CAPTURING' ? state : null;
+    await stopped;
+    final notice = await _result(api, id, status);
+    if (notice != null &&
+        notice != unknown &&
+        api.current &&
+        uploadFailure(api.auth, api.taskId) == null) {
+      _publish(api.auth, api.taskId, notice);
+    }
+    return null;
   }
 
   Future<void> _deleteParts(
@@ -501,6 +836,7 @@ class CaptureRecovery extends ChangeNotifier {
 }
 
 class _Interruption {
+  Future<void>? resolving;
   _Interruption(this.api, this.reason, this.attemptId, [this.stopped]);
   final Future<void>? stopped;
   final CaptureRequests api;

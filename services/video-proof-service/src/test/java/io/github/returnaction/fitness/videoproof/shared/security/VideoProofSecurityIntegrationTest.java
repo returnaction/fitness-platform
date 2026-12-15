@@ -35,14 +35,12 @@ import io.github.returnaction.fitness.videoproof.preparation.repository.TaskPrep
 import io.github.returnaction.fitness.videoproof.submission.repository.VideoSubmissionRepository;
 import io.github.returnaction.fitness.videoproof.upload.repository.ConfirmationRepository;
 import io.github.returnaction.fitness.videoproof.upload.repository.UploadUrlRepository;
-import jakarta.servlet.http.HttpServletRequest;
 import java.io.ByteArrayInputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Path;
-import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Collections;
@@ -59,24 +57,15 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestComponent;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.boot.tomcat.TomcatWebServer;
 import org.springframework.boot.web.server.context.WebServerApplicationContext;
-import org.springframework.context.annotation.Import;
 import org.springframework.core.env.ConfigurableEnvironment;
-import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.CannotCreateTransactionException;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -88,7 +77,6 @@ import tools.jackson.databind.node.ObjectNode;
         "spring.liquibase.enabled=false"
 })
 @ActiveProfiles("test")
-@Import(VideoProofSecurityIntegrationTest.Probe.class)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class VideoProofSecurityIntegrationTest {
 
@@ -160,19 +148,6 @@ class VideoProofSecurityIntegrationTest {
 
     @ParameterizedTest
     @CsvSource({
-            "GET, /submissions/{id}"
-    })
-    void onlyBearerSubjectAuthenticatesTheExactOperation(String method, String template) throws Exception {
-        String path = API + template.replace("{id}", UUID.randomUUID().toString());
-        assertAccepted(send(method, path, EMPTY, false, bearer), EMPTY);
-        assertError(send(method, path, EMPTY, false), 401, "invalid_access_token");
-        assertError(send(method, path, EMPTY, false, "Bearer invalid"), 401, "invalid_access_token");
-        String wrongMethod = method.equals("GET") ? "POST" : "GET";
-        assertError(send(wrongMethod, path, EMPTY, false, bearer), 403, "forbidden");
-    }
-
-    @ParameterizedTest
-    @CsvSource({
             "POST, /capture-attempts",
             "POST, /capture-attempts/{id}/start",
             "POST, /capture-attempts/{id}/commitments",
@@ -180,6 +155,7 @@ class VideoProofSecurityIntegrationTest {
             "POST, /capture-attempts/{id}/finish",
             "POST, /submissions/{id}/upload-urls",
             "POST, /submissions/{id}/confirm-parts",
+            "GET, /submissions/{id}",
             "POST, /capture-attempts/{id}/prompts/{id}/complete",
             "POST, /capture-attempts/{id}/abort",
             "GET, /capture-attempts/{id}"
@@ -202,7 +178,7 @@ class VideoProofSecurityIntegrationTest {
         verifyNoInteractions(registrationChallengeService, deviceRegistrationService, challengeAccessClient);
     }
 
-    /** Проверяет настоящий маршрут вместо Probe и подставленный X-User-Id из request(). */
+    /** Проверяет регистрацию с подставленным X-User-Id из request(). */
     @Test
     void onlyBearerSubjectAuthenticatesRegisterDevice() throws Exception {
         ObjectNode body = registrationBody();
@@ -381,23 +357,13 @@ class VideoProofSecurityIntegrationTest {
     }
 
     @Test
-    void passesStatusSignatureVectorToMvcUnchanged() throws Exception {
-        Path vectors = Path.of("../../contracts/examples/video-proof-v1/vectors.json");
-        int checked = 0;
-        for (JsonNode vector : objectMapper.readTree(vectors.toFile()).get("vectors")) {
-            if (vector.get("operation").asInt() != 14) {
-                continue;
-            }
-            String method = vector.get("method").asString();
-            byte[] body = vector.get("rawBody").asString().getBytes(UTF_8);
-            assertThat(method).isEqualTo("GET");
-            assertThat(body).isEmpty();
-            String path = vector.get("path").asString();
-            assertAccepted(send(method, path, body, false, bearer), body);
-            assertAccepted(send(method, path, body, true, bearer), body);
-            checked++;
-        }
-        assertThat(checked).isOne();
+    void readsOnlyForBearerSubjectDespiteSpoofedPlayerHeader() throws Exception {
+        UUID submissionId = UUID.randomUUID();
+        assertError(send(request(API + "/submissions/" + submissionId).GET()
+                .header("Authorization", bearer)
+                .header("X-Device-Id", UUID.randomUUID().toString())
+                .header("X-Device-Signature", "signature")), 404, "submission_not_found");
+        verify(confirmations).readProgress(UUID.fromString(PLAYER), submissionId);
     }
 
     private HttpResponse<byte[]> issue(String key) throws Exception {
@@ -446,13 +412,6 @@ class VideoProofSecurityIntegrationTest {
         return "Bearer " + jwt.serialize();
     }
 
-    /** Сверяет отпечаток, не выводя тело запроса при несовпадении. */
-    private void assertAccepted(HttpResponse<byte[]> response, byte[] body) throws Exception {
-        assertThat(response.statusCode()).isEqualTo(200);
-        assertThat(response.headers().firstValue("X-Test-Principal")).contains(PLAYER);
-        assertThat(response.body()).isEqualTo(MessageDigest.getInstance("SHA-256").digest(body));
-    }
-
     /** Сверяет статус, формат и связь ошибки с исходным запросом. */
     private void assertError(HttpResponse<byte[]> response, int status, String code) {
         assertThat(response.statusCode()).isEqualTo(status);
@@ -468,23 +427,4 @@ class VideoProofSecurityIntegrationTest {
         assertThat(error.get("requestId").asString()).isEqualTo(REQUEST_ID);
     }
 
-    /** Только в тестах принимает также неверные методы и путь, чтобы отказ проверял именно Security. */
-    @TestComponent
-    @RestController
-    @RequestMapping(API)
-    static class Probe {
-
-        /** Возвращает результаты наблюдения в MVC без данных авторизации и исходного JSON. */
-        @RequestMapping({"/submissions/{id}", "/unknown"})
-        ResponseEntity<byte[]> inspect(@AuthenticationPrincipal UUID player, Authentication authentication,
-                                       @PathVariable(name = "id", required = false) UUID id,
-                                       @RequestBody(required = false) byte[] body, HttpServletRequest request)
-                throws Exception {
-            assertThat(authentication.getAuthorities()).isEmpty();
-            assertThat(request.getSession(false)).isNull();
-            return ResponseEntity.ok()
-                    .header("X-Test-Principal", player.toString())
-                    .body(MessageDigest.getInstance("SHA-256").digest(body == null ? EMPTY : body));
-        }
-    }
 }
