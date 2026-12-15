@@ -111,8 +111,11 @@ and local cleanup after a confirmed refusal. Verified with automated tests and a
 [T017](specs/029-task-camera/T017-verification.md) covers the automated camera checks,
 including two-instance races, registration and Kotlin-to-Java signatures.
 [T018](specs/029-task-camera/T018-verification.md) remains open. Physical LOCAL recording and delivery
-across the deadline passed on Samsung, including owner sign-in. STRICT registration is blocked
-by revocation service connectivity. See the report for remaining physical checks.
+across the deadline passed on Samsung, including owner sign-in. See the report for remaining checks.
+For local development and acceptance of 029 (including T018 and T019), use LOCAL on the
+isolated stand. Do not run live STRICT registration or require Google connectivity for these
+checks. Verify STRICT on a physical Android before production release as specified in
+[029](specs/029-task-camera/spec.md#режимы-проверки-ключа-android).
 T006 and T008 remain open. Do not start T019 or other work without explicit user approval.
 
 [Completed specification 028 and Android verification](specs/028-my-tasks/verification.md).
