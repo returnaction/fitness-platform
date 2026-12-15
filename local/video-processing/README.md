@@ -25,7 +25,10 @@ $template.Replace('RABBITMQ_PASSWORD=',"RABBITMQ_PASSWORD=$password").Replace('V
 Сохраните локальный `.env` вместе с томом брокера. Пароль и начальные права применяются
 при инициализации пустого тома. Смена файла сама по себе существующего пользователя не меняет.
 Не публикуйте содержимое `.env`, вывод полного `compose config` или окружение RabbitMQ.
-Для будущего подключения Video Proof потребуются те же логин, пароль и путь.
+
+[Перенесите логин, пароль и путь](../../services/video-proof-service/README.md#локальный-запуск)
+из `local/video-processing/.env` в `services/video-proof-service/.env`.
+При пустом `VIDEO_PROOF_PROCESSING_WORK_DIR` Video Proof не запустится.
 
 ## Обычный запуск
 

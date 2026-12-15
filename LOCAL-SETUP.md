@@ -14,6 +14,8 @@ docker compose -p fitness-s3 -f local/minio/compose.yaml start minio
 
 Дождитесь [готовности MinIO](http://127.0.0.1:19000/minio/health/ready) (HTTP 200). [Консоль MinIO](http://127.0.0.1:19002) · [Порты и восстановление](local/minio/README.md) · [Где найти видео](services/video-proof-service/README.md#где-найти-видео)
 
+Для отправки задач сборки [запустите RabbitMQ](local/video-processing/README.md#обычный-запуск). Если брокер недоступен, Video Proof сохранит задачи в PostgreSQL и повторит отправку позже.
+
 ### Микросервисы в IntelliJ IDEA
 
 В **Run → Edit Configurations** выберите модуль каждого сервиса, рабочий каталог `$PROJECT_DIR$` и один профиль `local`. Spring сам загрузит `.env` сервиса. Запускайте по порядку, дожидаясь готовности каждого. Уже работающие сервисы пропустите.
@@ -103,10 +105,11 @@ EXERCISE_CATALOG_HTTP_BASE_URL=http://127.0.0.1:8086
 .\mvnw.cmd -pl services/accounts-service,services/coins-service,services/identity-service,services/exercise-catalog-service,services/challenge-service,services/video-proof-service,services/gateway-service -am -DskipTests package
 ```
 
-Дождитесь `BUILD SUCCESS`. Сборка пропускает тесты. На изолированном ПК с тестовыми аккаунтами выполните два шага один раз.
+Дождитесь `BUILD SUCCESS`. Сборка пропускает тесты. На изолированном ПК с тестовыми аккаунтами один раз выполните следующие шаги.
 
 1. [Создайте хранилище MinIO и ключи Video Proof](local/minio/README.md#первый-запуск).
-2. [Укажите подписанта Android и настройте Video Proof](services/video-proof-service/README.md#настройка-камеры-для-local).
+2. [Настройте RabbitMQ и рабочую папку Video Proof](local/video-processing/README.md#первый-запуск). Если стенд уже создан, перенесите в `.env` сервиса значения из существующего `local/video-processing/.env`.
+3. [Укажите подписанта Android и настройте Video Proof](services/video-proof-service/README.md#настройка-камеры-для-local).
 
 Перейдите к [ежедневному запуску](#ежедневный-запуск).
 
