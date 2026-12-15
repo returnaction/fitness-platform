@@ -79,12 +79,13 @@ $adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
 & $adb devices -l
 $deviceId = '<device ID from the previous command>'
 & $adb -s $deviceId reverse tcp:8088 tcp:8088
+& $adb -s $deviceId reverse tcp:19001 tcp:19001
 C:\development\flutter\bin\flutter.bat run -d $deviceId --dart-define=API_BASE_URL=http://127.0.0.1:8088
 ```
 
-This maps the phone's loopback port to Gateway on the computer. Keep Identity
-and Gateway bound to host loopback; no LAN publication is needed. Repeat the
-reverse command after reconnecting USB if the mapping has disappeared.
+The two mappings reach Gateway and the [local MinIO upload endpoint](../../LOCAL-SETUP.md#video-proof-и-minio-для-samsung-по-usb).
+Keep both bound to host loopback. Repeat both commands after reconnecting USB.
+Keep Wi-Fi or mobile data connected so WorkManager can run the upload.
 The URL is a build-time setting: an emulator APK with `10.0.2.2` is not the
 USB-phone build. Rebuild with the appropriate `--dart-define` when changing it.
 

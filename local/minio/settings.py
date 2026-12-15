@@ -18,11 +18,14 @@ if not any(host in IPv4Network(net) for net in ("127.0.0.1/32", "10.0.0.0/8", "1
 PUBLIC_ENDPOINT = f"http://{host}:19001"
 
 
-def client(endpoint=ENDPOINT):
+def client(endpoint=ENDPOINT, *, credentials=None):
+    if credentials is None:
+        credentials = (SECRETS / "root_user", SECRETS / "root_password")
+    access, secret = credentials
     return boto3.client(
         "s3", endpoint_url=endpoint, region_name="us-east-1",
-        aws_access_key_id=(SECRETS / "root_user").read_text().strip(),
-        aws_secret_access_key=(SECRETS / "root_password").read_text().strip(),
+        aws_access_key_id=access.read_text().strip(),
+        aws_secret_access_key=secret.read_text().strip(),
         config=Config(signature_version="s3v4", s3={"addressing_style": "path"},
                       proxies={}, retries={"total_max_attempts": 1}, connect_timeout=3, read_timeout=10),
     )

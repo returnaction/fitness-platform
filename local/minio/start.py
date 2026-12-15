@@ -1,6 +1,8 @@
 """Start the local fitness-s3 project, preserving its volume, container and secrets."""
 
+import argparse
 import base64
+import hashlib
 import json
 import os
 import secrets
@@ -42,6 +44,79 @@ def check_port_bindings(bindings):
     if sorted(actual) != sorted(expected):
         raise SystemExit("Unexpected MinIO ports. Check 127.0.0.1:19000, MINIO_BIND_IP:19001 "
                          "and 127.0.0.1:19002. Container unchanged.")
+
+
+def provision_video_proof():
+    """Create credentials once, only for the local fragments bucket."""
+    directory = HERE.parents[1] / "secrets"
+    access = directory / "video-proof-s3-access-key"
+    secret = directory / "video-proof-s3-secret-key"
+    pending = directory / "video-proof-s3-secret-key.pending"
+    creating = pending.exists() or not (access.exists() or secret.exists())
+    if creating:
+        create_video_proof_account(access, secret, pending)
+    else:
+        if not all(path.is_file() and path.read_text().strip() for path in (access, secret)):
+            raise SystemExit("Incomplete Video Proof credentials. Restore the original pair.")
+        if access.read_text().strip() == (SECRETS / "root_user").read_text().strip():
+            raise SystemExit("Video Proof must use a separate account.")
+    client(credentials=(access, pending if creating else secret)).list_object_versions(
+        Bucket=BUCKET, Prefix="v1/submissions/", MaxKeys=1)
+    if creating:
+        pending.rename(secret)
+    print("Video Proof key files ready. Access to fragment version history verified.")
+
+
+def create_video_proof_account(access, secret, pending):
+    from minio.credentials import StaticProvider
+    from minio.minioadmin import MinioAdmin
+
+    admin = MinioAdmin(endpoint="127.0.0.1:19000", region="us-east-1", secure=False,
+                       credentials=StaticProvider((SECRETS / "root_user").read_text().strip(),
+                                                  (SECRETS / "root_password").read_text().strip()))
+    name = "video-proof-local-parts"
+    existing = json.loads(admin.policy_list()).get(name)
+    bucket = f"arn:aws:s3:::{BUCKET}"
+    policy = {"Version": "2012-10-17", "Statement": [
+        {"Effect": "Allow", "Action": ["s3:GetObjectVersion", "s3:PutObject"],
+         "Resource": [bucket + "/v1/submissions/*"]},
+        {"Effect": "Allow", "Action": ["s3:ListBucketVersions"], "Resource": [bucket],
+         "Condition": {"StringLike": {"s3:prefix": ["v1/submissions/*"]}}},
+    ]}
+    if existing is not None:
+        # MinIO returns IAM action sets in arbitrary order.
+        for statement in existing.get("Statement", []):
+            if isinstance(statement.get("Action"), list):
+                statement["Action"].sort()
+        if not pending.exists() or existing != policy:
+            raise SystemExit("Existing policy. Restore the original key files or review the policy.")
+
+    # Derive only new IDs from the random secret. A retry cannot select an
+    # unrelated account by changing the access file after a lost response.
+    access.parent.mkdir(mode=0o700, exist_ok=True)
+    if secret.exists():
+        raise SystemExit("Both pending and active keys found. Check the original files.")
+    if not pending.exists():
+        with os.fdopen(os.open(pending, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as file:
+            file.write(secrets.token_urlsafe(36))
+    password = pending.read_text().strip()
+    user = hashlib.sha256(password.encode("ascii")).hexdigest()[:20]
+    if len(password) != 48 or user == (SECRETS / "root_user").read_text().strip():
+        raise SystemExit("Check pending Video Proof credentials.")
+    if not access.exists():
+        with access.open("x", encoding="ascii") as file:
+            file.write(user)
+    elif access.read_text().strip() != user:
+        raise SystemExit("Video Proof access key does not match pending credentials.")
+    if existing is None:
+        admin.policy_add(name, policy=policy)
+    account = json.loads(admin.user_list()).get(user)
+    if account is None:
+        admin.user_add(user, password)
+    if account is None or not account.get("policyName"):
+        admin.attach_policy([name], user=user)
+    elif account["policyName"] != name:
+        raise SystemExit("Unexpected Video Proof policy. Existing account unchanged.")
 
 
 def setup():
@@ -101,8 +176,13 @@ def configure_bucket(s3):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--video-proof", action="store_true", help="Provision local Video Proof credentials once")
+    args = parser.parse_args()
     try:
         setup()
+        if args.video_proof:
+            provision_video_proof()
     except ClientError as error:
         raise SystemExit(f"MinIO setup failed: {error.operation_name} HTTP {error.response['ResponseMetadata']['HTTPStatusCode']}") from None
     except Exception as error:

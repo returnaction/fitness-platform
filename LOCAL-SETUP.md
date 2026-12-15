@@ -25,6 +25,8 @@ git clone https://github.com/returnaction/fitness-platform.git
 cd fitness-platform
 ```
 
+Для разработки 029 до слияния в main после свежего клонирования выполните `git switch 53-challenge-drafts-spec`.
+
 ## Шаг 3. Открыть проект в IntelliJ IDEA и выбрать JDK
 
 1. Нажмите **File → Open** и выберите папку `fitness-platform`, в которой лежат `pom.xml` и `mvnw.cmd`.
@@ -105,9 +107,66 @@ VIDEO_PROOF_HTTP_BASE_URL=http://127.0.0.1:8084
 уже есть в Git и используется тестами. Для запуска с профилем `local`
 его заполнять не нужно.
 
+### Video Proof и MinIO для Samsung по USB
+
+Для первого запуска 029 нужны шаги 4.1–4.3 и Docker Desktop. Используйте изолированный ПК и тестовые аккаунты. Контейнер, бакет, учётная запись и файлы ключей сохраняются между запусками. PostgreSQL остаётся в Windows.
+
+**Хранилище.** В корне проекта выполните команды ниже. Установка зависимостей нужна один раз для Python 3.11+. Сборку пропустите, если локальный образ уже есть.
+
+```powershell
+python -m pip install -r local/minio/requirements.txt
+docker compose -p fitness-s3 -f local/minio/compose.yaml build minio
+$env:MINIO_BIND_IP = '127.0.0.1'
+python -B local/minio/start.py --video-proof
+docker port fitness-s3-minio-1
+```
+
+При повторном запуске достаточно задать `MINIO_BIND_IP` и выполнить `python -B local/minio/start.py --video-proof`. Ожидаются привязки к 127.0.0.1 для 19000 (SDK), 19001 (PUT с телефона) и 19002 (консоль). При старой привязке 19001 к Wi-Fi скрипт остановится. Для перехода на USB сначала проверьте наличие внешнего тома `fitness-s3_video` и исходных `local/minio/secrets/{root_user,root_password,kms}`. Если они на месте и можно прервать локальные загрузки, с тем же значением `MINIO_BIND_IP` выполните `docker compose -p fitness-s3 -f local/minio/compose.yaml up -d --no-build --pull never minio` и повторите запуск скрипта. Это пересоздаст контейнер с существующим томом. Не удаляйте том или ключ шифрования.
+
+Флаг `--video-proof` создаёт отдельную учётную запись в MinIO и два файла в корневом `secrets/`. При повторе сохраняет ключи и проверяет чтение истории версий. При потере одного файла восстановите исходную пару. Не помещайте административные ключи в настройки Video Proof. [Параметры S3 и границы доступа](services/video-proof-service/README.md#локальный-запуск).
+
+Если связь оборвалась во время создания пользователя, сохраните секрет `video-proof-s3-secret-key.pending` и повторите ту же команду с `--video-proof`. Скрипт продолжит настройку этой пары и переименует файл после проверки доступа. Если найден конфликт политики или одновременно активный и незавершённый ключ, проверьте исходные файлы и назначение прав, прежде чем продолжать. Скрипт не заменяет работающие ключи.
+
+**Часы.** В Video Proof и Challenge на одном ПК используйте системное время. До и после тестовой загрузки сравните HTTP Date MinIO с часами ПК по методике [T014](specs/029-task-camera/T014-verification.md). Следующая команда выводит пять интервалов смещения в мс с учётом времени запроса и округления Date до секунды.
+
+```powershell
+@'
+import email.utils, http.client, time
+for _ in range(5):
+    conn = http.client.HTTPConnection('127.0.0.1', 19000, timeout=3)
+    start = time.time()
+    conn.request('GET', '/minio/health/ready')
+    response = conn.getresponse()
+    end = time.time()
+    assert response.status == 200
+    date = email.utils.parsedate_to_datetime(response.getheader('Date')).timestamp()
+    print(round((date-end)*1000, 2), round((date+1-start)*1000, 2))
+    conn.close()
+    time.sleep(0.175)
+'@ | python -B -
+```
+
+В `services/video-proof-service/.env` задайте `VIDEO_PROOF_S3_CLOCK_ERROR_MILLIS` по наибольшему модулю границы с округлением вверх. Например, для 1017,045 мс при округлении вверх до сотни получится 1100. Это оценка для данного запуска. После сна ПК или смены хоста проверьте её снова. При пустом значении своевременность не доказана и передача может остаться в VERIFYING. Last-Modified не подтверждает окончание PUT.
+
+**Подписант APK.** В каталоге `apps/mobile` соберите debug APK. В примере Android SDK установлен в стандартный каталог Windows. При другой версии Build Tools укажите её вместо 36.0.0.
+
+```powershell
+flutter build apk --debug --dart-define=API_BASE_URL=http://127.0.0.1:8088
+$tools = "$env:LOCALAPPDATA\Android\Sdk\build-tools\36.0.0"
+& "$tools\apksigner.bat" verify --print-certs build/app/outputs/flutter-apk/app-debug.apk
+```
+
+Из строки `Signer #1 certificate SHA-256 digest` скопируйте только 64 строчных hex-символа в `VIDEO_PROOF_ATTESTATION_DEBUG_SIGNERS` локального файла `services/video-proof-service/.env`. Используйте сертификат своей сборки. Не публикуйте его в шаблоне. Пересоздавать debug.keystore при каждом запуске не нужно.
+
+Сверьте [шаблон](services/video-proof-service/.env.example) с существующим .env вручную. Скрипт шага 4.1 добавляет недостающие имена и сохраняет старые значения, включая пустые. Для камеры нужны `LOCAL`, изоляция, заполненный DEBUG_SIGNERS, отключённая сетевая проверка отзывов, оба пути S3 и оценка часов. RELEASE_SIGNERS и LOCAL_ROOT в этом сценарии пусты. Для production такой профиль недопустим.
+
 ### 4.4. Запустить сервисы
 
-Выполните каждую команду в отдельном окне PowerShell из корня проекта.
+В IntelliJ IDEA откройте **Run → Edit Configurations**. Для каждого класса приложения в порядке ниже укажите модуль соответствующего сервиса, рабочий каталог `$PROJECT_DIR$` (корень с pom.xml) и единственный активный профиль `local`. Выберите **Run** и дождитесь запуска каждого сервиса. В частности, `ChallengeServiceApplication` должен слушать gRPC 9093 до запуска `VideoProofServiceApplication`. Gateway запускайте последним. Профиль local сам импортирует .env нужного сервиса. Проверьте, что старые переменные процесса не переопределяют импорт. После правок .env перезапустите соответствующий процесс.
+
+Проверьте [Video Proof](http://127.0.0.1:8084/actuator/health) и [Gateway](http://127.0.0.1:8088/actuator/health). Оба должны вернуть UP. Если Liquibase сообщает о несовпадении сумм старых миграций, остановите запуск и сверьте структуру БД с текущей веткой. Не сбрасывайте историю миграций.
+
+Для запуска через PowerShell вместо IDEA выполните каждую команду в отдельном окне из корня проекта.
 Оставляйте окна открытыми и дожидайтесь запуска сервиса перед следующей командой.
 
 ```powershell
@@ -125,12 +184,23 @@ java -jar services/gateway-service/target/gateway-service-0.1.5.jar --spring.pro
 
 ### 4.5. Запустить Android-приложение
 
-Откройте эмулятор, перейдите в `apps/mobile` и выполните `flutter run`.
-Для телефона используйте [инструкцию подключения по USB](apps/mobile/README.md).
+Для Samsung подключите один телефон по USB, разблокируйте его, разрешите отладку. Оставьте Wi-Fi или мобильную сеть подключённой для ограничения WorkManager `CONNECTED`. В `apps/mobile` выполните команды ниже. Если Flutter видит несколько целей, добавьте к `flutter run` параметр `-d` с идентификатором Samsung из `flutter devices`.
+
+```powershell
+$adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
+& $adb -d reverse tcp:8088 tcp:8088
+& $adb -d reverse tcp:19001 tcp:19001
+& $adb -d reverse --list
+flutter run --dart-define=API_BASE_URL=http://127.0.0.1:8088
+```
+
+После переподключения повторите оба reverse. Адрес 10.0.2.2 относится к эмулятору. [Выбор телефона по идентификатору](apps/mobile/README.md#physical-phone-over-usb).
+
+Войдите участником активного челленджа. В «Моих заданиях» откройте доступное задание с запасом времени, разрешите камеру и микрофон, выполните оба действия и дождитесь подтверждения загрузки. Если список пуст, сначала нужен стартовавший челлендж с текущим днём. В [консоли MinIO](http://127.0.0.1:19002) войдите локальными данными из `local/minio/secrets/root_user` и `root_password`. Откройте `fitness-video → v1 → submissions → <submissionId>`. Появятся `init.mp4` и `parts/00000.m4s`, `00001.m4s` и далее. Сборка целого видео в 029 не предусмотрена.
 
 ### Остальные скрипты
 
-Для шагов выше достаточно `initialize-local-env.ps1`.
+Настройки сервисов готовит `initialize-local-env.ps1`, хранилище 029 — `local/minio/start.py`.
 
 - `verify-registration-e2e.py` проверяет сценарий регистрации.
 - `verify-challenge-publication-e2e.py` проверяет публикацию, резерв, восстановление и возврат на временном стеке.

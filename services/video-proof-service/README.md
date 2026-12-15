@@ -170,13 +170,13 @@ deviceId для этого аккаунта и ключа. При потере �
 
 | Суффикс переменной | Значение |
 | --- | --- |
-| `MODE` | В шаблоне STRICT. Для эмулятора можно явно выбрать LOCAL. |
-| `ISOLATED` | По умолчанию в шаблоне false. Только true с единственным профилем local разрешает LOCAL или отладочные отпечатки. |
+| `MODE` | В локальном шаблоне LOCAL для установки своего APK на Samsung. |
+| `ISOLATED` | true только с единственным профилем local. |
 | `PACKAGE_NAME` | Идентификатор приложения `io.github.returnaction.fitness.mobile`. |
 | `RELEASE_SIGNERS` | SHA-256 DER сертификатов подписания выпуска, по 64 строчных hex-символа без двоеточий, через запятую. |
 | `DEBUG_SIGNERS` | Такой же список только для изолированного стенда. В production оставить пустым. |
 | `LOCAL_ROOT` | Пустое значение или путь на сервере к дополнительному файлу корней PEM для LOCAL. |
-| `REVOCATION_ENABLED` | true. Только в LOCAL разрешено явно указать false. |
+| `REVOCATION_ENABLED` | В изолированном LOCAL — false. Для STRICT обязательно true. |
 | `TIMEOUT` | Бюджет загрузки статусов, в шаблоне 3s при таймауте Gateway 7s. |
 
 Без явного активного профиля Spring выбирает `local` из `spring.profiles.default`.
@@ -188,9 +188,9 @@ deviceId для этого аккаунта и ключа. При потере �
 
 Для изолированного local укажите `ISOLATED=true` и в
 `DEBUG_SIGNERS` внесите SHA-256 сертификата установленной сборки из вывода
-`apksigner verify --print-certs <apk>`. Для аппаратной проверки оставьте STRICT,
-для программного ключа выберите LOCAL и при необходимости добавьте проверенный
-тестовый корень на сервере. Импорт на телефон и Google Play не нужны.
+`apksigner verify --print-certs <apk>`. Для локальной работы используйте LOCAL
+без обращения к списку отзывов Google. Пустой DEBUG_SIGNERS при пустом RELEASE_SIGNERS
+помешает запуску изолированного профиля. Установка сертификатов на телефон не требуется.
 
 В production нужен непустой список сертификатов из доверенного процесса выпуска.
 Текущий Android release использует debug-ключ. Не переносите его в RELEASE_SIGNERS.
@@ -262,8 +262,22 @@ Spring Security подключает фильтр аутентификации �
    Укажите пароль своей роли в `DATABASE_PASSWORD`.
    Проверьте `DATABASE_URL` и `DATABASE_USERNAME`. При старте Liquibase изменяет указанную базу.
    Не указывайте базы других сервисов. Проверьте также значения переменных процесса, они имеют приоритет.
-3. Откройте корневой POM в IntelliJ IDEA и запустите `VideoProofServiceApplication` с профилем `local`.
-   При запуске из корня или каталога сервиса профиль читает локальный `.env`. Вариант запуска через PowerShell из корня проекта приведён ниже.
+3. Выполните [настройку MinIO и подписанта APK](../../LOCAL-SETUP.md#video-proof-и-minio-для-samsung-по-usb).
+   Команда `python -B local/minio/start.py --video-proof` создаёт в корневом `secrets/`
+   файлы `video-proof-s3-access-key` и `video-proof-s3-secret-key`. В .env должны стоять
+   относительные пути из шаблона. При повторном запуске проверьте сообщение об успешном чтении истории.
+4. Запустите Challenge, затем в IntelliJ IDEA укажите для `VideoProofServiceApplication`
+   рабочую папку `$PROJECT_DIR$` и единственный профиль `local`.
+   [Spring](src/main/resources/application-local.yaml) импортирует `services/video-proof-service/.env`
+   из корня без плагинов. Оттуда же разрешаются пути обоих ключей S3,
+   `secrets/video-proof-client.crt`, `secrets/video-proof-client-pkcs8.key` и `secrets/ca.crt`.
+   При запуске из папки модуля относительные пути шаблона не подходят.
+5. [Запустите Gateway и Flutter](../../LOCAL-SETUP.md#45-запустить-android-приложение).
+   Через USB передаются запросы Gateway на 8088 и подписанные PUT на 19001.
+   Внутренние 8084 и 19000 оставьте на ПК. В консоли на 19002 проверьте
+   `fitness-video/v1/submissions/<submissionId>/`. Ожидаются init и медиафрагменты.
+
+Вариант запуска Video Proof через PowerShell из корня проекта
 
 ```powershell
 .\mvnw.cmd -pl services/video-proof-service -am package -DskipTests
