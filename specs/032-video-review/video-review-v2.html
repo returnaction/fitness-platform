@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>032 · Проверка видео</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#1c233e;font:15px/1.42 system-ui,sans-serif;background:radial-gradient(ellipse at 71% 44%,#d1d9ff,transparent 58%),#f1f3f9}
+button,select,input{font:inherit;color:inherit}button{padding:0;cursor:pointer;background:none;border:0;transition:filter .15s,transform .15s}button:enabled:hover{filter:brightness(.93)}button:enabled:active{transform:scale(.975)}:focus-visible{outline:3px solid #8199f3;outline-offset:2px}
+button:disabled{cursor:default;opacity:.46}h1,h2,h3,p{margin:0}svg{display:block;flex-shrink:0}p,small{color:#5d6682}small{display:block;font-size:12px}b,strong{font-weight:680}
+.layout{min-height:100dvh;display:flex;align-items:center;justify-content:center;gap:clamp(36px,8vw,130px);padding:18px}
+aside{width:326px}.eyebrow{font-size:12px;letter-spacing:1.55px;color:#465b9e;font-weight:760}h1{font-size:37px;line-height:1.12;letter-spacing:-1.45px;margin:12px 0}aside p{line-height:1.55}
+nav{display:grid;gap:5px;margin:21px 0}nav button{display:flex;align-items:center;gap:13px;text-align:left;padding:10px 12px;border-radius:15px;color:#525c78;font-weight:550}
+nav button b{font-size:12px;border-radius:50%;border:1px solid #c5cbdd;width:28px;height:28px;display:grid;place-items:center}
+nav button[aria-current=true]{background:white;box-shadow:0 4px 16px #303e7010;color:#3e549d;font-weight:670}nav button[aria-current=true] b{background:#465a9d;border-color:#465a9d;color:white}nav button svg{margin-left:auto}
+#hint{font-size:14px;min-height:65px;padding-left:13px;border-left:3px solid #b9c5ed;display:flex;align-items:center}
+.reset{display:flex;align-items:center;gap:8px;margin-top:16px;color:#465a9d;font-weight:650;font-size:14px;padding:8px 0}
+#jump{display:none}.phone{display:flex;flex-direction:column;position:relative;isolation:isolate;width:406px;height:clamp(690px,94dvh,838px);border:8px solid #1d2032;outline:1px solid #414459;background:#fcfbff;border-radius:44px;overflow:hidden;box-shadow:0 30px 65px #252a6026,0 6px 12px #252a6017}
+.status,header,.row,.tools,.inline,.step,.cta,.return{display:flex;align-items:center}.status,header,.row,.tools{justify-content:space-between}
+.status{padding:10px 23px 4px;font-size:13px;font-weight:700}.status:after{content:'';position:absolute;left:calc(50% - 5px);top:13px;width:10px;height:10px;border-radius:50%;background:#151928}
+header{padding:2px 15px 6px;min-height:48px;gap:8px;font-size:16px;font-weight:650}header span{flex:1}
+.iconBtn{display:grid;place-items:center;width:34px;height:34px;border-radius:50%}.iconBtn:hover{background:#edeffa}.return{gap:5px;color:#465a9d;padding:7px 8px;font-size:13px;font-weight:620}
+main{flex:1;min-height:0;overflow:auto;scrollbar-width:thin;padding:8px 19px 14px}h2{font-size:25px;line-height:1.18;letter-spacing:-.7px}h3{font-size:16px;letter-spacing:-.25px}
+.home{height:4px;width:104px;margin:0 auto 8px;border-radius:5px;background:#282c3a}
+.target{font-size:14px;font-weight:700;padding:5px 12px;border-radius:20px;background:#e6ecff;color:#374f9b}.instruction{margin-top:5px;font-size:13.5px;line-height:1.42;min-height:38px}
+.player{position:relative;margin:14px 0;aspect-ratio:1.62;overflow:hidden;background:#262e49;color:white;border-radius:20px;font-variant-numeric:tabular-nums;isolation:isolate}
+.scene,.tap{position:absolute;inset:0;width:100%;height:100%}.tap{z-index:1}.controls{position:absolute;bottom:0;left:0;right:0;padding:24px 12px 5px;z-index:2;background:linear-gradient(transparent,#101529cc 47%,#0e142de8);pointer-events:none}
+.controls button,.controls input{pointer-events:auto}.controls input{width:100%;margin:0;display:block;cursor:pointer;appearance:none;background:transparent;height:18px;--progress:0%}
+.controls input::-webkit-slider-runnable-track{height:4px;border-radius:5px;background:linear-gradient(to right,#fff var(--progress),#ffffff59 var(--progress))}
+.controls input::-webkit-slider-thumb{appearance:none;width:12px;height:12px;border-radius:100%;background:#fff;margin-top:-4px}
+.controls input::-moz-range-progress{background:white}.tools{gap:8px;font-size:12px;font-weight:600}.tools button{min-width:28px;height:30px;display:grid;place-items:center}.tools #speed{background:#ffffff24;min-width:42px;height:23px;border-radius:7px}.tools #time{flex:1}.tag{position:absolute;top:11px;left:12px;display:flex;align-items:center;gap:6px;border-radius:20px;padding:4px 10px;background:#131c39a6;font-size:11px;letter-spacing:.3px;font-weight:610}.tag:before{content:'';width:6px;height:6px;border-radius:50%;background:#fd967e}
+.player.big{position:absolute;inset:0;margin:0;z-index:5;aspect-ratio:auto;background:#111426;border-radius:0}.big .controls{bottom:16px}.big .tag{top:26px;left:25px}
+.box{padding:13px 15px 10px;border:1px solid #dfe4f7;border-radius:19px;background:linear-gradient(108deg,#edf1ff,#f1f3fd)}.inline{gap:7px}.ai{font-size:14px;font-weight:610;color:#41569e}.ai strong{font-size:18px}.counter{margin:8px 0 2px;font-weight:620;font-size:14px}.step{background:#fff;border-radius:13px;padding:3px;box-shadow:0 1px 5px #25336312}.step button{display:grid;place-items:center;width:35px;height:35px;color:#4058a7;background:#f0f3ff;border-radius:10px}
+.step input{text-align:center;border:0;padding:0;width:56px;font-weight:700;font-size:20px;font-variant-numeric:tabular-nums;background:none;appearance:textfield;-moz-appearance:textfield}.step input::-webkit-inner-spin-button,.step input::-webkit-outer-spin-button{appearance:none}
+.link{font-size:12px;color:#485d9e;padding:5px 0;font-weight:570}.feedback{font-size:12px;font-weight:600;color:#52629a}.feedback.warn{color:#9e591d}
+footer{padding:11px 19px 14px;background:#fcfbff;border-top:1px solid #e6e7ef}footer .row{margin-bottom:10px}
+.decisions{display:grid;grid-template-columns:1fr 1fr;gap:8px}.cta{flex-direction:column;justify-content:center;gap:4px;min-height:70px;font-size:14px;font-weight:665;border-radius:16px}.cta small{font-size:11.5px;color:inherit;opacity:.92;font-weight:500;line-height:1.2}
+.ok{background:#19765c;color:white}.fail{background:#ecedf6;color:#384368}.tech{background:#fff0d6;color:#884d14}.reject{background:#ffe5e8;color:#a52c46}
+.mask{position:absolute;inset:0;background:#13182c75;z-index:8;display:flex;align-items:flex-end}.sheet{padding:22px 20px 24px;width:100%;border-radius:26px 26px 0 0;background:#fcfbff;box-shadow:0 -10px 40px #1622491a}.sheet p{margin:12px 0 18px;font-size:14px}.sheet h2{font-size:22px}
+.primary,.secondary{width:100%;display:flex;align-items:center;justify-content:center;gap:8px;border-radius:40px;min-height:46px;font-weight:640;font-size:14px;background:#465a9d;color:white;margin-top:10px}.secondary{background:none;color:#465a9d;margin-top:4px}
+.option,.item{width:100%;display:flex;align-items:center;text-align:left;gap:12px;border-bottom:1px solid #e2e5f1;padding:15px 2px;font-weight:600}.option span,.item span{flex:1}.item small,.option small{font-weight:450;margin-top:4px}.badge{display:grid;place-items:center;border-radius:15px;width:44px;height:44px;background:#e7ecff;color:#45589e;font-weight:650}
+.result{padding-top:26px}.result p{margin:12px 0 20px}.stamp{display:grid;place-items:center;width:68px;height:68px;border-radius:22px;margin-bottom:20px}.receipt{border-radius:18px;background:#eef0fa;padding:6px 16px;margin:22px 0;font-size:14px}.receipt .row{padding:11px 0;gap:12px}.receipt .row+.row{border-top:1px solid #dce1f0}.receipt b{text-align:right}.receipt p{margin:6px 0 13px;font-size:13px}.spaced{margin:12px 0 16px}.blank{padding:40px 0}
+[hidden]{display:none!important}
+@media(min-width:761px) and (max-height:825px),(max-width:760px) and (max-height:830px){
+.status{padding-top:6px}.status:after{top:10px}header{min-height:39px;padding-bottom:2px}main{padding-top:4px;padding-bottom:8px}.player{margin:9px 0;aspect-ratio:1.78}.box{padding:8px 12px 6px}.counter{margin:4px 0 0}.cta{min-height:59px;font-size:13px;gap:2px}footer{padding:8px 19px 9px}footer .row{margin-bottom:7px}.instruction{font-size:13px}h2{font-size:22px}.controls{padding-bottom:2px}.tools button{height:26px}}
+@media(max-width:760px){.layout{padding:0;flex-direction:column;gap:0;justify-content:flex-start}aside{width:min(100%,420px);display:flex;gap:9px;align-items:center;padding:8px 10px}aside>p,nav,h1,.eyebrow,#hint{display:none}#jump{display:block;flex:1;min-width:0;background:white;border:1px solid #d2d7e8;border-radius:12px;padding:8px;font-size:14px}.reset{margin:0;padding:9px;font-size:0;gap:0}.phone{width:min(100%,420px);height:calc(100dvh - 54px);min-height:460px;outline:0;border:0;border-radius:23px 23px 0 0}.status{display:none}.home{background:none;height:env(safe-area-inset-bottom,0);margin:0}header{padding:5px 12px}.decisions{gap:7px}.cta .inline{gap:4px}footer,main{padding-left:14px;padding-right:14px}}
+@media(max-width:370px){.cta{font-size:12px}.cta small{font-size:10px}.inline{gap:4px}.step input{width:44px}h2{font-size:20px}.cta svg{width:16px}}
+@media(max-width:760px){aside{height:54px}.player:not(.big){aspect-ratio:560/340}}
+@media(min-width:761px) and (max-height:825px){.player:not(.big) .scene{transform:scale(1.09)}}
+.phone{width:432px;height:clamp(698px,95dvh,886px)}.layout{gap:clamp(32px,7vw,100px);padding:13px 10px}
+main{padding:3px 16px 8px}header{min-height:42px;padding-bottom:3px}.player:not(.big){aspect-ratio:2.06;margin:8px 0 12px}.player:not(.big) .scene{transform:scale(1.25) translateY(-2%)}.player:not(.big) .tools button{height:24px}.controls{padding-bottom:4px}.controls input{height:14px}
+h2{font-size:23px}.instruction{min-height:0;font-size:13px;line-height:1.35}.target{white-space:nowrap}.cta{min-height:62px}footer{padding:9px 16px 12px}footer .row{margin-bottom:8px}
+.comparison{border:1px solid #dfe4f2;background:#fff;border-radius:17px;overflow:hidden;font-variant-numeric:tabular-nums}
+table{width:100%;border-spacing:0;table-layout:fixed;font-size:13px;line-height:1.24}
+th,td{text-align:center;vertical-align:middle;padding:4px 3px;overflow-wrap:anywhere;height:42px}th{font-size:12px;background:#eef1fa;color:#4d5876;font-weight:690;height:34px}
+th:first-child{width:30%}th:nth-child(2){width:29%}th:last-child{background:#e2e9ff;color:#344f9e}
+td{font-weight:550;border-top:1px solid #e8ebf3}td:nth-child(2){color:#53617b;border-left:1px solid #eef0f6}
+td:last-child{background:#f1f5ff;padding:4px 5px}
+td.different{color:#a25416;background:#fff5e5}td.different span{border-bottom:1px dashed #d39957}
+th .inline{gap:3px;justify-content:center}.pick{display:flex;align-items:center;justify-content:space-between;gap:1px;position:relative;background:white;border-radius:9px;min-height:34px;font-size:12.5px;line-height:1.14;border:1px solid #d3ddf8;padding:3px 4px 3px 6px;color:#314b94;font-weight:640}
+.pick span{flex:1}.pick select{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer;font-size:15px}.pick:focus-within{outline:2px solid #839af1}.pick svg{transform:rotate(90deg)}
+.step{padding:2px;border:1px solid #d3ddf8;width:100%;border-radius:10px;justify-content:space-between;box-shadow:none}.step button{width:30px;height:30px;border-radius:8px}.step input{width:calc(100% - 60px);min-width:0;font-size:16px}
+td.changed .pick,td.changed .step{border-color:#6fae99;color:#147055;background:#f1fcf8}
+.measure td{font-weight:700;font-size:14px}.learn{display:flex;gap:7px;align-items:center;padding:8px 3px 2px;color:#536590;font-size:12px;line-height:1.35}.learn span{flex:1}.learn button{font-size:12px;color:#415ba9;font-weight:620}.learn.active{color:#146e56}
+#why{text-align:right;font-size:12px;color:#626986}.receipt .row{font-size:13px}
+nav{gap:2px;margin:17px 0}nav button{padding:7px 10px}#hint{font-size:13.5px}
+@media(min-width:761px) and (max-height:820px),(max-width:760px) and (max-height:805px){
+ .player:not(.big){aspect-ratio:2.23;margin:6px 0 8px}.player:not(.big) .scene{transform:scale(1.36) translateY(-3%)}.player:not(.big) .controls{padding-bottom:2px}
+ .status{padding-top:6px}header{min-height:36px;padding:1px 12px}td{height:35px;padding:2px}td:last-child{padding:2px 4px}.pick{min-height:30px}.step button{height:26px}.cta{min-height:54px}.learn{padding-top:5px}.instruction{font-size:12px}footer{padding:5px 15px 7px}footer .row{margin-bottom:5px}
+}
+@media(max-width:760px){.layout{padding:0;gap:0}.phone{width:min(100%,435px);height:calc(100dvh - 54px);min-height:450px}main{padding-left:12px;padding-right:12px}.cta{font-size:13px}header{padding-left:10px;padding-right:10px}footer{padding-left:12px;padding-right:12px}}
+@media(max-width:384px){table,.pick{font-size:11.5px}th{font-size:11px}.measure td{font-size:13px}.cta{font-size:12px}.step button{width:25px}.step input{width:calc(100% - 50px)}.learn{font-size:11px}.pick{padding-left:2px}.cta small{font-size:10px}}
+@media(min-width:761px) and (min-height:900px){.player:not(.big){aspect-ratio:1.88}.player:not(.big) .scene{transform:scale(1.15) translateY(-1%)}.cta{min-height:66px}td{height:46px}}
+.fieldname{display:block;color:#697590;font-size:10px;font-weight:500;line-height:1.15;margin-bottom:2px}.unit{font-size:11px;color:#51658a;font-weight:550;margin-right:5px}.step input{width:calc(100% - 84px);text-align:right;padding-right:2px}
+@media(max-width:405px){.step button{width:25px}.step input{width:calc(100% - 71px)}.unit{font-size:10px;margin-right:2px}th .inline svg{display:none}}
+@media(max-width:350px){.unit{display:none}.step input{width:calc(100% - 50px);text-align:center}}
+</style></head>
+<body><div class="layout"><aside>
+<div class="eyebrow">032 &nbsp; / &nbsp; МАКЕТ ANDROID</div><h1>Проверка видео</h1>
+<p>Сравни задание с оценкой ИИ. В колонке «Модератор» исправь ошибки и выбери решение. Видео и ИИ имитируются.</p>
+<nav aria-label="Сценарии"></nav><select id="jump" aria-label="Сценарий"></select>
+<p id="hint"></p><button class="reset" id="reset" aria-label="Начать заново"></button>
+</aside>
+<section class="phone" aria-label="Экран телефона">
+<div class="status">20:00 <svg width="56" height="14" viewBox="0 0 56 14" fill="currentColor"><path d="M1 12h12V1ZM18 4Q26-2 34 4L26 13Z"/><rect x="38" y="3" width="15" height="9" rx="2" fill="none" stroke="currentColor"/><path d="M40 5h10v5H40zM54 6h2v3h-2z"/></svg></div>
+<header></header><main></main><footer></footer><div class="home"></div><div class="mask" hidden><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="modalName"></div></div></section></div>
+<script>
+const $=q=>document.querySelector(q), main=$('main'), foot=$('footer'), mask=$('.mask');
+const icons={back:'M20 12H4m7-7-7 7 7 7',right:'m9 6 6 6-6 6',ok:'m4 12 5 5L20 6',fail:'M5 5l14 14m0-14L5 19',tech:'M12 9v4m0 4v.1M10 4 2 18q-1 3 2 3h16q3 0 2-3L14 4q-2-3-4 0z',reject:'M5 21V4q4-3 8 0t7 0v11q-4 3-8 0t-7 0',reset:'M4 10a8.5 8.5 0 1 1 1.6 7.5M4 4v6h6',plus:'M5 12h14M12 5v14',minus:'M5 12h14',pause:'M8 5v14m8-14v14',play:'M6 4v16l13-8z',big:'M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4',spark:'M10 3Q10 12 2 12Q10 12 10 21Q10 12 18 12Q10 12 10 3M19 2v5m-2.5-2.5h5',list:'M9 6h12M9 12h12M9 18h12M3 6h1m-1 6h1m-1 6h1',skip:'M12 7V2l6 5-6 5V7a8 8 0 1 0 8 8',clock:'M12 7v5l4 2M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0'};
+function icon(k,n=20){return '<svg aria-hidden="true" width="'+n+'" height="'+n+'" viewBox="0 0 24 24" fill="'+(k==='play'?'currentColor':'none')+'" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="'+icons[k]+'"/></svg>'}
+const btn=(action,text,cls='',attrs='')=>'<button class="'+cls+'" data-act="'+action+'" '+attrs+'>'+text+'</button>';
+const ib=(action,name,ic=action)=>btn(action,icon(ic),'iconBtn','aria-label="'+name+'" title="'+name+'"');
+
+const push='Отжимания',hold='Планка',base='Обычные',fore='На предплечьях',feet='Ноги на возвышении',narrow='Узкий хват',wide='Широкий хват',good='Правильная',bad='Нарушена';
+const variants={[push]:[base,narrow,wide,feet,'С колен'],[hold]:[fore],'Приседания':[base],'Бёрпи':[base,'С прыжком','Прыжок с подъёмом рук'],'Джампинг-джек':[base],'Скакалка':[base]};
+const instructions={
+ [base]:'Ладони и носки на полу. Держать корпус прямо, полностью выпрямлять руки.',
+ [narrow]:'Узкий хват. Ладони уже плеч, корпус прямой. Полностью выпрямлять руки.',
+ [wide]:'Широкий хват. Ладони шире плеч, спина прямая.',
+ [feet]:'Ноги на устойчивом возвышении, ладони на полу. Держать корпус прямо.',
+ [fore]:'На предплечьях. Удерживать корпус прямо без прогиба в пояснице.'
+};
+const examples=[
+ {label:'Узкий хват',variant:narrow,target:30,actual:30,grip:narrow,ai:[push,base,28,bad],hint:'ИИ ошибся в трёх местах. Выбери узкий хват, исправь 28 на 30 и укажи правильную технику.'},
+ {label:'Планка · 60 секунд',variant:fore,target:60,actual:60,ai:[hold,fore,55,good],hint:'Таймер показывает минуту, а ИИ насчитал 55 секунд. Введи 60 и нажми «Засчитать».'},
+ {label:'Ноги на возвышении',variant:feet,target:15,actual:15,raised:true,ai:[push,feet,15,good],hint:'Здесь ИИ всё определил верно. Можно сразу засчитать задание.'},
+ {label:'Другой вариант',variant:wide,target:20,actual:20,grip:narrow,ai:[push,narrow,20,good],hint:'Требовался широкий хват, а участник поставил руки узко. Проверь вариант и выбери «Не выполнено».'},
+ {label:'Мало повторений',variant:base,target:30,actual:28,ai:[push,base,28,good],hint:'Выполнено 28 из 30. Недостаток повторений исключает апелляцию.'},
+ {label:'Нарушена техника',variant:base,target:30,actual:30,bad:true,ai:[push,base,30,bad],hint:'Количество верное, но спина прогибается. При отказе за технику возможна апелляция в течение 24 часов.'},
+ {label:'Планка · не хватило времени',variant:fore,target:60,actual:47,ai:[hold,fore,47,good],hint:'Участник простоял 47 секунд из 60. Выбери «Не выполнено» и укажи причину.'},
+ {label:'Без подсказки ИИ',variant:base,target:10,actual:10,ai:[null,null,null,null],hint:'Укажи упражнение, вариант, число повторений и технику вручную.'},
+ {label:'Неподходящее видео',variant:base,target:30,actual:0,empty:true,ai:[null,null,null,null],hint:'Вместо выполнения задания показана пустая комната. Нажми Reject, заполнять поля не нужно.'}
+];
+let idx=0,mode='review',time=0,duration=0,playing=false,rate=1,raf=0,previous=0,priorFocus,values=[];
+const results=new Map();
+const ex=()=>examples[idx],plank=()=>ex().variant===fore,title=()=>plank()?hold:push;
+const unit=v=>v===hold?' сек':' раз',goal=()=>ex().target+unit(title()),target=()=>[title(),ex().variant,ex().target,good];
+const fmt=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
+const lengthOf=e=>e.empty?8:e.variant===fore?e.actual:e.actual*2;
+
+const stage=`<svg class="scene" viewBox="0 0 560 340" preserveAspectRatio="xMidYMid meet" aria-label="Демонстрационная запись">
+<defs>
+<linearGradient id="wall" x2=".95" y2=".6"><stop stop-color="#b3c2d3"/><stop offset="1" stop-color="#f8e6d3"/></linearGradient>
+<linearGradient id="floor" x2="0" y2="1"><stop stop-color="#d0a989"/><stop offset="1" stop-color="#f5d6b7"/></linearGradient>
+<linearGradient id="shirt" x2="0" y2="1"><stop stop-color="#4263c8"/><stop offset="1" stop-color="#273b88"/></linearGradient>
+<linearGradient id="sky" x2=".3" y2="1"><stop stop-color="#a1c8ea"/><stop offset="1" stop-color="#fff5df"/></linearGradient>
+</defs>
+<path fill="url(#wall)" d="M0 0h560v340H0z"/><path fill="#fff5dd" opacity=".39" d="M335 0h225v112L283 209H59z"/>
+<path fill="#fff6eb" d="M0 194h560v13H0z"/><path fill="url(#floor)" d="M0 207h560v133H0z"/>
+<path d="M0 211h560M0 235h560M0 277h560M124 207 0 304M238 207l-38 133m116-133 51 133m57-133 136 100" fill="none" stroke="#975f46" opacity=".2" stroke-width="2"/>
+<path d="M0 236 393 207h140L290 329H0Z" fill="#ffefc9" opacity=".5"/>
+<g transform="translate(356 -12)"><path fill="#9ea5ae" d="M-8 0h187v158H-8z"/><path fill="url(#sky)" d="M0 0h179v150H0z"/>
+<path fill="#b9c9cf" d="M0 124h17V81h36v58h12V99h32v39h9V72h40v40h33v39H0z"/>
+<path d="M0 131q25-30 47-8 40-28 60 8 41-18 72-31v51H0z" fill="#8daea0"/>
+<path d="M0 0v153h178V0M89 0v153M0 58h178" stroke="#fffcf3" stroke-width="8" fill="none"/>
+<path fill="#fff9ed" d="M-14 152h207v9H-14z"/></g>
+<path d="M320 0h45l-8 76 9 111h-57zM523 0h37v186l-42-5 12-110z" fill="#eee7e2"/><path d="M336 0l-10 184M350 0l-4 184M546 0l-10 180" stroke="#d7ccca" stroke-width="7" opacity=".6"/>
+<g transform="translate(68 138)"><ellipse cx="0" cy="71" rx="39" ry="5" fill="#997c73" opacity=".4"/>
+<path d="M1 43Q7-19-3-69M2 32Q24-32 46-37M0 33Q-18-20-41-32M1 36Q-5-6-10-19" fill="none" stroke="#385e58" stroke-width="4"/>
+<path fill="#336c61" d="M-4-42Q-35-66-9-99Q15-88-4-42M17 7Q48-26 66 1Q50 12 17 7M-19-7Q-57 3-59-43Q-23-44-19-7"/>
+<path fill="#568e71" d="M20-15Q12-53 56-59Q50-27 20-15M-3 17Q-46 6-37-23Q-6-19-3 17M-9-9Q-36-16-35-61Q-5-47-9-9"/>
+<path fill="#ba6f50" d="M-24 26h51l-7 42h-38z"/><path fill="#d88c66" d="M-29 21h59v11h-59zM-22 33h30L4 67h-21z"/></g>
+<g transform="translate(166 16)"><path fill="#5b5362" d="M0 0h80v78H0z"/><path fill="#f3ebdc" d="M5 5h70v68H5z"/><circle fill="#e69b61" cx="48" cy="29" r="13"/><path fill="#7484a1" d="M12 64V51l25-19 31 26v6z"/><path fill="#364563" d="M12 64l42-20 14 9v11z"/></g>
+<path d="M19 266 71 221H475L540 266v5H19z" fill="#263353"/><path d="M19 266 71 221H475L540 266z" fill="#425883"/><path d="M55 252H504M82 229h384" stroke="#60759d" stroke-width="2"/>
+<g id="athlete"><ellipse cx="279" cy="244" rx="203" ry="12" opacity=".3" fill="#10192e"/><g id="body"></g></g></svg>`;
+// Construct connected shoulder, elbow and wrist positions from a fixed hand and shoulder.
+function athlete(){
+ if(ex().empty){$('#athlete').style.display='none';return}
+ const phase=time/duration*ex().actual*Math.PI*2;
+ const bend=plank()?0:(1-Math.cos(phase))/2;
+ const foot=ex().raised?155:215;
+ const sy=plank()?166+Math.sin(time*2)*1.4:116+(ex().raised?60:68)*bend;
+ const sx=450-Math.sqrt(305**2-(sy-foot)**2), hx=sx+(450-sx)*.44,hy=sy+(foot-sy)*.44+(ex().bad?29:0);
+ const theta=Math.atan2(hy-sy,hx-sx)*180/Math.PI;
+ const legAngle=Math.atan2(foot-hy,450-hx)*180/Math.PI;
+ function arm(back){
+  const wx=plank()?sx-44:150,wy=237;
+  const dx=wx-sx,dy=wy-sy,len=Math.hypot(dx,dy),off=Math.sqrt(Math.max(0,63**2-len**2/4));
+  const ax=plank()?sx+8:(sx+wx)/2+dy*off/len,ay=plank()?wy:(sy+wy)/2-dx*off/len;
+  return `<g transform="translate(${back?(ex().grip==='Узкий хват'?-7:ex().grip==='Широкий хват'?-31:-17):0} ${back?-8:0})" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M${sx} ${sy}L${ax} ${ay}" stroke="${back?'#ad654c':'#d78359'}" stroke-width="24"/><path d="M${ax} ${ay}L${wx} ${wy}" stroke="${back?'#ba7156':'#ef9e70'}" stroke-width="18"/><path d="M${wx} ${wy-2}l-20 5h24" stroke="${back?'#ba7156':'#ef9e70'}" stroke-width="12"/><path d="M${sx} ${sy}l${(ax-sx)*.32} ${(ay-sy)*.32}" stroke="${back?'#223369':'#3e5fbd'}" stroke-width="32"/></g>`
+ }
+ $('#body').innerHTML=(ex().raised?'<g><path fill="#9c5837" d="M398 177h109v63H398Z"/><path fill="#cd8860" d="M388 175h110v66H388Z"/><path fill="#744538" d="M382 174h123v10H382Z"/><path d="M406 205h74m-74 10h74" stroke="#ad6945" stroke-width="4"/></g>':'')+arm(true)+`<g transform="translate(${hx} ${hy}) rotate(${legAngle})">
+ <path d="M-4-13L80-8 156-9" stroke="#121d35" stroke-width="30" fill="none" stroke-linecap="round"/>
+ <path d="M62 0L111 2 157 1" stroke="#cf794f" stroke-width="24" fill="none" stroke-linecap="round"/>
+ <path d="M83-11Q102-12 118-10L156-6 153 9Q121 11 109 14L91 12Z" fill="#eb996a"/>
+ <path d="M139-9h19v20h-19z" fill="#faf6ee"/>
+ <path d="M-14-23Q8-36 37-21L92-16 87 21 5 24Q-20 28-23 5Z" fill="#1e2d4d"/>
+ <path d="M-5-18L81-10" fill="none" stroke="#495975" stroke-width="4"/></g>
+ <g transform="translate(450 ${foot})"><path d="M-5-11q14-5 25 4l10 34h-14L1 8Z" fill="#1b2645"/><path d="M-7-13Q5-20 18-7L10 4l-3 21h-24l8-21Z" fill="#355394"/><path d="M12-9L5 22h-23" stroke="#fbf8ef" stroke-width="8" fill="none"/><path d="M-7 2l9 4m-11 0 9 4" stroke="#a3bbed" stroke-width="3"/></g>
+ <g transform="translate(${sx} ${sy}) rotate(${theta})">
+ <path d="M-12 2l-29-3" stroke="#ca744f" stroke-width="26"/>
+ <g transform="translate(-49 1) rotate(-30)"><path d="M-21-19Q-7-31 13-21L21-1 13 19 4 28h-20l-5-12-8-3 5-9z" fill="#f1a175"/>
+ <path d="M-20 0Q-43-20-19-32Q-12-40 7-34Q31-34 25-8L13 7 3 6 1-7-16-11Z" fill="#212842"/>
+ <circle cx="6" cy="4" r="6" fill="#e89265"/><path d="M-20 2h7m-6 15h5" stroke="#603b39" stroke-width="2.5" stroke-linecap="round"/></g>
+ <path d="M-20-5Q-11-34 28-33L95-23 137-25 136 21 62 25Q-23 41-20-5" fill="url(#shirt)"/>
+ <path d="M61-26L122-20M70 18l37-14" stroke="#5878d0" stroke-width="4"/><path d="M0 8Q55 26 132 10L136 21 39 29Z" fill="#233573" opacity=".58"/></g>`+arm(false)
+}
+function frame(){athlete();$('#time').textContent=fmt(time)+' / '+fmt(duration);$('#seek').value=time;$('#seek').style.setProperty('--progress',time/duration*100+'%')}
+function toggle(on){
+ cancelAnimationFrame(raf);playing=on;
+ if(!$('#play'))return;
+ if(on&&time>=duration)time=0;
+ $('#play').innerHTML=icon(on?'pause':'play',19);
+ for(let el of [$('#play'),$('.tap')])el.setAttribute('aria-label',on?'Пауза':'Воспроизвести');
+ if(on){previous=performance.now();raf=requestAnimationFrame(tick)}
+}
+function tick(now){time=Math.min(duration,time+(now-previous)/1000*rate);previous=now;frame();if(time>=duration)toggle(false);else raf=requestAnimationFrame(tick)}
+function player(){
+ return `<div class="player">${stage}<div class="tag">Демо</div><button class="tap" data-act="play"></button><div class="controls"><input id="seek" aria-label="Перемотка" type="range" min="0" max="${duration}" step="0.05">
+ <div class="tools"><button id="play" data-act="play"></button><span id="time"></span><button data-act="speed" id="speed" aria-label="Скорость воспроизведения">1×</button>${ib('big','Развернуть или свернуть видео')}</div></div></div>`
+}
+
+const decisions={ok:['Засчитать','Цель выполнена'],fail:['Не выполнено','Без апелляции'],tech:['Нарушена техника','Апелляция · 24 ч'],reject:['Reject','Без апелляции']};
+function nav(){
+ $('nav').innerHTML=examples.map(({label},i)=>btn('go'+i,'<b>'+(i+1)+'</b>'+label+(results.has(i)?icon('ok',17):''),'','aria-current="'+(idx===i&&mode!=='queue')+'"')).join('');
+ $('#jump').value=idx;$('#hint').textContent=mode==='queue'?'Выбери запись для проверки или вернись к любому сценарию.':mode==='done'?'Выбери следующий сценарий. Повторный запуск примера позволяет изменить решение в макете.':ex().hint
+}
+function page(name){
+ toggle(false);mode=name;mask.hidden=true;main.scrollTop=0;foot.hidden=name!=='review';foot.innerHTML='';nav();
+ $('header').innerHTML=(mode==='review'?ib('queue','К очереди','back'):icon('list'))+'<span>'+(mode==='queue'?'Очередь проверки':'Проверка видео')+'</span>'+(mode==='review'?btn('return','Вернуть в очередь','return'):mode==='done'?btn('queue','К очереди','return'):'')
+}
+
+const field=i=>['Упражнение','Вариант',plank()?'Время в секундах':'Повторения','Техника'][i];
+const display=(data,i)=>data[i]===null?'—':i===2?data[i]+unit(data[0]||title()):data[i];
+function selectUI(i,options){
+ return '<div class="pick"><span id="label'+i+'">'+(values[i]||'Выбрать')+'</span>'+icon('right',13)+'<select id="field'+i+'" aria-label="'+field(i)+' · модератор"><option value="">Не определено</option>'+options.map(v=>'<option '+(values[i]===v?'selected':'')+'>'+v+'</option>').join('')+'</select></div>'
+}
+function compare(){
+ const stepper='<div class="step">'+ib('minus','Уменьшить')+'<input type="number" step="1" min="0" inputmode="numeric" id="count" aria-label="'+field(2)+' · модератор" placeholder="—" value="'+(values[2]??'')+'"><span class="unit">'+(plank()?'сек':'раз')+'</span>'+ib('plus','Увеличить')+'</div>';
+ const controls=[selectUI(0,Object.keys(variants)),selectUI(1,variants[values[0]]||[]),stepper,selectUI(3,[good,bad])];
+ const t=target(),ai=ex().ai;
+ $('#grid').innerHTML='<div class="comparison"><table aria-label="Сравнение задания, подсказки ИИ и оценки модератора"><thead><tr><th>Требуется</th><th><span class="inline">'+icon('spark',13)+'Определил ИИ</span></th><th>Модератор</th></tr></thead><tbody>'+t.map((v,i)=>'<tr class="'+(i===2?'measure':'')+'"><td aria-label="'+field(i)+', требуется '+display(t,i)+'"><span class="fieldname">'+['Упражнение','Вариант',plank()?'Время':'Повторения','Техника'][i]+'</span>'+display(t,i)+'</td><td class="'+(ai[i]!=null&&ai[i]!==v?'different':'')+'"><span>'+display(ai,i)+'</span></td><td id="cell'+i+'">'+controls[i]+'</td></tr>').join('')+'</tbody></table></div><div class="learn">'+icon('spark',16)+'<span id="lesson" aria-live="polite"></span>'+btn('restore','Сбросить')+'</div>';
+ for(const i of [0,1,3])$('#field'+i).onchange=e=>{
+  values[i]=e.target.value||null;
+  if(i===0){const opts=variants[values[0]]||[];values[1]=opts.length===1?opts[0]:null;values[2]=null;values[3]=null;compare();$('#field0').focus()}
+  else{$('#label'+i).textContent=values[i]||'Выбрать';validate()}
+ };
+ $('#count').oninput=e=>{const c=e.target;values[2]=c.value!==''&&c.validity.valid&&Number.isSafeInteger(c.valueAsNumber)?c.valueAsNumber:null;validate()};
+ $('#count').onfocus=e=>e.target.select();validate()
+}
+function show(i){
+ idx=i;results.delete(i);page('review');rate=1;duration=lengthOf(ex());time=ex().empty||plank()?0:0.31;values=[...ex().ai];
+ main.innerHTML='<div class="row"><h2>'+title()+'</h2><span class="target">'+goal()+'</span></div><p class="instruction">'+instructions[ex().variant]+'</p>'+player()+'<section id="grid"></section>';
+ foot.innerHTML='<div class="row"><h3>Решение</h3><small id="why"></small></div><div class="decisions">'+Object.entries(decisions).map(([k,[name,note]])=>btn(k,'<span class="inline">'+icon(k,17)+name+'</span><small>'+note+'</small>','cta '+k)).join('')+'</div>';
+ $('#seek').oninput=e=>{time=+e.target.value;frame()};
+ compare();frame();toggle(false)
+}
+const mismatches=()=>values.map((v,i)=>i).filter(i=>values[i]!==ex().ai[i]);
+function problem(){
+ if(!values[0])return 'Укажите упражнение';
+ if(values[0]!==title())return 'Другое упражнение';
+ if(!values[1])return 'Укажите вариант';
+ if(values[1]!==ex().variant)return 'Другой вариант';
+ if(values[2]==null)return plank()?'Укажите время':'Укажите количество';
+ if(plank()&&values[2]>duration)return 'Дольше записи';
+ if(values[2]<ex().target)return plank()?'Не выдержано время':'Мало повторений';
+ return ''
+}
+function validate(){
+ const p=problem(),n=mismatches().length;
+ $('.cta.ok').disabled=!!p||values[3]!==good;
+ $('.cta.tech').disabled=!!p;
+ $('#why').textContent=p||(values[3]===bad?'Ошибка в технике':values[3]?'':'Оцените технику');
+ $('.step button').disabled=!values[2];$('.step button:last-child').disabled=plank()&&values[2]>=duration;
+ for(let i=0;i<4;i++)$('#cell'+i).classList.toggle('changed',values[i]!=null&&ex().ai[i]!==values[i]);
+ $('.learn').classList.toggle('active',n>0);
+ $('#lesson').textContent=ex().empty?'Для Reject поля заполнять не нужно.':!ex().ai[0]?'Ручная проверка без подсказки ИИ.':n?'Исправлено полей — '+n+'. Пример для обучения ИИ.':'Исправления помогут обучить ИИ.';
+ $('.learn button').hidden=!n;
+}
+
+function modal(title,body){toggle(false);priorFocus=document.activeElement;mask.hidden=false;$('.sheet').innerHTML='<h2 id="modalName">'+title+'</h2>'+body+btn('close','Отмена','secondary');$('.sheet button').focus()}
+function closeSheet(){mask.hidden=true;priorFocus?.focus()}
+function queue(){
+ page('queue');main.innerHTML='<h2 class="spaced">Ожидают проверки · '+(examples.length-results.size)+'</h2>'+examples.map((e,i)=>results.has(i)?'':btn('go'+i,'<b class="badge">'+(i+1)+'</b><span>'+(e.variant===fore?hold:push)+' · '+e.target+(e.variant===fore?' сек':' раз')+'<small>'+e.variant+' · '+fmt(lengthOf(e))+' · Взять на проверку</small></span>'+icon('right'),'item')).join('')+(results.size===examples.length?'<p>Все видео проверены.</p>'+btn('reset','Начать заново','primary'):'')
+}
+
+function finish(key,reason){
+ if(key==='ok'&&(problem()||values[3]!==good))return;
+ if(key==='tech'){if(problem())return;values[3]=bad}
+ const training=key!=='reject'&&!!ex().ai[0]&&values.every(v=>v!=null)&&values[0]===title();
+ results.set(idx,{key,values:key==='reject'?null:[...values]});page('done');
+ const row=(k,v)=>'<div class="row"><span>'+k+'</span><b>'+v+'</b></div>';
+ const outcome={ok:'Задание выполнено.',tech:'Участник может подать апелляцию в течение 24 часов, если остальные обязательные задания дня не провалены.',fail:'Задание не выполнено. Участник выбывает без права на апелляцию.',reject:'Участник выбывает без права на апелляцию. Видео скрыто от других участников.'};
+ const next=examples.findIndex((e,i)=>i>idx&&!results.has(i));
+ const changes=mismatches();
+ const summary=training?(changes.length?'<h3>Исправления для обучения ИИ</h3>'+changes.map(i=>row(field(i),display(ex().ai,i)+' → '+display(values,i))).join(''):'<p>Вы подтвердили все оценки ИИ.</p>')+'<p>Из разрешённых записей такие примеры можно добавить в обучающий набор.</p>':'<p>Этот пример не отправляется на обучение.</p>';
+ main.innerHTML='<div class="result"><div class="stamp '+key+'">'+icon(key,34)+'</div><h2>'+reason+'</h2><p>'+outcome[key]+'</p><div class="receipt">'+row(title(),goal())+(key!=='reject'?row('Ваш вариант',values[1]||'—')+row('Ваш результат',display(values,2)):'')+row('Апелляция',key==='tech'?'24 часа':key==='ok'?'Не требуется':'Недоступна')+'</div>'+summary+'<small>Демо · Данные остаются в макете. Модель не обновляется.</small></div>';
+ foot.hidden=false;foot.innerHTML=btn(next<0?'queue':'go'+next,next<0?'К очереди':'Следующая запись','primary')+btn('go'+idx,'Повторить сценарий','secondary')
+}
+function act(k){
+ if(k.startsWith('go'))return show(+k.slice(2));
+ if(k==='reset'){results.clear();show(0);return}
+ if(k==='queue'||k==='return')return queue();
+ if(k==='close')return closeSheet();
+ if(k==='play')return toggle(!playing);
+ if(k==='speed'){rate=rate===1?0.5:1;$('#speed').textContent=rate===1?'1×':'0,5×';return}
+ if(k==='big'){$('.player').classList.toggle('big');return}
+ if(k==='restore'){values=[...ex().ai];compare();return}
+ if(k==='plus'||k==='minus'){
+ values[2]=Math.max(0,(values[2]??0)+(k==='plus'?1:-1));$('#count').value=values[2];validate();return}
+ if(k==='ok')return finish('ok','Задание засчитано');
+ if(k==='tech')return finish('tech','Нарушена техника');
+ if(k==='reject')return finish('reject','Неподходящее видео');
+ if(k==='confirmFail')return finish('fail',problem());
+ if(k==='fail'){
+ const p=problem(),can=['Не выдержано время','Мало повторений','Другое упражнение','Другой вариант'].includes(p);
+ modal('Почему не выполнено?',can?'<p>Участник увидит причину. Апелляция недоступна.</p>'+btn('confirmFail','<span>'+p+'<small>'+[display(values,0),display(values,1),display(values,2)].filter(x=>x!=='—').join(' · ')+'</small></span>'+icon('right'),'option'):'<p>Укажите в колонке «Модератор», чем отличается выполненное упражнение, его вариант или результат. Если проблема только в технике, выберите «Нарушена техника».</p>')
+ }
+}
+
+$('#jump').innerHTML=examples.map((e,i)=>'<option value="'+i+'">'+(i+1)+' · '+e.label+'</option>').join('');
+$('#jump').onchange=e=>show(+e.target.value);
+$('#reset').innerHTML=icon('reset',17)+'Начать заново';$('#reset').onclick=()=>act('reset');
+document.addEventListener('click',e=>{if(e.target===mask)return closeSheet();const b=e.target.closest('[data-act]');if(b&&!b.disabled)act(b.dataset.act)});
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'){if(!mask.hidden)closeSheet();else $('.player')?.classList.remove('big')}
+ if(e.key==='Tab'&&!mask.hidden){const a=[...mask.querySelectorAll('button:enabled')];e.preventDefault();a[(a.indexOf(document.activeElement)+(e.shiftKey?-1:1)+a.length)%a.length].focus()}
+});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)toggle(false)});
+show(0)
+</script></body></html>
