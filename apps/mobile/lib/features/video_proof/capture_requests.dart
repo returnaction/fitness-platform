@@ -226,6 +226,7 @@ class CaptureRequests {
     String? promptId,
     String? reason,
     bool Function()? canSend,
+    CancelToken? cancelToken,
   }) async {
     final signature = await _signature(method, attemptId, promptId, reason);
     auth.checkSession(_generation);
@@ -244,12 +245,36 @@ class CaptureRequests {
         );
       }
       final suffix = promptId == null ? method : 'prompts/$promptId/complete';
-      return _api.postWithStatus(
+      return _post(
         '$path/$suffix',
         headers: headers,
         data: {'signature': signature, 'reason': ?reason},
+        cancelToken: cancelToken,
       );
     });
+  }
+
+  // Only commitments and FINAL use a short per-send timeout. Start it after
+  // signing and authentication, including on a resend after a token refresh.
+  Future<_Response> _post(
+    String path, {
+    required Map<String, String> headers,
+    required Map<String, dynamic> data,
+    CancelToken? cancelToken,
+  }) async {
+    final timeout = cancelToken == null
+        ? null
+        : Timer(const Duration(seconds: 3), cancelToken.cancel);
+    try {
+      return await _api.postWithStatus(
+        path,
+        headers: headers,
+        data: data,
+        cancelToken: cancelToken,
+      );
+    } finally {
+      timeout?.cancel();
+    }
   }
 
   _Json _checked(_Response response, String id) {
@@ -310,7 +335,7 @@ class CaptureRequests {
     auth.checkSession(_generation);
     final response = await auth.authenticatedRequest((token) {
       onSend();
-      return _api.postWithStatus(
+      return _post(
         '$_path/$id/commitments',
         headers: {'Authorization': 'Bearer $token'},
         data: description,
@@ -328,9 +353,18 @@ class CaptureRequests {
     return age;
   }
 
-  Future<CapturePrompt> finalPrompt(String id, bool Function() canSend) async {
+  Future<CapturePrompt> finalPrompt(
+    String id,
+    CancelToken cancelToken,
+    bool Function() canSend,
+  ) async {
     final body = _checked(
-      await _signed('final-prompt', id, canSend: canSend),
+      await _signed(
+        'final-prompt',
+        id,
+        canSend: canSend,
+        cancelToken: cancelToken,
+      ),
       id,
     );
     final prompt = body['prompt'];

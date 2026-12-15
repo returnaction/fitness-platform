@@ -95,6 +95,7 @@ class _Api extends Fake implements IdentityApiClient {
   Future<_Response> Function()? complete;
   Future<_Response> Function(Map)? commitment;
   CancelToken? currentPost;
+  CancelToken? currentFinal;
   Future<_Response> Function()? finalPrompt;
   bool offline = false;
   String? abortError;
@@ -156,6 +157,7 @@ class _Api extends Fake implements IdentityApiClient {
     }
     if (path == '$_path/$_attempt/final-prompt') {
       calls.add('final');
+      currentFinal = cancelToken;
       expectSync(data, {'signature': 'signed-final-prompt-1'});
       return finalPrompt!();
     }
@@ -438,6 +440,59 @@ void main() {
     },
   );
 
+  testWidgets('T011 successful INITIAL retry sets the cutoff before media 0', (
+    tester,
+  ) async {
+    latest = -1;
+    api.commitment = (part) async => accepted(part);
+    api.finalPrompt = () async => issued;
+    await start(tester);
+    await tester.pump(const Duration(seconds: 2));
+    api.complete = () async => throw const IdentityNetworkException();
+    final confirmation = controller.confirm();
+    await tester.pump();
+    api.complete = () async => _complete;
+    await tester.pump(const Duration(milliseconds: 500));
+    await confirmation;
+    await tester.pump(const Duration(seconds: 3));
+    controller.finishExercise();
+    await tester.pump(const Duration(milliseconds: 4500));
+    expect(api.calls, isNot(contains('final')));
+    await closePart(tester);
+    expect(acked, [-1, 0]);
+    expect(controller.stage, CaptureStage.finalAction);
+    expect(api.calls.skip(3), ['complete', 'complete', 'part0', 'final']);
+    controller.dispose();
+    await tester.pump();
+  });
+
+  testWidgets('T011 a delayed INITIAL cannot clear a newer Android outage', (
+    tester,
+  ) async {
+    latest = -1;
+    api.commitment = (part) async => accepted(part);
+    api.finalPrompt = () async => issued;
+    await start(tester);
+    final delayed = Completer<_Response>();
+    api.complete = () => delayed.future;
+    final confirmation = controller.confirm();
+    await tester.pump();
+    controller.connectionLost();
+    delayed.complete(_complete);
+    await tester.pump();
+    await confirmation;
+    await tester.pump(const Duration(seconds: 3));
+    controller.finishExercise();
+    await closePart(tester);
+    await controller.connectionRestored();
+    expect(acked, [-1, 0]);
+    expect(api.calls, isNot(contains('final')));
+    await closePart(tester);
+    expect(controller.stage, CaptureStage.finalAction);
+    controller.dispose();
+    await tester.pump();
+  });
+
   testWidgets('T011 outage during start gates FINAL on a later fragment', (
     tester,
   ) async {
@@ -564,6 +619,102 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'T011 stalled FINAL is cancelled and retried before the task deadline',
+    (tester) async {
+      await exercise(tester);
+      await tester.pump(const Duration(seconds: 7));
+      await closePart(tester);
+      for (var i = 0; i < 3; i++) {
+        await tester.pump(const Duration(seconds: 10));
+        await closePart(tester);
+      }
+      // At 40 s the server issues FINAL but the socket never receives a response.
+      final pending = Completer<_Response>();
+      api.finalPrompt = () {
+        api.currentFinal?.whenCancel.then(
+          (_) => pending.completeError(const IdentityNetworkException()),
+        );
+        return pending.future;
+      };
+      controller.finishExercise();
+      await tester.pump();
+      final first = api.currentFinal;
+      api.finalPrompt = () async => issued;
+      await tester.pump(const Duration(milliseconds: 2999));
+      expect(api.calls.where((name) => name == 'final'), hasLength(1));
+      expect(first?.isCancelled, isFalse);
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(first!.isCancelled, isTrue);
+      await tester.pump(const Duration(seconds: 1));
+      expect(api.calls.skipWhile((name) => name != 'final'), [
+        'final',
+        'final',
+      ]);
+      expect(api.currentFinal!.isCancelled, isFalse);
+      expect(controller.stage, CaptureStage.finalAction);
+      expect(api.reasons, isEmpty);
+      controller.dispose();
+      await tester.pump();
+    },
+  );
+
+  testWidgets('T011 stopping cancels FINAL independently of the part POST', (
+    tester,
+  ) async {
+    await exercise(tester);
+    await closePart(tester);
+    final delayed = Completer<_Response>();
+    api.finalPrompt = () => delayed.future;
+    controller.finishExercise();
+    await tester.pump();
+    final part = Completer<_Response>();
+    api.commitment = (_) => part.future;
+    await closePart(tester);
+    expect(api.currentPost!.isCancelled, isFalse);
+    controller.stop('USER_CANCELLED');
+    expect(api.currentFinal!.isCancelled, isTrue);
+    expect(api.currentPost!.isCancelled, isTrue);
+    delayed.complete(issued);
+    part.complete(accepted({'partNumber': 1}));
+    await tester.pump(const Duration(seconds: 5));
+    expect(api.calls.where((name) => name == 'final'), hasLength(1));
+    expect(controller.stopped, isTrue);
+    expect(acked, [-1, 0]);
+    controller.dispose();
+  });
+
+  testWidgets(
+    'T011 reconnect retries a lost FINAL once without a new part or GET',
+    (tester) async {
+      await exercise(tester);
+      await closePart(tester);
+      api.finalPrompt = () async {
+        await api.currentFinal!.whenCancel;
+        throw const IdentityNetworkException();
+      };
+      controller.finishExercise();
+      await tester.pump();
+      final first = api.currentFinal!;
+      controller.connectionLost();
+      await tester.pump();
+      expect(first.isCancelled, isTrue);
+      api.finalPrompt = () async => issued;
+      await tester.pump(const Duration(seconds: 5));
+      expect(api.calls.where((name) => name == 'final'), hasLength(1));
+      await controller.connectionRestored();
+      await tester.pump();
+      expect(controller.stage, CaptureStage.finalAction);
+      await tester.pump(const Duration(seconds: 4));
+      expect(api.calls.skipWhile((name) => name != 'final'), [
+        'final',
+        'final',
+      ]);
+      controller.dispose();
+      await tester.pump();
+    },
+  );
 
   testWidgets('T011 cancels a stalled POST before replaying the same part', (
     tester,

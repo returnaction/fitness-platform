@@ -241,7 +241,8 @@ class CaptureController extends ChangeNotifier {
   }
 
   Future<T> _retry<T>(Future<T> Function() send) async {
-    final result = Completer<T>();
+    final commitments = _commitments!;
+    final result = Completer<({T value, int sentDuring})>();
     Timer? retry;
     _cancelRetry = () {
       if (!result.isCompleted) result.completeError(const CaptureStopped());
@@ -252,15 +253,18 @@ class CaptureController extends ChangeNotifier {
       if (result.isCompleted || !_active()) return;
       final next = Timer(const Duration(seconds: 3), request);
       retry = next;
+      final sentDuring = commitments.outage;
       try {
         final value = await send();
-        if (!result.isCompleted) result.complete(value);
+        if (!result.isCompleted) {
+          result.complete((value: value, sentDuring: sentDuring));
+        }
       } catch (error) {
         if (result.isCompleted) return;
         if (!isTemporaryCaptureError(error)) {
           result.completeError(error);
         } else {
-          _commitments!.connectionLost();
+          commitments.connectionLost();
           if (next.isActive) {
             next.cancel();
             retry = Timer(const Duration(milliseconds: 500), request);
@@ -271,7 +275,9 @@ class CaptureController extends ChangeNotifier {
 
     try {
       unawaited(request());
-      return await result.future;
+      final response = await result.future;
+      await commitments.requestSucceeded(response.sentDuring);
+      return response.value;
     } finally {
       retry?.cancel();
       _cancelRetry = null;

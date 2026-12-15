@@ -33,21 +33,23 @@ class CaptureCommitments {
   bool _sending = false;
   bool _ready = false;
   Timer? _retry;
-  CancelToken? _inFlight;
+  CancelToken? _partInFlight;
   int _retrySeconds = 1;
 
   bool _disconnected = false;
   bool _networkUnavailable = false;
   int _outage = 0;
+  int get outage => _outage;
   int _mustExceed = -1;
   int _accepted = -2;
   bool _waitingForFinal = false;
-  bool _requestingFinal = false;
+  CancelToken? _finalInFlight;
   bool _sentFinal = false;
   Timer? _finalRetry;
 
   void dispose() {
-    _inFlight?.cancel();
+    _partInFlight?.cancel();
+    _finalInFlight?.cancel();
     _retry?.cancel();
     _finalRetry?.cancel();
   }
@@ -97,14 +99,10 @@ class CaptureCommitments {
     late int sentDuring;
     final Duration age;
     final token = CancelToken();
-    _inFlight = token;
-    Timer? timeout;
+    _partInFlight = token;
     try {
       age = await api.commitPart(_id, part, token, () {
         if (!active()) throw const CaptureStopped();
-        // Cancel the actual HTTP request before retrying. The controller
-        // cancels it earlier if any recording deadline is reached.
-        timeout ??= Timer(const Duration(seconds: 3), token.cancel);
         sentAt = now();
         sentDuring = _outage;
       });
@@ -124,18 +122,14 @@ class CaptureCommitments {
       });
       return;
     } finally {
-      timeout?.cancel();
-      _inFlight = null;
+      _partInFlight = null;
     }
     if (!active()) return;
     // Use request time as a conservative local bound. A delayed or repeated
     // response must never grant a new full network timeout.
     lastAcceptedAt = sentAt - age;
     _retrySeconds = 1;
-    // An old HTTP response cannot override a newer Android onLost callback.
-    if (_disconnected && !_networkUnavailable && sentDuring == _outage) {
-      await connectionRestored();
-    }
+    await requestSucceeded(sentDuring);
     if (!active()) return;
     await channel.invokeMethod<void>('ackPart', {
       ...identity,
@@ -149,6 +143,7 @@ class CaptureCommitments {
   void networkLost() {
     _networkUnavailable = true;
     connectionLost();
+    if (_sentFinal) _finalInFlight?.cancel();
   }
 
   void connectionLost() {
@@ -156,9 +151,22 @@ class CaptureCommitments {
     _disconnected = true;
   }
 
+  // A retry of start or INITIAL can establish recovery before the next part.
+  // A response from before a later outage cannot clear its freshness barrier.
+  Future<void> requestSucceeded(int sentDuring) async {
+    if (_disconnected && !_networkUnavailable && sentDuring == _outage) {
+      await connectionRestored();
+    }
+  }
+
   Future<void> connectionRestored() async {
     _networkUnavailable = false;
     if (!_disconnected || !active()) return;
+    if (_sentFinal) {
+      _finalRetry?.cancel();
+      _finalRetry = null;
+      _tryFinal();
+    }
     final outage = _outage;
     try {
       final latest = (await channel.invokeMethod<int>(
@@ -185,18 +193,22 @@ class CaptureCommitments {
       now() - lastAcceptedAt! <= maxAge;
 
   void _tryFinal() {
-    if (!_waitingForFinal || _requestingFinal || _finalRetry != null) return;
+    if (!_waitingForFinal || _networkUnavailable) return;
+    if (_finalInFlight != null || _finalRetry != null) return;
     if (!_sentFinal && !_fresh) return;
     unawaited(_requestFinal());
   }
 
   Future<void> _requestFinal() async {
-    _requestingFinal = true;
+    final token = CancelToken();
+    _finalInFlight = token;
     final requestedAfter = _accepted;
     try {
-      final prompt = await api.finalPrompt(_id, () {
+      final prompt = await api.finalPrompt(_id, token, () {
         // Signing and session refresh can outlive the freshness window.
-        if (!active() || (!_sentFinal && !_fresh)) return false;
+        if (!active() || _networkUnavailable || (!_sentFinal && !_fresh)) {
+          return false;
+        }
         _sentFinal = true;
         return true;
       });
@@ -214,6 +226,7 @@ class CaptureCommitments {
         // The server might already have issued FINAL. Repeat that operation
         // without waiting for another part or issuing a separate GET.
         if (!_sentFinal) connectionLost();
+        if (_networkUnavailable) return;
         _finalRetry = Timer(const Duration(seconds: 1), () {
           _finalRetry = null;
           _tryFinal();
@@ -222,7 +235,7 @@ class CaptureCommitments {
         onFailure(error);
       }
     } finally {
-      _requestingFinal = false;
+      _finalInFlight = null;
       if (active()) _tryFinal();
     }
   }
