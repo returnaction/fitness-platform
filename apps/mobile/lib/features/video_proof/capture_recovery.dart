@@ -283,7 +283,11 @@ class CaptureRecovery extends ChangeNotifier {
       bool permanent = false;
       try {
         state = await api.finish(id, saved, canSend);
-        if (state == 'UPLOAD_STARTED' || state == 'COMPLETED') {
+        if (state == 'COMPLETED') {
+          await _deleteParts(api, id);
+          return _accepted(state);
+        }
+        if (state == 'UPLOAD_STARTED') {
           return _accepted(state);
         }
       } on Exception catch (error) {
@@ -371,6 +375,7 @@ class CaptureRecovery extends ChangeNotifier {
         blockStart: true,
       );
     }
+    if (status.state == 'COMPLETED') await _deleteParts(api, id);
     if (status.state == 'SEALED') return waiting;
     if (status.state == 'AUTHORIZED') return unknown;
     return _accepted(status.state);

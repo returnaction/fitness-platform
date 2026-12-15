@@ -77,6 +77,7 @@ class VideoDeliveryTest {
     private class Gateway : UploadApi {
         val requests = mutableListOf<List<Int>>()
         val receipts = mutableListOf<Map<Int, String?>>()
+        var urlsUnavailable = false
         var urlsLimit = 5
         var confirmLimit = 5
         var reads = 0
@@ -85,6 +86,7 @@ class VideoDeliveryTest {
 
         override fun urls(numbers: List<Int>): UploadBatch {
             requests.add(numbers)
+            if (urlsUnavailable) throw java.io.IOException()
             if (numbers.size > urlsLimit) throw BatchRejected()
             val (confirmed, pending) = numbers.partition(alreadyConfirmed)
             return UploadBatch(pending.map { UploadLink(it, "", emptyMap()) }, confirmed)
@@ -150,6 +152,61 @@ class VideoDeliveryTest {
         api.verdict = { Receipt.CONFIRMED }
         assertTrue(delivery.run(3, false))
         assertNull(queue.description(12))
+    }
+
+    @Test
+    fun unavailableSigningServiceGetsOneRequestPerPass() {
+        val api = Gateway().apply { urlsUnavailable = true }
+        val journal = DeliveryJournal(queue, 21)
+        val delivery = VideoDelivery(api, journal, 5, { true }, { error("No link") }, {})
+        assertFalse(delivery.run(3, true))
+        assertEquals(List(4) { listOf(-1, 0, 1, 2, 3) }, api.requests)
+        assertTrue(journal.uncertain.isEmpty())
+        assertEquals(21, journal.pending.size)
+    }
+
+    @Test
+    fun slowPutLeavesSlotsForNextBatchAndDoesNotDelayReadyReceipts() {
+        val journal = DeliveryJournal(queue, 21)
+        journal.pending.removeAll { it < 10 }
+        val api = Gateway()
+        val release = CountDownLatch(1)
+        val ready = mutableSetOf<Int>()
+        api.verdict = { number ->
+            ready.add(number)
+            if (ready.containsAll(listOf(10, 11, 13, 14, 15, 16, 17, 18, 19))) release.countDown()
+            Receipt.CONFIRMED
+        }
+        val calls = ConcurrentLinkedQueue<Int>()
+        val delivery = VideoDelivery(api, journal, 5, { true }, { link ->
+            calls.add(link.number)
+            if (link.number == 12) check(release.await(5, TimeUnit.SECONDS))
+            "v${link.number}"
+        })
+        assertTrue(delivery.run(3, false))
+        assertEquals((10..19).toList(), calls.sorted())
+        assertEquals(mapOf(12 to "v12"), api.receipts.last())
+        assertTrue(DeliveryJournal(queue, 21).pending.isEmpty())
+    }
+
+    @Test
+    fun timedOutConfirmationDoesNotBlockLaterPartsOrAllowAnotherPut() {
+        val api = Gateway()
+        val journal = DeliveryJournal(queue, 21)
+        journal.pending.removeAll { it < 10 }
+        api.verdict = { if (it == 12) throw java.io.IOException("504") else Receipt.CONFIRMED }
+        val calls = ConcurrentLinkedQueue<Int>()
+        val delivery = VideoDelivery(api, journal, 5, { true }, {
+            calls.add(it.number)
+            "v${it.number}"
+        }, {})
+        assertFalse(delivery.run(3, true))
+        assertEquals((10..19).toList(), calls.sorted())
+        val saved = DeliveryJournal(queue, 21)
+        assertEquals((10..14).toSet(), saved.pending)
+        assertEquals(saved.pending.associateWith { "v$it" }, saved.uncertain)
+        api.verdict = { Receipt.CONFIRMED }
+        assertTrue(VideoDelivery(api, saved, 5, { true }, { error("Repeated PUT") }).run(3, false))
     }
 
     @Test

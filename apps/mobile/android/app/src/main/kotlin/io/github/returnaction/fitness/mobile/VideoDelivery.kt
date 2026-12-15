@@ -1,7 +1,10 @@
 package io.github.returnaction.fitness.mobile
 
 import java.io.IOException
+import java.util.concurrent.ExecutorCompletionService
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 internal class UploadLink(val number: Int, val url: String, val headers: Map<String, String>)
 internal class UploadBatch(val links: List<UploadLink>, val confirmed: List<Int>)
@@ -62,37 +65,8 @@ internal class VideoDelivery(
                 if (journal.pending.isEmpty()) return true
                 if (!active()) throw UploadPaused()
                 if (delay > 0) sleep(delay)
-                try {
-                    // Verify only the numbers already uncertain at the beginning of this pass.
-                    confirm(journal.uncertain.keys.toList())
-                    val fresh = journal.pending.filterNot(journal.uncertain::containsKey)
-                    batches(fresh) { numbers ->
-                        val batch = api.urls(numbers)
-                        if (!active()) throw UploadPaused()
-                        val returned = batch.confirmed + batch.links.map { it.number }
-                        require(returned.sorted() == numbers.sorted())
-                        batch.confirmed.forEach(journal::confirmed)
-                        batch.links.forEach { journal.uncertain[it.number] = null }
-                        journal.save() // crash or lost response requires reconciliation, never a blind second PUT
-                        val futures = batch.links.associate { link ->
-                            link.number to executor.submit<String?> {
-                                if (!active()) return@submit null
-                                try {
-                                    put(link)
-                                } catch (_: IOException) {
-                                    null
-                                } catch (_: IncompleteCapture) {
-                                    null
-                                }
-                            }
-                        }
-                        futures.forEach { (number, version) -> journal.uncertain[number] = version.get() }
-                        journal.save()
-                        confirm(futures.keys.toList())
-                    }
-                } catch (_: IOException) {
-                    // Retry transient Gateway failures. The encrypted journal retains every disputed number.
-                }
+                confirm(journal.uncertain.keys.toList())
+                sendPending(executor, parallelism)
             }
             return journal.pending.isEmpty()
         } finally {
@@ -100,8 +74,72 @@ internal class VideoDelivery(
         }
     }
 
+    // Only the coordinator writes the journal. A delayed PUT occupies one slot, not the whole batch.
+    private fun sendPending(executor: ExecutorService, parallelism: Int) {
+        val completed = ExecutorCompletionService<Pair<Int, String?>>(executor)
+        var inFlight = 0
+
+        fun collect() {
+            val ready = mutableListOf<Int>()
+            while (inFlight > 0) {
+                if (!active()) throw UploadPaused()
+                // Group fast responses, but release ready parts if the next response stalls.
+                val result = completed.poll(250, TimeUnit.MILLISECONDS) ?: break
+                val (number, version) = result.get()
+                journal.uncertain[number] = version
+                ready.add(number)
+                inFlight--
+            }
+            if (ready.isNotEmpty()) {
+                journal.save()
+                confirm(ready.sorted())
+            }
+        }
+
+        val fresh = journal.pending.filterNot(journal.uncertain::containsKey)
+        batches(fresh) { numbers ->
+            val batch = try {
+                api.urls(numbers)
+            } catch (_: IOException) {
+                // Do not request dozens of later batches if the signing service is unavailable.
+                while (inFlight > 0) collect()
+                return
+            }
+            if (!active()) throw UploadPaused()
+            val returned = batch.confirmed + batch.links.map { it.number }
+            require(returned.sorted() == numbers.sorted())
+            batch.confirmed.forEach(journal::confirmed)
+            batch.links.forEach { journal.uncertain[it.number] = null }
+            journal.save() // No blind second PUT after a crash.
+            for (link in batch.links) {
+                completed.submit { link.number to upload(link) }
+                inFlight++
+            }
+            do {
+                collect()
+            } while (inFlight >= parallelism)
+        }
+        while (inFlight > 0) collect()
+    }
+
+    private fun upload(link: UploadLink): String? {
+        if (!active()) return null
+        return try {
+            put(link)
+        } catch (_: IOException) {
+            null
+        } catch (_: IncompleteCapture) {
+            null
+        }
+    }
+
     private fun confirm(numbers: List<Int>) = batches(numbers) { batch ->
-        val results = api.confirm(batch.associateWith(journal.uncertain::get))
+        val results = try {
+            api.confirm(batch.associateWith(journal.uncertain::get))
+        } catch (_: IOException) {
+            // Keep this batch uncertain. Other numbers can still be uploaded and confirmed.
+            return@batches
+        }
         if (!active()) throw UploadPaused()
         require(results.keys == batch.toSet())
         results.forEach { (number, state) ->
@@ -116,7 +154,7 @@ internal class VideoDelivery(
         journal.save()
     }
 
-    private fun batches(numbers: List<Int>, request: (List<Int>) -> Unit) {
+    private inline fun batches(numbers: List<Int>, request: (List<Int>) -> Unit) {
         var offset = 0
         var resized = false
         while (offset < numbers.size) {

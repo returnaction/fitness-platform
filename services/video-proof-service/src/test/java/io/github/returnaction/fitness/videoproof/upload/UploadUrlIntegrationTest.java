@@ -49,6 +49,7 @@ import java.util.Queue;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -459,6 +460,38 @@ class UploadUrlIntegrationTest {
         JsonNode retry = ok(post("{\"partNumbers\":[-1,0,1,2,3]}"));
         assertThat(retry.get("alreadyConfirmedPartNumbers").toString()).isEqualTo("[-1,3]");
         assertThat(retry.get("uploads").size()).isEqualTo(3);
+    }
+
+    @Test
+    void confirmsReadyPartsWithinOneBudgetAndRetriesOnlyTheSlowPart() throws Exception {
+        CountDownLatch started = new CountDownLatch(5);
+        CountDownLatch release = new CountDownLatch(1);
+        when(verification()).thenAnswer(call -> {
+            int number = call.getArgument(1);
+            started.countDown();
+            assertThat(started.await(3, TimeUnit.SECONDS)).isTrue();
+            if (number == 0) {
+                release.await(12, TimeUnit.SECONDS);
+            }
+            return confirmed(number);
+        });
+        try {
+            long start = System.nanoTime();
+            JsonNode response = ok(confirm(FIRST_FIVE));
+            assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(7));
+            assertThat(response.at("/results/1/status").asString()).isEqualTo("VERIFYING");
+            assertThat(response.get("confirmedParts").asInt()).isEqualTo(4);
+            assertThat(response.get("confirmedBytes").asLong()).isEqualTo(405);
+            assertThat(storedParts()).isEqualTo(4);
+        } finally {
+            release.countDown();
+        }
+        // У повторной партии осталась только одна проверка S3.
+        clearInvocations(verifier);
+        assertThat(ok(confirm(FIRST_FIVE)).get("confirmedBytes").asLong()).isEqualTo(505);
+        org.mockito.Mockito.verify(verifier).verify(eq(submission), eq(0), nullable(String.class),
+            anyLong(), any(byte[].class), eq(NOW.minusSeconds(1)), eq(DEADLINE));
+        org.mockito.Mockito.verifyNoMoreInteractions(verifier);
     }
 
     @Test

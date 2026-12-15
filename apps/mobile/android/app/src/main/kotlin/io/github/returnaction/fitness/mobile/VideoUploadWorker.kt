@@ -72,7 +72,18 @@ class VideoUploadWorker(context: Context, parameters: WorkerParameters) : Worker
         val origin = CaptureFiles.origins(applicationContext, current.owner)
             .firstOrNull { it["attemptId"] == attempt } ?: return Result.success()
         val files = CaptureFiles(applicationContext, origin + ("accountId" to current.owner))
-        val queue = files.open(UUID.fromString(attempt))
+        val id = UUID.fromString(attempt)
+        return files.withDelivery(id) { queue ->
+            deliver(current, origin, queue) { files.delete(id) }
+        } ?: Result.success()
+    }
+
+    private fun deliver(
+        current: Session,
+        origin: Map<String, String>,
+        queue: CapturePartQueue,
+        onComplete: () -> Unit,
+    ): Result {
         return queue.readRecord("submission") {
             val submission = UUID.fromString(readUTF())
             val limit = readInt()
@@ -99,8 +110,12 @@ class VideoUploadWorker(context: Context, parameters: WorkerParameters) : Worker
             try {
                 timer.schedule(Runnable { connections.cancel() }, deadline - SystemClock.elapsedRealtime(), TimeUnit.MILLISECONDS)
                 val parallelism = applicationContext.resources.getInteger(R.integer.parallel_video_uploads)
-                if (delivery.run(parallelism, runAttemptCount == 0) || !active()) Result.success() else Result.retry()
+                val complete = delivery.run(parallelism, runAttemptCount == 0)
+                // Every number including init has a server receipt. Timeout or pause alone never cleans up.
+                if (complete && active()) onComplete()
+                if (complete || !active()) Result.success() else Result.retry()
             } finally {
+                connections.cancel()
                 running = null
                 timer.shutdownNow()
             }

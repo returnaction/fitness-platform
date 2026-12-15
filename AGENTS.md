@@ -214,8 +214,20 @@ server does not make separate servers fault tolerant.
 
 ## How to Work
 
-- If a project check requires Docker and Docker Desktop is stopped, start it
-  without asking the user. Wait until `docker info` succeeds, then run the check.
+- Before Testcontainers checks, run `docker info --format '{{.ServerVersion}}'`
+  in the same execution environment as Maven. If Docker Desktop is stopped,
+  start it without asking and wait for readiness. An access denial on the
+  Docker named pipe is a permissions issue. Restarting Docker will not grant
+  access. Use an authorized local runner with Docker when available. Never
+  open the Docker API over TCP, change pipe permissions or disable isolation.
+- When the runner cannot use Docker, continue independent checks. For tests
+  that only need PostgreSQL, use a disposable loopback cluster matching the
+  test image major version, with temporary credentials and a fresh database
+  per test class. Adapt only the test datasource and Liquibase wiring in an
+  isolated copy, preserve assertions, stop and remove the cluster afterwards.
+  Never commit the temporary wiring or connect to a developer database.
+  Report this once as a PostgreSQL run. Keep genuine container-specific checks
+  open until run with Testcontainers.
 - Before changing deployment files or preparing a release, read
   [the deployment guide](deployment/README.md). Follow its existing-service
   and new-service checklists, and update it when the deployment mechanism changes.

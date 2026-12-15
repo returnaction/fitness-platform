@@ -223,13 +223,19 @@ class _Api extends Fake implements IdentityApiClient {
         'serverTime': statusTime,
         'taskDeadlineAt': _deadline,
         'startedAt': state == 'AUTHORIZED' ? null : _opened,
-        'finishedAt': state == 'FAILED' || state == 'ABORTED'
+        'finishedAt':
+            state == 'FAILED' || state == 'ABORTED' || state == 'COMPLETED'
             ? statusTime
             : null,
         'sealedAt': state == 'SEALED' || previouslySealed ? statusTime : null,
         'lastAcceptedPartNumber': state == 'SEALED' || previouslySealed
             ? 1
             : lastAccepted,
+        if (state == 'COMPLETED' || state == 'UPLOAD_STARTED') ...{
+          'submissionId': _key,
+          'submissionStatus': state == 'COMPLETED' ? 'UPLOADED' : 'UPLOADING',
+          'uploadDeadlineAt': _deadline,
+        },
         if (state == 'SEALED') 'authorizationRecoveryBlocked': false,
         if (state == 'FAILED') 'failureCode': failure,
       },
@@ -370,6 +376,7 @@ void main() {
           acked.add(next++);
         case 'deleteParts':
           deleted++;
+          interrupted.remove(call.arguments['attemptId']);
         default:
           throw StateError(call.method);
       }
@@ -688,6 +695,28 @@ void main() {
     expect(controller.notice, CaptureRecovery.waiting);
     expect(deleted, 0);
     controller.dispose();
+  });
+
+  testWidgets('T014 completed upload leaves recovery after one status read', (
+    tester,
+  ) async {
+    interrupted = [_attempt];
+    api.previouslySealed = true;
+    api.state = 'UPLOAD_STARTED';
+    await recovery.checkStoredAttempts(auth, api, 'test-owner');
+    expect(deleted, 0);
+    api.state = 'COMPLETED';
+    final notice = await recovery.checkStoredAttempts(
+      auth,
+      api,
+      'test-owner',
+      taskId: _task,
+    );
+    expect(notice?.message, 'Video uploaded.');
+    expect(deleted, 1);
+    await recovery.checkStoredAttempts(auth, api, 'test-owner');
+    expect(signedReads, 2);
+    expect(interrupted, isEmpty);
   });
 
   testWidgets('T012 Retry-After cannot outlive network deadline', (

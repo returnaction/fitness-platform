@@ -88,6 +88,7 @@ video-proof:
       batch-size: ${VIDEO_PROOF_AUTHORIZATION_RECOVERY_BATCH_SIZE}
 
   upload:
+    verification-timeout: 5s
     max-parts-per-request: ${VIDEO_PROOF_MAX_PARTS_PER_REQUEST}
 
   s3:

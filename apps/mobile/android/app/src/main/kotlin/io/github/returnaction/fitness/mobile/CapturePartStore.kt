@@ -56,6 +56,10 @@ internal class CaptureFiles(context: Context, args: Map<*, *>) {
     private val root = File(ownerDirectory(context, owner), scope)
 
     companion object {
+        // Flutter can observe COMPLETED or FAILED while the Worker is publishing its last journal.
+        private val delivering = mutableSetOf<File>()
+        private val deleteAfterDelivery = mutableSetOf<File>()
+
         private fun ownerDirectory(context: Context, owner: String): File {
             val id = CaptureCommitment.base64.encode(CaptureCommitment.hash(owner.toByteArray()))
             return File(context.noBackupFilesDir, "capture-v1/$id")
@@ -119,8 +123,28 @@ internal class CaptureFiles(context: Context, args: Map<*, *>) {
             DeviceRegistrationKeys.android.signCapture(owner, registration, bytes)
         }
 
-    fun delete(attempt: UUID) = synchronized(keys) {
+    fun <T> withDelivery(attempt: UUID, run: (CapturePartQueue) -> T): T? {
         val directory = File(root, attempt.toString())
+        synchronized(keys) {
+            if (!directory.exists()) return null
+            check(delivering.add(directory))
+        }
+        try {
+            return run(open(directory))
+        } finally {
+            synchronized(keys) {
+                delivering.remove(directory)
+                if (deleteAfterDelivery.remove(directory)) delete(attempt)
+            }
+        }
+    }
+
+    fun delete(attempt: UUID): Unit = synchronized(keys) {
+        val directory = File(root, attempt.toString())
+        if (directory in delivering) {
+            deleteAfterDelivery.add(directory)
+            return
+        }
         keys.deleteEntry(alias(directory))
         check(directory.deleteRecursively())
     }

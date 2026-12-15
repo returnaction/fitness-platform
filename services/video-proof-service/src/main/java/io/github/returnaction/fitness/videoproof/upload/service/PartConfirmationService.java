@@ -11,11 +11,20 @@ import io.github.returnaction.fitness.videoproof.upload.repository.UploadUrlRepo
 import io.github.returnaction.fitness.videoproof.upload.repository.projection.ConfirmationRow;
 import io.github.returnaction.fitness.videoproof.upload.repository.projection.UploadPartRow;
 import io.github.returnaction.fitness.videoproof.upload.service.PartVerifier.Verification;
+import jakarta.annotation.PreDestroy;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -29,6 +38,13 @@ public class PartConfirmationService {
     private final UploadProperties uploadProperties;
     private final PartVerifier partVerifier;
     private final PartConfirmationTransactions transactions;
+
+    private final ExecutorService storageChecks = Executors.newVirtualThreadPerTaskExecutor();
+
+    @PreDestroy
+    void stopChecks() {
+        storageChecks.shutdownNow();
+    }
 
     /** Отказ по сроку или целостности возвращаем только после фиксации FAILED. */
     public ConfirmPartsResponse confirm(UUID userId, UUID submissionId, UUID deviceId, String signature,
@@ -76,14 +92,43 @@ public class PartConfirmationService {
         if (parts.size() != numbers.size()) {
             throw new CaptureException("invalid_request");
         }
-        Map<Integer, Verification> checks = new LinkedHashMap<>();
+        List<Callable<Verification>> checks = new ArrayList<>();
+        Instant start = row.getUploadStartedAt();
+        Instant deadline = row.getUploadDeadlineAt();
         for (UploadPartRow part : parts) {
-            int number = part.getPartNumber();
-            Verification check = part.isConfirmed() ? new Verification(PartVerifier.Status.CONFIRMED)
-                : partVerifier.verify(submissionId, number, hints.get(number), part.getSizeBytes(),
-                    part.getSha256(), row.getUploadStartedAt(), row.getUploadDeadlineAt());
-            checks.put(number, check);
+            if (!part.isConfirmed()) {
+                int number = part.getPartNumber();
+                long size = part.getSizeBytes();
+                byte[] hash = part.getSha256();
+                checks.add(() -> partVerifier.verify(submissionId, number, hints.get(number), size, hash, start, deadline));
+            }
         }
-        return checks;
+        return verifyBatch(parts, checks);
+    }
+
+    /** Один таймаут на всю партию. invokeAll отменяет только незавершённые проверки и сохраняет порядок. */
+    private Map<Integer, Verification> verifyBatch(List<UploadPartRow> parts, List<Callable<Verification>> checks) {
+        try {
+            List<Future<Verification>> results = storageChecks.invokeAll(checks,
+                uploadProperties.verificationTimeout().toMillis(), TimeUnit.MILLISECONDS);
+            Map<Integer, Verification> verified = new LinkedHashMap<>();
+            int next = 0;
+            for (UploadPartRow part : parts) {
+                Verification result;
+                if (part.isConfirmed()) {
+                    result = new Verification(PartVerifier.Status.CONFIRMED);
+                } else {
+                    Future<Verification> check = results.get(next++);
+                    result = check.isCancelled() ? new Verification(PartVerifier.Status.VERIFYING) : check.get();
+                }
+                verified.put(part.getPartNumber(), result);
+            }
+            return verified;
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new CaptureException("service_unavailable");
+        } catch (ExecutionException failed) {
+            throw new IllegalStateException("Ошибка проверки части в хранилище", failed.getCause());
+        }
     }
 }
