@@ -1,6 +1,7 @@
 package io.github.returnaction.fitness.videoproof.preparation;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -30,6 +31,7 @@ import java.net.http.HttpResponse;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Queue;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -143,6 +145,22 @@ class TaskPreparationIntegrationTest {
         verifyNoMoreInteractions(challengeAccessClient);
     }
 
+    /** После потери PREVIEW повтор учитывает утрату права участия за время между запросами. */
+    @Test
+    void retriesLostPreviewAgainstFreshAccessWithoutCreatingAnAttempt() throws Exception {
+        CheckTaskAccessResponse denied = CheckTaskAccessResponse.newBuilder()
+            .setDecision(TaskAccessDecision.UNAVAILABLE).setServerTime(timestamp(NOW.plusSeconds(1))).build();
+        when(challengeAccessClient.checkTaskAccess(userId, taskId, BUDGET_END)).thenReturn(allowed(NOW), denied);
+
+        assertThat(prepare(userId, 200)).isEqualTo(response("PREVIEW", NOW).put("maxDurationSeconds", 420));
+        verifySingleCheck();
+        clearInvocations(challengeAccessClient);
+        assertError(409, "task_unavailable");
+        verifySingleCheck();
+        assertThat(jdbc.queryForObject("select count(*) from video_capture_attempts where task_id = ?",
+            Long.class, taskId)).isZero();
+    }
+
     @ParameterizedTest
     @CsvSource({"UNAVAILABLE,task_unavailable", "DEADLINE_PASSED,task_deadline_passed"})
     void reportsAccessDecision(TaskAccessDecision decision, String code) throws Exception {
@@ -220,11 +238,14 @@ class TaskPreparationIntegrationTest {
     @Test
     void resumesAfterDayEndUntilExactUploadDeadlineThenWaitsForProof() throws Exception {
         UUID attempt = beginSubmission();
+        Instant afterDayEnd = DAY_END.plusSeconds(1);
         Instant before = UPLOAD_END.minusNanos(1000);
-        when(clock.instant()).thenReturn(before, UPLOAD_END, UPLOAD_END.plusSeconds(1));
-        assertThat(prepare(userId, 200)).isEqualTo(response("RESUME_UPLOAD", before)
-            .put("attemptId", attempt.toString())
-            .put("uploadDeadlineAt", UPLOAD_END.toString()));
+        when(clock.instant()).thenReturn(afterDayEnd, before, UPLOAD_END, UPLOAD_END.plusSeconds(1));
+        for (Instant checkedAt : List.of(afterDayEnd, before)) {
+            assertThat(prepare(userId, 200)).isEqualTo(response("RESUME_UPLOAD", checkedAt)
+                .put("attemptId", attempt.toString())
+                .put("uploadDeadlineAt", UPLOAD_END.toString()));
+        }
         assertThat(prepare(userId, 200)).isEqualTo(response("VERIFYING", UPLOAD_END));
         assertThat(prepare(userId, 200)).isEqualTo(response("VERIFYING", UPLOAD_END.plusSeconds(1)));
         verifyNoInteractions(challengeAccessClient);

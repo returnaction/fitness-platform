@@ -946,28 +946,102 @@ void main() {
       ]);
     });
 
-    testWidgets('T009 permission denial, settings and explicit retry', (
+    testWidgets('T009 T017 permission denial, settings and explicit retry', (
       tester,
     ) async {
       final calls = <String>[];
       messenger.setMockMethodCallHandler(permissions, (call) async {
         calls.add(call.method);
-        return call.method == 'request' ? calls.length > 1 : null;
+        return call.method == 'request' ? granted : null;
       });
+      granted = false;
       await open(tester);
       await tester.tap(start);
       await tester.pumpAndSettle();
       expect(durations, isEmpty);
+      expect(
+        find.text('Camera and microphone access is required.'),
+        findsOneWidget,
+      );
       final settings = find.text('Open settings');
       await tester.ensureVisible(settings);
       await tester.tap(settings);
       await tester.pumpAndSettle();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      granted = true;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(calls, ['request', 'openSettings']);
       expect(gateway.requests, hasLength(1));
+      expect(durations, isEmpty);
       await tester.ensureVisible(start);
+      await tester.tap(start);
       await tester.tap(start);
       await tester.pumpAndSettle();
       expect(calls, ['request', 'openSettings', 'request']);
+      final path = '/api/v1/video-proof/tasks/$taskId/preparation';
+      expect(gateway.requests.map((r) => r.path), [path, path, issue, devices]);
+      expect(durations, [600]);
       expect(preview, findsOneWidget);
+    });
+
+    testWidgets('T017 identical push-ups keep distinct recording commands', (
+      tester,
+    ) async {
+      final duel = data.items[1].tasks.single.taskId;
+      final group = data.items.first.tasks.first.taskId;
+      taskId = duel;
+      await open(tester);
+      for (final (selected, title, reps) in [
+        (duel, 'Duel with Anna', 20),
+        (group, 'Evening group', 10),
+      ]) {
+        if (selected == group) {
+          taskId = group;
+          await tester.tap(find.text('Open'));
+          await tester.pumpAndSettle();
+        }
+        expect(find.text('Goal: $reps reps'), findsOneWidget);
+        await tester.ensureVisible(start);
+        await tester.tap(start);
+        await tester.pumpAndSettle();
+        expect(find.text(title), findsOneWidget);
+        expect(find.text('Push-ups · $reps reps'), findsOneWidget);
+        // A competing recording for this task must not block the other one.
+        gateway.rejectedCapture = failure(409, 'capture_already_active');
+        await tester.ensureVisible(preview);
+        await tester.tap(preview);
+        await tester.pumpAndSettle();
+        expect(
+          find.text('A recording is already active for this task.'),
+          findsOneWidget,
+        );
+        expectPrivate(gateway.requests.last.data, {
+          'taskId': selected,
+          'deviceId': device,
+        });
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+      }
+      const create = '/api/v1/video-proof/capture-attempts';
+      expect(gateway.requests.map((r) => r.path), [
+        '/api/v1/video-proof/tasks/$duel/preparation',
+        issue,
+        devices,
+        create,
+        '/api/v1/video-proof/tasks/$group/preparation',
+        create,
+      ]);
+      final commands = gateway.requests.where((r) => r.path == create);
+      expect(commands.map((r) => r.method), ['POST', 'POST']);
+      expect(
+        commands
+            .map((r) => r.headers['Idempotency-Key'])
+            .whereType<String>()
+            .toSet(),
+        hasLength(2),
+      );
+      expect(disposed, hasLength(2));
     });
 
     testWidgets('T009 no preview if task removed during registration', (
@@ -1979,6 +2053,56 @@ void main() {
         },
       );
     }
+
+    testWidgets('T017 same task, previous player replies after new preview', (
+      tester,
+    ) async {
+      final previous = Completer<ResponseBody>();
+      gateway.preparation = () => previous.future;
+      final result = action('UPLOADED');
+      await open(tester);
+      await tester.tap(start);
+      await tester.pumpAndSettle();
+      expect(find.text('Preparing task…'), findsOneWidget);
+      expect(
+        gateway.requests.single.path,
+        '/api/v1/video-proof/tasks/$taskId/preparation',
+      );
+
+      final switching = switchTo('vera');
+      await tester.pumpAndSettle();
+      await switching;
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      data = MyTasksResponse.fromJson(fixture('vera'));
+      expect(data.items.first.tasks.first.taskId, taskId);
+      tasks.value = AsyncSnapshot.withData(ConnectionState.done, data);
+      gateway.preparation = () => action('PREVIEW');
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(start);
+      await tester.tap(start);
+      await tester.pumpAndSettle();
+      expect(preview, findsOneWidget);
+      expectPrivate(
+        gateway.requests
+            .where((r) => r.path.endsWith('/preparation'))
+            .map((r) => r.headers['Authorization']),
+        ['Bearer ${token('boris')}', 'Bearer ${token('vera')}'],
+      );
+      previous.complete(result);
+      await tester.pumpAndSettle();
+      expect(durations, [600]);
+      expect(generated, [('vera', id)]);
+      expect(gateway.posts, hasLength(1));
+      expect(permissionCalls, 1);
+      expect(preview, findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(start, findsOneWidget);
+      expect(find.text('Фрагменты загружены'), findsNothing);
+      expect(find.textContaining('Could not prepare'), findsNothing);
+    });
 
     testWidgets('session changes while Android permission is pending', (
       tester,

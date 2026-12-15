@@ -72,14 +72,19 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestComponent;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.scheduling.config.FixedDelayTask;
 import org.springframework.scheduling.config.ScheduledTaskHolder;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.TestContext;
+import org.springframework.test.context.TestContextManager;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -554,6 +559,59 @@ class UploadUrlIntegrationTest {
             .isEqualTo(4L);
         assertThat(jdbc.queryForObject("select state from video_capture_attempts where id=?", String.class, attempt))
             .isEqualTo("COMPLETED");
+    }
+
+    /** Отдельный контекст и пул соединений на той же одноразовой PostgreSQL. */
+    @TestPropertySource(properties = "spring.application.name=video-proof-second")
+    static class SecondInstance extends UploadUrlIntegrationTest {}
+
+    /** Второй планировщик не дублирует сверку, а клиент может завершить передачу во время ожидания S3. */
+    @Test
+    void clientCompletesWhileAnotherInstanceIsCheckingTheLastPart() throws Exception {
+        TestContext second = new TestContextManager(SecondInstance.class).getTestContext();
+        try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
+            ApplicationContext context = second.getApplicationContext();
+            assertThat(context.getBean(JdbcTemplate.class).getDataSource()).isNotSameAs(jdbc.getDataSource());
+            when(context.getBean(Clock.class).instant()).thenReturn(DEADLINE);
+            PartVerifier otherVerifier = context.getBean(PartVerifier.class);
+            CountDownLatch checking = new CountDownLatch(1);
+            CountDownLatch uploaded = new CountDownLatch(1);
+            CountDownLatch checked = new CountDownLatch(1);
+            when(otherVerifier.verify(eq(submission), eq(4), nullable(String.class), eq(104L), any(byte[].class),
+                eq(NOW.minusSeconds(1)), eq(DEADLINE))).thenAnswer(call -> {
+                    checking.countDown();
+                    if (uploaded.await(8, TimeUnit.SECONDS)) {
+                        checked.countDown();
+                    }
+                    return confirmed(4);
+                });
+            when(verification()).thenAnswer(call -> confirmed(call.getArgument(1)));
+            ok(confirm(FIRST_FIVE));
+            clearInvocations(verifier);
+            when(clock.instant()).thenReturn(DEADLINE);
+            deadlineJob.expire();
+            Future<?> background = worker.submit(context.getBean(UploadVerificationJob.class)::verify);
+            try {
+                assertThat(checking.await(8, TimeUnit.SECONDS)).isTrue();
+                verificationJob.verify();
+                verifyNoInteractions(verifier);
+                assertThat(nextVerification()).isEqualTo(DEADLINE.plusSeconds(30));
+                assertThat(ok(confirm(LAST)).get("status").asString()).isEqualTo("UPLOADED");
+            } finally {
+                uploaded.countDown();
+            }
+            background.get(10, TimeUnit.SECONDS);
+            assertThat(checked.getCount()).isZero();
+            assertThat(nextVerification()).isNull();
+            assertThat(storedParts()).isEqualTo(6);
+            assertThat(read().get("confirmedBytes").asLong()).isEqualTo(609);
+            assertThat(jdbc.queryForObject("""
+                select count(*) from video_submissions s join video_capture_attempts a on a.id=s.capture_attempt_id
+                 where s.id=? and s.state='UPLOADED' and s.version=4 and a.state='COMPLETED' and a.version=11
+                """, Integer.class, submission)).isOne();
+        } finally {
+            second.markApplicationContextDirty(DirtiesContext.HierarchyMode.CURRENT_LEVEL);
+        }
     }
 
     @Test

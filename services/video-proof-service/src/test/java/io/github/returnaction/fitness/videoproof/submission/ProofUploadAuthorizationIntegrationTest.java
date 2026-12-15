@@ -49,6 +49,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -65,15 +66,20 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestComponent;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.scheduling.config.FixedDelayTask;
 import org.springframework.scheduling.config.ScheduledTaskHolder;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.TestContext;
+import org.springframework.test.context.TestContextManager;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.junit.jupiter.Container;
@@ -405,6 +411,81 @@ class ProofUploadAuthorizationIntegrationTest {
         job.recover();
         assertThat(service.current(attempt).submissionId()).isEqualTo(attempt.pendingSubmissionId());
         assertThat(submissions()).isOne();
+    }
+
+    /** Второй планировщик использует отдельный контекст, клиент Challenge и пул подключений. */
+    @TestPropertySource(properties = "spring.application.name=video-proof-second")
+    static class SecondInstance extends ProofUploadAuthorizationIntegrationTest {}
+
+    /** После отката при commit только один из двух планировщиков восстанавливает прежнее разрешение. */
+    @Test
+    void anotherInstanceRecoversOriginalGrantAfterDeferredCommitFailure() throws Exception {
+        when(clock.instant()).thenReturn(STARTED);
+        doReturn(success).when(challenge).beginProofUpload(request, null);
+        failCommitAfterBothWrites();
+        assertThat(submissions()).isZero();
+        assertThat(service.current(attempt).state()).isEqualTo(SEALED);
+
+        TestContext second = new TestContextManager(SecondInstance.class).getTestContext();
+        try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
+            ApplicationContext context = second.getApplicationContext();
+            assertThat(context.getBean(JdbcTemplate.class).getDataSource()).isNotSameAs(jdbc.getDataSource());
+            when(context.getBean(Clock.class).instant()).thenReturn(FIRST_RETRY);
+            when(clock.instant()).thenReturn(FIRST_RETRY);
+            ChallengeAccessClient otherClient = context.getBean(ChallengeAccessClient.class);
+            CountDownLatch retryStarted = new CountDownLatch(1);
+            CountDownLatch release = new CountDownLatch(1);
+            doAnswer(call -> {
+                assertThat(isActualTransactionActive()).isFalse();
+                retryStarted.countDown();
+                assertThat(release.await(10, TimeUnit.SECONDS)).isTrue();
+                return success;
+            }).when(otherClient).beginProofUpload(request, null);
+            Future<?> retry = worker.submit(context.getBean(UploadAuthorizationRecoveryJob.class)::recover);
+            try {
+                assertThat(retryStarted.await(8, TimeUnit.SECONDS)).isTrue();
+                job.recover();
+                verify(challenge).beginProofUpload(request, null);
+                verifyNoMoreInteractions(challenge);
+                assertThat(submissions()).isZero();
+            } finally {
+                release.countDown();
+            }
+            retry.get(10, TimeUnit.SECONDS);
+            verify(otherClient).beginProofUpload(request, null);
+            verifyNoMoreInteractions(otherClient);
+            assertThat(service.current(attempt)).isEqualTo(new AuthorizationResult(UPLOAD_STARTED,
+                attempt.pendingSubmissionId(), "UPLOADING", STARTED, UPLOAD_DEADLINE));
+            assertThat(jdbc.queryForList("select authorization_id from video_submissions", UUID.class))
+                .containsExactly(authorization);
+        } finally {
+            second.markApplicationContextDirty(DirtiesContext.HierarchyMode.CURRENT_LEVEL);
+        }
+    }
+
+    /** Отложенный триггер срабатывает на commit. След в sequence сохраняется даже после отката. */
+    private void failCommitAfterBothWrites() {
+        jdbc.execute("create sequence commit_probe");
+        jdbc.execute("""
+            create function reject_commit() returns trigger language plpgsql as $$
+            begin
+                perform nextval('commit_probe');
+                raise exception 'test failure at commit';
+            end $$
+            """);
+        jdbc.execute("""
+            create constraint trigger reject_commit after update on video_capture_attempts
+            deferrable initially deferred for each row when (new.state = 'UPLOAD_STARTED')
+            execute function reject_commit()
+            """);
+        try {
+            assertThat(service.authorize(attempt, null).state()).isEqualTo(SEALED);
+            assertThat(jdbc.queryForObject("select is_called from commit_probe", Boolean.class)).isTrue();
+        } finally {
+            jdbc.execute("drop trigger reject_commit on video_capture_attempts");
+            jdbc.execute("drop function reject_commit()");
+            jdbc.execute("drop sequence commit_probe");
+        }
     }
 
     @Test

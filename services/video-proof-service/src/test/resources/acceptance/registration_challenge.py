@@ -136,6 +136,10 @@ def verify(gateway, container, stack):
         print("Two JVMs:", statuses)
         return results
 
+    def assert_throttled(headers, error):
+        assert error["error"]["code"] == "registration_rate_limit_exceeded"
+        assert 1 <= int({k.lower(): v for k, v in headers.items()}["retry-after"]) <= 3600
+
     key = uuid.uuid4()
     _, first = measured(key, 201, 3)
     assert set(first) == {"registrationChallengeId", "challenge", "expiresAt"}
@@ -150,10 +154,10 @@ def verify(gateway, container, stack):
     assert sql("select count(*) from device_registration_challenges") == "2"
     for _ in range(7):
         assert issue(gateway, uuid.uuid4())[0] == 201
-    race([uuid.uuid4(), uuid.uuid4()], [201, 429])
-    headers, error = measured(uuid.uuid4(), 429, 2)
-    assert error["error"]["code"] == "registration_rate_limit_exceeded"
-    assert 1 <= int({k.lower(): v for k, v in headers.items()}["retry-after"]) <= 3600
+    results = race([uuid.uuid4(), uuid.uuid4()], [201, 429])
+    _, headers, error = next(result for result in results if result[0] == 429)
+    assert_throttled(headers, error)
+    assert_throttled(*measured(uuid.uuid4(), 429, 2))
     assert measured(key, 200, 2)[1] == first
     assert sql("select count(*) from device_registration_challenges") == "10"
     for table in ("trusted_capture_devices", "video_capture_attempts", "capture_prompts",

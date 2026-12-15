@@ -178,10 +178,13 @@ class VideoProofSecurityIntegrationTest {
         verifyNoInteractions(registrationChallengeService, deviceRegistrationService, challengeAccessClient);
     }
 
-    /** Проверяет регистрацию с подставленным X-User-Id из request(). */
-    @Test
-    void onlyBearerSubjectAuthenticatesRegisterDevice() throws Exception {
+    /** Проверяет границы длины цепочки и регистрацию с подставленным X-User-Id из request(). */
+    @ParameterizedTest
+    @ValueSource(ints = {1, 10})
+    void onlyBearerSubjectAuthenticatesRegisterDevice(int chainSize) throws Exception {
         ObjectNode body = registrationBody();
+        List<String> chain = Collections.nCopies(chainSize, body.get("certificateChain").get(0).asString());
+        body.putPOJO("certificateChain", chain);
         byte[] json = objectMapper.writeValueAsBytes(body);
         assertError(send("POST", DEVICES, json, false), 401, "invalid_access_token");
         assertError(send("POST", DEVICES, json, false, "Bearer invalid"), 401, "invalid_access_token");
@@ -191,8 +194,7 @@ class VideoProofSecurityIntegrationTest {
         verifyNoInteractions(deviceRegistrationService);
 
         UUID challengeId = UUID.fromString(body.get("registrationChallengeId").asString());
-        RegisterDeviceRequest request = new RegisterDeviceRequest(challengeId,
-                List.of(body.get("certificateChain").get(0).asString()), body.get("signature").asString());
+        RegisterDeviceRequest request = new RegisterDeviceRequest(challengeId, chain, body.get("signature").asString());
         when(deviceRegistrationService.registerDevice(UUID.fromString(PLAYER), request))
                 .thenThrow(new RegistrationChallengeNotFoundException());
         assertError(send("POST", DEVICES, json, false, bearer), 404, "registration_challenge_not_found");

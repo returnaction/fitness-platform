@@ -7,9 +7,11 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive;
 
@@ -37,6 +39,7 @@ import io.github.returnaction.fitness.videoproof.capture.repository.projection.C
 import io.github.returnaction.fitness.videoproof.capture.scheduler.CaptureAttemptCleanupJob;
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeAccessClient;
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeUnavailableException;
+import io.github.returnaction.fitness.videoproof.submission.scheduler.UploadAuthorizationRecoveryJob;
 import io.grpc.Status;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -68,11 +71,14 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import lombok.RequiredArgsConstructor;
 import org.hibernate.resource.jdbc.spi.StatementInspector;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestComponent;
@@ -82,9 +88,13 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.scheduling.config.FixedDelayTask;
 import org.springframework.scheduling.config.ScheduledTaskHolder;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.TestContext;
+import org.springframework.test.context.TestContextManager;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.junit.jupiter.Container;
@@ -107,6 +117,38 @@ class CaptureAttemptIntegrationTest {
 
     @Container
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
+
+    /** Отдельный Tomcat и пул соединений на общей БД. */
+    @TestPropertySource(properties = "spring.application.name=video-proof-second")
+    static class SecondInstance extends CaptureAttemptIntegrationTest {}
+
+    private static TestContext second;
+    private static int secondPort;
+    private static ChallengeAccessClient secondChallenge;
+
+    /** Использует ту же конфигурацию Testcontainers, что и основной экземпляр. */
+    @BeforeAll
+    static void startSecondInstance() {
+        second = new TestContextManager(SecondInstance.class).getTestContext();
+        secondPort = second.getApplicationContext().getEnvironment().getRequiredProperty("local.server.port", Integer.class);
+        secondChallenge = second.getApplicationContext().getBean(ChallengeAccessClient.class);
+    }
+
+    /** Закрывает второй сервер до остановки PostgreSQL. */
+    @AfterAll
+    static void closeSecondInstance() {
+        second.markApplicationContextDirty(DirtiesContext.HierarchyMode.CURRENT_LEVEL);
+    }
+
+    /** Оба сервера видят одни часы. Моки второго контекста не обслуживаются расширением JUnit. */
+    private void synchronizeInstances() {
+        assertThat(secondPort).isNotEqualTo(port);
+        assertThat(second.getApplicationContext().getBean(JdbcTemplate.class).getDataSource())
+            .isNotSameAs(jdbc.getDataSource());
+        Clock otherClock = second.getApplicationContext().getBean(Clock.class);
+        reset(otherClock, secondChallenge);
+        when(otherClock.instant()).thenAnswer(call -> clock.instant());
+    }
 
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry registry) {
@@ -155,6 +197,7 @@ class CaptureAttemptIntegrationTest {
     @BeforeEach
     void prepare() throws Exception {
         when(clock.instant()).thenReturn(NOW);
+        synchronizeInstances();
         allow(task, null);
         key = register(device);
         bearer = token(user);
@@ -180,17 +223,21 @@ class CaptureAttemptIntegrationTest {
         return pair;
     }
 
+    /** Оба клиента получают допуск к одному турниру до начала транзакции создания попытки. */
     private void allow(UUID taskId, CyclicBarrier barrier) {
-        doAnswer(call -> {
-            assertThat(isActualTransactionActive()).isFalse();
-            if (barrier != null) {
-                barrier.await(5, TimeUnit.SECONDS);
-            }
-            return CheckTaskAccessResponse.newBuilder().setDecision(TaskAccessDecision.ALLOWED)
-                .setChallengeId(UUID.randomUUID().toString())
-                .setServerTime(Timestamp.newBuilder().setSeconds(NOW.getEpochSecond()))
-                .setDeadlineAt(Timestamp.newBuilder().setSeconds(NOW.plusSeconds(60).getEpochSecond())).build();
-        }).when(challenge).checkTaskAccess(user, taskId, null);
+        UUID challengeId = UUID.randomUUID();
+        for (ChallengeAccessClient instance : List.of(challenge, secondChallenge)) {
+            doAnswer(call -> {
+                assertThat(isActualTransactionActive()).isFalse();
+                if (barrier != null) {
+                    barrier.await(5, TimeUnit.SECONDS);
+                }
+                return CheckTaskAccessResponse.newBuilder().setDecision(TaskAccessDecision.ALLOWED)
+                    .setChallengeId(challengeId.toString())
+                    .setServerTime(Timestamp.newBuilder().setSeconds(NOW.getEpochSecond()))
+                    .setDeadlineAt(Timestamp.newBuilder().setSeconds(NOW.plusSeconds(60).getEpochSecond())).build();
+            }).when(instance).checkTaskAccess(user, taskId, null);
+        }
     }
 
     @AfterEach
@@ -210,8 +257,9 @@ class CaptureAttemptIntegrationTest {
         assertThat(json.readTree(snapshot).size()).isEqualTo(14);
         assertThat(snapshot).doesNotContain("maxDurationSeconds", "fragmentDurationSeconds");
         when(clock.instant()).thenReturn(NOW.plusSeconds(61));
-        JsonNode replay = expect(create(task, operation), 200);
+        JsonNode replay = expect(create(secondPort, task, operation, device), 200);
         assertSql(1);
+        verifyNoInteractions(secondChallenge);
         assertThat(replay.get("captureSettings")).isEqualTo(created.get("captureSettings"));
         assertThat(replay.get("cameraStartDeadlineAt")).isEqualTo(created.get("cameraStartDeadlineAt"));
         assertThat(replay.get("attemptId")).isEqualTo(created.get("attemptId"));
@@ -299,7 +347,7 @@ class CaptureAttemptIntegrationTest {
             });
     }
 
-    /** Переводим часы только после того, как второе соединение действительно ждёт строку устройства. */
+    /** Удерживает блокировки до наблюдаемого ожидания конкурирующей транзакции в PostgreSQL. */
     @TestComponent
     @RequiredArgsConstructor
     static class DeviceLock {
@@ -311,19 +359,50 @@ class CaptureAttemptIntegrationTest {
                 Callable<HttpResponse<String>> first, Callable<HttpResponse<String>> second) {
             // Обе транзакции успеют пройти предварительные проверки до конфликта уникальности.
             jdbc.execute("lock table video_capture_attempts in share mode");
-            return waitForBoth(workers, first, second);
+            return waitForBoth(workers.submit(first), workers.submit(second));
         }
 
+        /** Оба сервера читают исходное состояние до попытки изменить строку. */
         @Transactional
         public List<Future<HttpResponse<String>>> holdAttempt(UUID id, ExecutorService workers,
-                Callable<HttpResponse<String>> command) {
+                Callable<HttpResponse<String>> first, Callable<HttpResponse<String>> second) {
             jdbc.queryForObject("select id from video_capture_attempts where id=? for update", UUID.class, id);
-            return waitForBoth(workers, command, command);
+            return waitForBoth(workers.submit(first), workers.submit(second));
         }
 
-        private List<Future<HttpResponse<String>>> waitForBoth(ExecutorService workers,
-                Callable<HttpResponse<String>> first, Callable<HttpResponse<String>> second) {
-            var requests = List.of(workers.submit(first), workers.submit(second));
+        /** Останавливает finish на UPDATE FINAL под блокировками попытки и устройства. */
+        @Transactional
+        public List<Future<HttpResponse<String>>> holdFinish(ExecutorService workers,
+                Callable<HttpResponse<String>> finish, Callable<HttpResponse<String>> competing) {
+            jdbc.execute("lock table capture_prompts in share mode");
+            Future<HttpResponse<String>> pending = workers.submit(finish);
+            awaitBlockedWriter("capture_prompts");
+            return waitForBoth(pending, workers.submit(competing));
+        }
+
+        /** Задерживает INSERT до прохода фоновой очистки с другого сервера. */
+        @Transactional
+        public Future<HttpResponse<String>> holdCommitment(ExecutorService workers,
+                Callable<HttpResponse<String>> commit, CaptureAttemptCleanupJob otherCleanup) throws Exception {
+            jdbc.execute("lock table capture_commitments in share mode");
+            Future<HttpResponse<String>> pending = workers.submit(commit);
+            awaitBlockedWriter("capture_commitments");
+            when(clock.instant()).thenReturn(NOW.plusSeconds(30));
+            workers.submit(otherCleanup::expireAttempts).get(5, TimeUnit.SECONDS);
+            return pending;
+        }
+
+        /** Дожидается именно записи в нужную таблицу под удерживаемой блокировкой. */
+        private void awaitBlockedWriter(String table) {
+            await().pollInSameThread().atMost(Duration.ofSeconds(5)).until(() -> jdbc.queryForObject("""
+                select exists(select from pg_locks where relation = cast(? as regclass) and mode = 'RowExclusiveLock'
+                     and not granted and pg_backend_pid() = any(pg_blocking_pids(pid)))
+                """, Boolean.class, table));
+        }
+
+        /** Снимает блокировку только после появления обоих ожидающих соединений PostgreSQL. */
+        private List<Future<HttpResponse<String>>> waitForBoth(
+                Future<HttpResponse<String>> first, Future<HttpResponse<String>> second) {
             // Вторая сессия может ждать первую в очереди за строкой.
             await().pollInSameThread().atMost(Duration.ofSeconds(8)).until(() -> jdbc.queryForObject("""
                 with blocked as (
@@ -333,7 +412,7 @@ class CaptureAttemptIntegrationTest {
                  where not granted and (pid in (select pid from blocked)
                     or exists (select from blocked b where b.pid = any(pg_blocking_pids(pg_locks.pid))))
                 """, Boolean.class));
-            return requests;
+            return List.of(first, second);
         }
 
         @Transactional
@@ -371,21 +450,76 @@ class CaptureAttemptIntegrationTest {
             .isZero();
     }
 
+    /** Использует фактический отказ после SEALED при достаточном времени для новой попытки. */
     @Test
     void sealedFailureBlocksAnotherAttemptAndRemainsUnchanged() throws Exception {
+        allowLongTask();
         UUID id = authorize();
-        expect(start(id), 200);
-        jdbc.update("""
-            update video_capture_attempts
-               set state='FAILED', failure_code='TASK_UNAVAILABLE', sealed_at=started_at, finished_at=started_at,
-                   signed_manifest='manifest', finish_operation_id=gen_random_uuid(),
-                   pending_submission_id=gen_random_uuid(), begin_operation_id=gen_random_uuid()
-             where id=?
-            """, id);
+        FinishCaptureRequest request = signedFinish(readyToFinish(id, 1));
+        doAnswer(call -> {
+            BeginProofUploadRequest command = call.getArgument(0);
+            return BeginProofUploadResponse.newBuilder().setOperationId(command.getOperationId())
+                .setOutcome(BeginProofUploadOutcome.TASK_UNAVAILABLE).build();
+        }).when(secondChallenge).beginProofUpload(any(), any());
+        error(finish(secondPort, request, finishKey), 409, "proof_upload_denied");
+        JsonNode failed = expect(status(id), 200);
+        assertThat(failed.get("state").asString()).isEqualTo("FAILED");
+        assertThat(failed.get("failureCode").asString()).isEqualTo("TASK_UNAVAILABLE");
+        assertThat(failed.get("sealedAt").asString()).isEqualTo(NOW.plusSeconds(10).toString());
         String query = "select to_jsonb(a)::text from video_capture_attempts a where user_id=?";
         String before = jdbc.queryForObject(query, String.class, user);
         error(create(task, UUID.randomUUID()), 409, "submission_already_exists");
+        UUID otherDevice = UUID.randomUUID();
+        register(otherDevice);
+        error(create(task, UUID.randomUUID(), otherDevice), 409, "submission_already_exists");
         assertThat(jdbc.queryForObject(query, String.class, user)).isEqualTo(before);
+    }
+
+    /** Убирает конкурирующую причину отказа в старте за последнюю минуту. */
+    private void allowLongTask() {
+        UUID challengeId = UUID.randomUUID();
+        doAnswer(call -> CheckTaskAccessResponse.newBuilder().setDecision(TaskAccessDecision.ALLOWED)
+            .setChallengeId(challengeId.toString())
+            .setServerTime(Timestamp.newBuilder().setSeconds(clock.instant().getEpochSecond()))
+            .setDeadlineAt(Timestamp.newBuilder().setSeconds(NOW.plusSeconds(120).getEpochSecond())).build())
+            .when(challenge).checkTaskAccess(user, task, null);
+    }
+
+    /** Пока второй сервер фиксирует FINAL, первый уже начал конкурирующую команду. */
+    @ParameterizedTest
+    @ValueSource(strings = {"create", "commit", "abort"})
+    void finishWinsAgainstAnotherInstance(String operationName, @Autowired DeviceLock lock) throws Exception {
+        allowLongTask();
+        UUID id = authorize();
+        CaptureManifest manifest = readyToFinish(id, 1);
+        FinishCaptureRequest request = signedFinish(manifest);
+        doThrow(Status.DEADLINE_EXCEEDED.asRuntimeException()).when(secondChallenge).beginProofUpload(any(), any());
+        Callable<HttpResponse<String>> competing = switch (operationName) {
+            case "create" -> () -> create(task, UUID.randomUUID());
+            case "commit" -> () -> commit(id, part(id, 1, 150, 5000,
+                Base64.getUrlDecoder().decode(manifest.lastCommitmentHash())));
+            case "abort" -> () -> abort(id, "USER_CANCELLED");
+            default -> throw new AssertionError(operationName);
+        };
+        try (ExecutorService workers = Executors.newFixedThreadPool(2)) {
+            List<Future<HttpResponse<String>>> requests = lock.holdFinish(workers,
+                () -> finish(secondPort, request, finishKey), competing);
+            expect(requests.getFirst().get(), 202);
+            JsonNode conflict = expect(requests.getLast().get(), 409);
+            String code = conflict.at("/error/code").asString();
+            if ("create".equals(operationName)) {
+                // Снимок SELECT мог быть получен до commit SEALED.
+                assertThat(code).isIn("capture_already_active", "submission_already_exists");
+            } else {
+                assertThat(code).isEqualTo("invalid_capture_state");
+            }
+        }
+        assertThat(jdbc.queryForObject("""
+            select a.id=? and a.state='SEALED' and a.signed_manifest=?
+                and (select count(*) from capture_commitments where attempt_id=a.id)=2
+              from video_capture_attempts a where a.user_id=? and a.task_id=?
+            """, Boolean.class, id, json.writeValueAsBytes(request), user, task)).isTrue();
+        verify(secondChallenge).beginProofUpload(any(), any());
     }
 
     @Test
@@ -502,12 +636,28 @@ class CaptureAttemptIntegrationTest {
         verifyNoInteractions(challenge);
     }
 
+    /** Подпись верна, но подсказка осталась от предыдущей попытки того же задания. */
+    @Test
+    void cannotCompletePromptFromAnotherAttempt() throws Exception {
+        UUID previous = authorize();
+        UUID oldPrompt = UUID.fromString(expect(start(previous), 200).at("/prompt/promptId").asString());
+        expect(abort(previous, "USER_CANCELLED"), 200);
+        UUID current = UUID.fromString(expect(create(task, UUID.randomUUID()), 201).get("attemptId").asString());
+        UUID currentPrompt = UUID.fromString(expect(start(current), 200).at("/prompt/promptId").asString());
+
+        error(complete(secondPort, current, oldPrompt), 404, "capture_prompt_not_found");
+        assertThat(jdbc.queryForObject("""
+            select count(*) from capture_prompts where id in (?, ?) and completed_at is null
+            """, Integer.class, oldPrompt, currentPrompt)).isEqualTo(2);
+        expect(complete(current, currentPrompt), 200);
+    }
+
     @Test
     void simultaneousRetriesAndCancellationAllowAnotherAttemptWithANewKey() throws Exception {
         allow(task, new CyclicBarrier(2));
         try (ExecutorService workers = Executors.newFixedThreadPool(2)) {
             Future<HttpResponse<String>> first = workers.submit(() -> create(task, operation));
-            Future<HttpResponse<String>> second = workers.submit(() -> create(task, operation));
+            Future<HttpResponse<String>> second = workers.submit(() -> create(secondPort, task, operation, device));
             HttpResponse<String> a = first.get();
             HttpResponse<String> b = second.get();
             assertThat(List.of(a.statusCode(), b.statusCode())).containsExactlyInAnyOrder(201, 200);
@@ -551,18 +701,25 @@ class CaptureAttemptIntegrationTest {
         allow(task, new CyclicBarrier(2));
         try (ExecutorService workers = Executors.newFixedThreadPool(2)) {
             Future<HttpResponse<String>> first = workers.submit(() -> create(task, operation));
-            Future<HttpResponse<String>> second = workers.submit(() -> create(task, UUID.randomUUID()));
+            Future<HttpResponse<String>> second = workers.submit(() -> create(secondPort, task, UUID.randomUUID(), device));
             HttpResponse<String> a = first.get();
             HttpResponse<String> b = second.get();
             assertThat(List.of(a.statusCode(), b.statusCode())).containsExactlyInAnyOrder(201, 409);
             error(a.statusCode() == 409 ? a : b, 409, "capture_already_active");
             UUID id = UUID.fromString(expect(a.statusCode() == 201 ? a : b, 201).get("attemptId").asString());
-            var starts = lock.holdAttempt(id, workers, () -> start(id));
+            List<Future<HttpResponse<String>>> starts = lock.holdAttempt(id, workers,
+                () -> start(id), () -> start(secondPort, id));
             JsonNode initial = expect(starts.getFirst().get(), 200).get("prompt");
             assertThat(expect(starts.getLast().get(), 200).get("prompt")).isEqualTo(initial);
             UUID prompt = UUID.fromString(initial.get("promptId").asString());
-            var completions = lock.holdAttempt(id, workers, () -> complete(id, prompt));
-            assertThat(expect(completions.getFirst().get(), 200)).isEqualTo(expect(completions.getLast().get(), 200));
+            List<Future<HttpResponse<String>>> completions = lock.holdAttempt(id, workers,
+                () -> complete(id, prompt), () -> complete(secondPort, id, prompt));
+            JsonNode completed = expect(completions.getFirst().get(), 200);
+            assertThat(expect(completions.getLast().get(), 200)).isEqualTo(completed);
+            when(clock.instant()).thenReturn(NOW.plusSeconds(1));
+            assertThat(expect(start(secondPort, id), 200).get("prompt")).isEqualTo(initial);
+            assertThat(expect(complete(secondPort, id, prompt), 200).get("completedAt"))
+                .isEqualTo(completed.get("completedAt"));
         }
     }
 
@@ -688,11 +845,33 @@ class CaptureAttemptIntegrationTest {
         assertThat(jdbc.queryForObject("select count(*) from capture_commitments where attempt_id=?", Long.class, id))
             .isZero();
         try (ExecutorService workers = Executors.newFixedThreadPool(2)) {
-            List<Future<HttpResponse<String>>> responses = lock.holdAttempt(id, workers, () -> commit(id, init));
+            List<Future<HttpResponse<String>>> responses = lock.holdAttempt(id, workers,
+                () -> commit(id, init), () -> commit(secondPort, id, init));
             assertThat(expect(responses.getFirst().get(), 200)).isEqualTo(expect(responses.getLast().get(), 200));
         }
         assertThat(jdbc.queryForObject("select version from video_capture_attempts where id=?", Long.class, id))
             .isEqualTo(3L);
+    }
+
+    /** Очистка пропускает заблокированную попытку, затем отсчитывает таймаут от принятой части. */
+    @Test
+    void cleanupOnSecondServerSkipsAnIncomingCommitment(@Autowired DeviceLock lock) throws Exception {
+        UUID id = authorize();
+        completeFirstAction(id);
+        SignedPart init = part(id, -1, 100, 0, null);
+        CaptureAttemptCleanupJob otherCleanup = second.getApplicationContext().getBean(CaptureAttemptCleanupJob.class);
+        when(clock.instant()).thenReturn(NOW.plusSeconds(29));
+        try (ExecutorService workers = Executors.newFixedThreadPool(2)) {
+            Future<HttpResponse<String>> pending = lock.holdCommitment(workers, () -> commit(id, init), otherCleanup);
+            JsonNode receipt = expect(pending.get(10, TimeUnit.SECONDS), 200);
+            assertThat(receipt.get("receivedAt").asString()).isEqualTo(NOW.plusSeconds(29).toString());
+        }
+        when(clock.instant()).thenReturn(NOW.plusSeconds(58));
+        otherCleanup.expireAttempts();
+        assertThat(expect(status(id), 200).get("state").asString()).isEqualTo("CAPTURING");
+        when(clock.instant()).thenReturn(NOW.plusSeconds(59));
+        otherCleanup.expireAttempts();
+        assertThat(expect(status(id), 200).get("failureCode").asString()).isEqualTo("ACTIVITY_TIMEOUT");
     }
 
     @Test
@@ -804,9 +983,12 @@ class CaptureAttemptIntegrationTest {
         completeFirstAction(id);
         firstMedia(id);
         try (ExecutorService workers = Executors.newFixedThreadPool(2)) {
-            List<Future<HttpResponse<String>>> requests = lock.holdAttempt(id, workers, () -> finalPrompt(id));
+            List<Future<HttpResponse<String>>> requests = lock.holdAttempt(id, workers,
+                () -> finalPrompt(id), () -> finalPrompt(secondPort, id));
             JsonNode first = expect(requests.getFirst().get(), 200);
             assertThat(expect(requests.getLast().get(), 200)).isEqualTo(first);
+            when(clock.instant()).thenReturn(NOW.plusSeconds(11));
+            assertThat(expect(finalPrompt(secondPort, id), 200).get("prompt")).isEqualTo(first.get("prompt"));
         }
         assertThat(jdbc.queryForObject("select count(*) from capture_prompts where attempt_id=? and phase='FINAL'",
             Integer.class, id)).isOne();
@@ -924,6 +1106,10 @@ class CaptureAttemptIntegrationTest {
         assertThat(result.get("uploadDeadlineAt").asString()).isEqualTo(NOW.plusSeconds(3660).toString());
         when(clock.instant()).thenReturn(NOW.plusSeconds(61));
         JsonNode replay = expect(finish(signedFinish(manifest), finishKey), 200);
+        JsonNode restored = expect(status(secondPort, id), 200);
+        assertThat(restored.get("submissionId")).isEqualTo(result.get("submissionId"));
+        assertThat(restored.get("uploadDeadlineAt")).isEqualTo(result.get("uploadDeadlineAt"));
+        verifyNoInteractions(secondChallenge);
         assertThat(replay.get("submissionId")).isEqualTo(result.get("submissionId"));
         assertThat(replay.get("uploadStartedAt")).isEqualTo(result.get("uploadStartedAt"));
         error(finish(body, UUID.randomUUID()), 409, "idempotency_conflict");
@@ -950,22 +1136,72 @@ class CaptureAttemptIntegrationTest {
     /** Параллельные команды не дублируют RPC. После потери ответа PUT по-прежнему недоступен. */
     @Test
     void twoFinishesWithUnknownOutcomeKeepOnePendingCommand(@Autowired DeviceLock lock) throws Exception {
+        // Планировщик выбирает все готовые SEALED, поэтому исключаем историю других сценариев.
+        jdbc.execute("truncate video_capture_attempts cascade");
         UUID id = authorize();
         FinishCaptureRequest request = signedFinish(readyToFinish(id, 1));
+        when(clock.instant()).thenReturn(NOW.plusSeconds(12));
         doThrow(Status.DEADLINE_EXCEEDED.asRuntimeException()).when(challenge).beginProofUpload(any(), any());
         try (ExecutorService workers = Executors.newFixedThreadPool(2)) {
-            List<Future<HttpResponse<String>>> requests = lock.holdAttempt(id, workers, () -> finish(request, finishKey));
+            List<Future<HttpResponse<String>>> requests = lock.holdFinish(workers,
+                () -> finish(request, finishKey), () -> finish(secondPort, request, finishKey));
             JsonNode pending = expect(requests.getFirst().get(), 202);
             assertThat(expect(requests.getLast().get(), 202)).isEqualTo(pending);
-            assertThat(pending.size()).isEqualTo(3);
-            assertThat(pending.get("state").asString()).isEqualTo("SEALED");
+            assertThat(pending).isEqualTo(json.createObjectNode()
+                .put("attemptId", id.toString())
+                .put("state", "SEALED")
+                .put("serverTime", NOW.plusSeconds(12).toString()));
         }
+        ArgumentCaptor<BeginProofUploadRequest> original = ArgumentCaptor.forClass(BeginProofUploadRequest.class);
+        verify(challenge).beginProofUpload(original.capture(), any());
+        BeginProofUploadRequest command = original.getValue();
+        UUID challengeId = jdbc.queryForObject("select challenge_id from video_capture_attempts where id=?", UUID.class, id);
+        BeginProofUploadResponse grant = permission(command, challengeId);
         when(clock.instant()).thenReturn(NOW.plusSeconds(61));
-        expect(finish(request, finishKey), 202);
-        JsonNode restored = expect(status(id), 200);
+        expect(finish(secondPort, request, finishKey), 202);
+        JsonNode restored = expect(status(secondPort, id), 200);
         assertThat(restored.get("authorizationRecoveryBlocked").asBoolean()).isFalse();
         assertThat(restored.has("submissionId")).isFalse();
+        JsonNode denied = expect(uploadUrls(UUID.fromString(command.getSubmissionId())), 404);
+        assertThat(denied.at("/error/code").asString()).isEqualTo("submission_not_found");
+        assertThat(denied.size()).isOne();
+        assertThat(denied.toString()).doesNotContain("uploads", "requiredHeaders", "X-Amz-");
+        verifyNoInteractions(secondChallenge);
+
+        doReturn(grant).when(secondChallenge).beginProofUpload(command, null);
+        second.getApplicationContext().getBean(UploadAuthorizationRecoveryJob.class).recover();
+        verify(secondChallenge).beginProofUpload(command, null);
+        verifyNoMoreInteractions(secondChallenge);
+        JsonNode recovered = expect(status(id), 200);
+        assertThat(recovered.get("state").asString()).isEqualTo("UPLOAD_STARTED");
+        assertThat(recovered.get("submissionId").asString()).isEqualTo(command.getSubmissionId());
+        assertThat(expect(finish(request, finishKey), 200).get("submissionId")).isEqualTo(recovered.get("submissionId"));
+        assertThat(jdbc.queryForObject("""
+            select p.issued_at = ? and p.completed_at = ? and p.completed_at = a.sealed_at
+              from capture_prompts p join video_capture_attempts a on a.id = p.attempt_id
+             where p.attempt_id = ? and p.phase = 'FINAL'
+            """, Boolean.class, java.sql.Timestamp.from(NOW.plusSeconds(10)),
+            java.sql.Timestamp.from(NOW.plusSeconds(12)), id)).isTrue();
+        assertThat(jdbc.queryForObject("""
+            select count(*) from video_submissions where capture_attempt_id=? and authorization_id=?
+            """, Long.class, id, UUID.fromString(grant.getAuthorization().getAuthorizationId()))).isOne();
         verify(challenge).beginProofUpload(any(), any());
+    }
+
+    /** Запрос операции 12 с корректной подписью даже при знании внутреннего ID до разрешения. */
+    private HttpResponse<String> uploadUrls(UUID submission) throws Exception {
+        String body = "{\"partNumbers\":[0]}";
+        Signature signer = signer("VIDEO_PROOF_REQUEST_V1");
+        signer.update((byte) 12);
+        signer.update(uuid(device));
+        signer.update(uuid(submission));
+        signer.update(MessageDigest.getInstance("SHA-256").digest(body.getBytes(StandardCharsets.UTF_8)));
+        URI uri = URI.create("http://127.0.0.1:" + secondPort
+            + "/api/v1/video-proof/submissions/" + submission + "/upload-urls");
+        HttpRequest request = request("").uri(uri).header("X-Device-Id", device.toString())
+            .header("X-Device-Signature", Base64.getUrlEncoder().withoutPadding().encodeToString(signer.sign()))
+            .POST(HttpRequest.BodyPublishers.ofString(body)).build();
+        return client.send(request, HttpResponse.BodyHandlers.ofString());
     }
 
     @Test
@@ -1142,7 +1378,12 @@ class CaptureAttemptIntegrationTest {
 
     /** Выполняет HTTP-вызов с ключом, созданным отдельно от подписанного манифеста. */
     private HttpResponse<String> finish(FinishCaptureRequest body, UUID keyId) throws Exception {
-        return post(request("/" + body.manifest().attemptId() + "/finish")
+        return finish(port, body, keyId);
+    }
+
+    /** Повторяет исходный манифест и ключ на выбранном экземпляре. */
+    private HttpResponse<String> finish(int target, FinishCaptureRequest body, UUID keyId) throws Exception {
+        return post(request(target, "/" + body.manifest().attemptId() + "/finish")
             .header("Idempotency-Key", keyId.toString()), body);
     }
 
@@ -1201,7 +1442,12 @@ class CaptureAttemptIntegrationTest {
 
     /** Подписывает команду отдельно от остальных операций TVP1. */
     private HttpResponse<String> finalPrompt(UUID id) throws Exception {
-        return post(request("/" + id + "/final-prompt"),
+        return finalPrompt(port, id);
+    }
+
+    /** Запрашивает FINAL у выбранного экземпляра. */
+    private HttpResponse<String> finalPrompt(int target, UUID id) throws Exception {
+        return post(request(target, "/" + id + "/final-prompt"),
             Map.of("signature", sign("VIDEO_PROOF_FINAL_PROMPT_V1", id, null, null)));
     }
 
@@ -1235,7 +1481,12 @@ class CaptureAttemptIntegrationTest {
     }
 
     private HttpResponse<String> commit(UUID id, SignedPart part) throws Exception {
-        return post(request("/" + id + "/commitments"), part.body());
+        return commit(port, id, part);
+    }
+
+    /** Передаёт подписанное описание на выбранный экземпляр. */
+    private HttpResponse<String> commit(int target, UUID id, SignedPart part) throws Exception {
+        return post(request(target, "/" + id + "/commitments"), part.body());
     }
 
     private void assertSql(int count) {
@@ -1250,7 +1501,12 @@ class CaptureAttemptIntegrationTest {
     }
 
     private HttpRequest.Builder request(String path) {
-        return HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + API + path))
+        return request(port, path);
+    }
+
+    /** Направляет запрос на конкретный порт, сохраняя владельца и настройки клиента. */
+    private HttpRequest.Builder request(int target, String path) {
+        return HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + target + API + path))
             .timeout(Duration.ofSeconds(12)).header("Authorization", bearer).header("Content-Type", "application/json");
     }
 
@@ -1259,15 +1515,32 @@ class CaptureAttemptIntegrationTest {
     }
 
     private HttpResponse<String> create(UUID taskId, UUID keyId, UUID deviceId) throws Exception {
-        return post(request("").header("Idempotency-Key", keyId.toString()), Map.of("taskId", taskId, "deviceId", deviceId));
+        return create(port, taskId, keyId, deviceId);
+    }
+
+    /** Позволяет направить повтор с тем же ключом на другой сервер. */
+    private HttpResponse<String> create(int target, UUID taskId, UUID keyId, UUID deviceId) throws Exception {
+        return post(request(target, "").header("Idempotency-Key", keyId.toString()),
+            Map.of("taskId", taskId, "deviceId", deviceId));
     }
 
     private HttpResponse<String> start(UUID id) throws Exception {
-        return post(request("/" + id + "/start"), Map.of("signature", sign("VIDEO_PROOF_CAPTURE_START_V1", id, null, null)));
+        return start(port, id);
+    }
+
+    /** Подтверждает старт на выбранном экземпляре. */
+    private HttpResponse<String> start(int target, UUID id) throws Exception {
+        return post(request(target, "/" + id + "/start"),
+            Map.of("signature", sign("VIDEO_PROOF_CAPTURE_START_V1", id, null, null)));
     }
 
     private HttpResponse<String> complete(UUID id, UUID promptId) throws Exception {
-        return post(request("/" + id + "/prompts/" + promptId + "/complete"),
+        return complete(port, id, promptId);
+    }
+
+    /** Подтверждает INITIAL на выбранном экземпляре. */
+    private HttpResponse<String> complete(int target, UUID id, UUID promptId) throws Exception {
+        return post(request(target, "/" + id + "/prompts/" + promptId + "/complete"),
             Map.of("signature", sign("VIDEO_PROOF_PROMPT_COMPLETE_V1", id, promptId, null)));
     }
 
@@ -1277,12 +1550,17 @@ class CaptureAttemptIntegrationTest {
     }
 
     private HttpResponse<String> status(UUID id) throws Exception {
+        return status(port, id);
+    }
+
+    /** Читает попытку после потери ответа без привязки к исходному серверу. */
+    private HttpResponse<String> status(int target, UUID id) throws Exception {
         Signature signer = signer("VIDEO_PROOF_REQUEST_V1");
         signer.update((byte) 11);
         signer.update(uuid(device));
         signer.update(uuid(id));
         signer.update(MessageDigest.getInstance("SHA-256").digest());
-        HttpRequest get = request("/" + id).header("X-Device-Id", device.toString())
+        HttpRequest get = request(target, "/" + id).header("X-Device-Id", device.toString())
             .header("X-Device-Signature", Base64.getUrlEncoder().withoutPadding().encodeToString(signer.sign()))
             .GET().build();
         return client.send(get, HttpResponse.BodyHandlers.ofString());
@@ -1318,7 +1596,7 @@ class CaptureAttemptIntegrationTest {
     }
 
     private JsonNode expect(HttpResponse<String> response, int status) {
-        assertThat(response.statusCode()).as(response.body()).isEqualTo(status);
+        assertThat(response.statusCode()).isEqualTo(status);
         assertThat(response.headers().firstValue("Cache-Control")).contains("no-store");
         return json.readTree(response.body());
     }
