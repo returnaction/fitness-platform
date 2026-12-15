@@ -27,15 +27,16 @@ import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
-/** Подпись сверяется до транзакции. Под блокировкой подтверждаем, что ключ всё ещё действующий. */
+/** Проверяет регистрацию и подписи исходного устройства съёмки. */
 @Component
 @RequiredArgsConstructor
-class CaptureAccess {
+public class CaptureAccess {
     private final VideoCaptureAttemptRepository attempts;
     private final AttestationTrust trust;
     private final DeviceSignatureVerifier verifier;
 
-    void requireActive(CaptureDeviceStatus status, AttestationMode mode) {
+    /** Для команд требуется действующая регистрация с подходящим режимом проверки. */
+    public void requireActive(CaptureDeviceStatus status, AttestationMode mode) {
         if (status != CaptureDeviceStatus.ACTIVE) {
             throw new CaptureException("device_revoked");
         }
@@ -84,13 +85,19 @@ class CaptureAccess {
 
     /** Операция 11 остаётся доступной владельцу с исходным ключом после отзыва регистрации. */
     void verifyRead(AttemptRow row, UUID deviceId, String signature) {
+        verifyRequest(row, deviceId, signature, 11, row.getAttemptId(), new byte[0]);
+    }
+
+    /** Проверяет номер операции, адресата и хеш полученных байтов без повторной сериализации JSON. */
+    public void verifyRequest(AttemptRow row, UUID deviceId, String signature, int operation, UUID resourceId,
+                              byte[] body) {
         if (!row.getDeviceId().equals(deviceId)) {
             throw new CaptureException("device_mismatch");
         }
         try {
-            byte[] emptyHash = MessageDigest.getInstance("SHA-256").digest();
-            byte[] prefix = message("VIDEO_PROOF_REQUEST_V1" + (char) 11, deviceId, row.getAttemptId());
-            verify(row, ByteBuffer.allocate(prefix.length + emptyHash.length).put(prefix).put(emptyHash).array(), signature);
+            byte[] hash = MessageDigest.getInstance("SHA-256").digest(body);
+            byte[] prefix = message("VIDEO_PROOF_REQUEST_V1" + (char) operation, deviceId, resourceId);
+            verify(row, ByteBuffer.allocate(prefix.length + hash.length).put(prefix).put(hash).array(), signature);
         } catch (GeneralSecurityException failure) {
             throw new DeviceVerificationException(SERVICE_UNAVAILABLE);
         }
@@ -99,12 +106,16 @@ class CaptureAccess {
     AttemptRow lockVerified(UUID userId, AttemptRow verified) {
         AttemptRow row = attempts.lockOwned(userId, verified.getAttemptId())
             .orElseThrow(() -> new CaptureException("capture_attempt_not_found"));
+        requireSameDevice(row, verified);
+        return row;
+    }
+
+    void requireSameDevice(AttemptRow row, AttemptRow verified) {
         requireActive(row.getDeviceStatus(), row.getAttestationMode());
         if (!row.getDeviceId().equals(verified.getDeviceId())
             || !Arrays.equals(row.getPublicKey(), verified.getPublicKey())) {
             throw new DeviceVerificationException(INVALID_DEVICE_SIGNATURE);
         }
-        return row;
     }
 
     AttemptRow owned(UUID userId, UUID id) {

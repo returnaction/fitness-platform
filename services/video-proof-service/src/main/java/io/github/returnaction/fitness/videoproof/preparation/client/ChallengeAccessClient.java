@@ -1,6 +1,8 @@
 package io.github.returnaction.fitness.videoproof.preparation.client;
 
 import com.google.protobuf.util.Timestamps;
+import io.github.returnaction.fitness.contracts.challenge.task.access.v1.BeginProofUploadRequest;
+import io.github.returnaction.fitness.contracts.challenge.task.access.v1.BeginProofUploadResponse;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.ChallengeTaskAccessServiceGrpc;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.CheckTaskAccessRequest;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.CheckTaskAccessResponse;
@@ -79,6 +81,12 @@ public final class ChallengeAccessClient {
         } catch (IllegalArgumentException invalidTimestamp) {
             throw new ChallengeUnavailableException(invalidTimestamp);
         }
+    }
+
+    /** Выполняет одну команду по mTLS. Статус gRPC нужен сценарию для выбора способа восстановления. */
+    public BeginProofUploadResponse beginProofUpload(BeginProofUploadRequest request, Long deadlineMillis) {
+        long timeout = resolveTimeoutMillis(deadlineMillis);
+        return stub.withDeadlineAfter(timeout, TimeUnit.MILLISECONDS).beginProofUpload(request);
     }
 
     /** Ограничивает ожидание Challenge оставшимся временем запроса Gateway. */

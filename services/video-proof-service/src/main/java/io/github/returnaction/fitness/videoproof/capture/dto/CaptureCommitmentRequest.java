@@ -42,7 +42,7 @@ public record CaptureCommitmentRequest(
     }
 
     /** Не допускает округления JSON-дроби до другого подписанного числа. */
-    static final class Int32 extends ValueDeserializer<Integer> {
+    public static final class Int32 extends ValueDeserializer<Integer> {
         @Override
         public Integer deserialize(JsonParser parser, DeserializationContext context) {
             if (!parser.hasToken(JsonToken.VALUE_NUMBER_INT)) {

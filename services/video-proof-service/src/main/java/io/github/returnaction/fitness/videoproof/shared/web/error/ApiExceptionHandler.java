@@ -55,7 +55,9 @@ public class ApiExceptionHandler {
         HttpStatus status = switch (code) {
             case "invalid_request" -> HttpStatus.BAD_REQUEST;
             case "invalid_manifest" -> HttpStatus.UNPROCESSABLE_CONTENT;
-            case "capture_attempt_not_found", "capture_prompt_not_found", "device_not_found" -> HttpStatus.NOT_FOUND;
+            case "capture_attempt_not_found", "capture_prompt_not_found", "device_not_found",
+                "submission_not_found" -> HttpStatus.NOT_FOUND;
+            case "service_unavailable" -> HttpStatus.SERVICE_UNAVAILABLE;
             default -> HttpStatus.CONFLICT;
         };
         return response(status, code, "Не удалось выполнить операцию записи.", List.of(), request);

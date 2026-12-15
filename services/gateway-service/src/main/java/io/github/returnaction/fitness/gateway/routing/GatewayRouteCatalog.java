@@ -56,7 +56,7 @@ public final class GatewayRouteCatalog {
             new GatewayRoute(POST, "/api/v1/video-proof/capture-attempts/{attemptId}/final-prompt",
                     VIDEO_PROOF, AUTHENTICATED),
             new GatewayRoute(POST, "/api/v1/video-proof/capture-attempts/{attemptId}/finish",
-                    VIDEO_PROOF, AUTHENTICATED),
+                    VIDEO_PROOF, AUTHENTICATED, FORWARD_DEADLINE),
             new GatewayRoute(POST, "/api/v1/video-proof/capture-attempts/{attemptId}/abort",
                     VIDEO_PROOF, AUTHENTICATED),
             new GatewayRoute(GET, "/api/v1/video-proof/capture-attempts/{attemptId}",

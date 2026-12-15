@@ -2,9 +2,11 @@ package io.github.returnaction.fitness.videoproof.capture;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -19,13 +21,23 @@ import com.nimbusds.jose.jwk.Curve;
 import com.nimbusds.jose.jwk.gen.ECKeyGenerator;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
+import io.github.returnaction.fitness.contracts.challenge.task.access.v1.BeginProofUploadOutcome;
+import io.github.returnaction.fitness.contracts.challenge.task.access.v1.BeginProofUploadRequest;
+import io.github.returnaction.fitness.contracts.challenge.task.access.v1.BeginProofUploadResponse;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.CheckTaskAccessResponse;
+import io.github.returnaction.fitness.contracts.challenge.task.access.v1.ProofTaskSnapshot;
+import io.github.returnaction.fitness.contracts.challenge.task.access.v1.ProofTaskTarget;
+import io.github.returnaction.fitness.contracts.challenge.task.access.v1.ProofUploadAuthorization;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.TaskAccessDecision;
+import io.github.returnaction.fitness.videoproof.capture.dto.CaptureManifest;
+import io.github.returnaction.fitness.videoproof.capture.dto.CaptureManifest.Part;
+import io.github.returnaction.fitness.videoproof.capture.dto.FinishCaptureRequest;
 import io.github.returnaction.fitness.videoproof.capture.repository.CaptureCommitmentRepository;
 import io.github.returnaction.fitness.videoproof.capture.repository.projection.CommitmentPartRow;
 import io.github.returnaction.fitness.videoproof.capture.scheduler.CaptureAttemptCleanupJob;
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeAccessClient;
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeUnavailableException;
+import io.grpc.Status;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -40,6 +52,7 @@ import java.security.spec.ECGenParameterSpec;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
@@ -134,6 +147,7 @@ class CaptureAttemptIntegrationTest {
     private final UUID task = UUID.randomUUID();
     private final UUID device = UUID.randomUUID();
     private final UUID operation = UUID.randomUUID();
+    private final UUID finishKey = UUID.randomUUID();
     private final HttpClient client = HttpClient.newHttpClient();
     private KeyPair key;
     private String bearer;
@@ -870,6 +884,303 @@ class CaptureAttemptIntegrationTest {
         error(commit(id, part(id, 2, 100, 500, tail.hash())), 409, "capture_timeout");
         cleanup.expireAttempts();
         assertThat(expect(status(id), 200).get("failureCode").asString()).isEqualTo("CAPTURE_TIMEOUT");
+    }
+
+    /** Два размера набора требуют одинакового числа запросов и одного чтения всех описаний. */
+    @ParameterizedTest
+    @ValueSource(ints = {1, 5})
+    void sealsBeforeRpcAndReplaysSubmissionAfterDeadline(int mediaCount) throws Exception {
+        UUID id = authorize();
+        CaptureManifest manifest = readyToFinish(id, mediaCount);
+        FinishCaptureRequest body = signedFinish(manifest);
+        doAnswer(call -> {
+            assertThat(isActualTransactionActive()).isFalse();
+            assertThat(SqlTrace.statements).filteredOn(sql -> sql.contains("from capture_commitments")).hasSize(1);
+            assertSql(6);
+            BeginProofUploadRequest command = call.getArgument(0);
+            assertThat(command.getUserId()).isEqualTo(user.toString());
+            assertThat(command.getTaskId()).isEqualTo(task.toString());
+            assertThat(command.getOperationId()).isNotEqualTo(finishKey.toString());
+            UUID challengeId = jdbc.queryForObject("""
+                select a.challenge_id from video_capture_attempts a join capture_prompts p on p.attempt_id=a.id
+                 where a.id=? and a.user_id=? and a.state='SEALED' and a.finish_operation_id=?
+                   and a.begin_operation_id=? and a.pending_submission_id=? and a.signed_manifest=?
+                   and p.phase='FINAL' and p.completed_at=a.sealed_at
+                   and a.next_authorization_retry_at=a.sealed_at + interval '15 seconds'
+                """, UUID.class, id, user, finishKey, UUID.fromString(command.getOperationId()),
+                UUID.fromString(command.getSubmissionId()), json.writeValueAsBytes(body));
+            assertThat(challengeId).isNotNull();
+            return permission(command, challengeId);
+        }).when(challenge).beginProofUpload(any(), any());
+        SqlTrace.statements.clear();
+        JsonNode result = expect(finish(body, finishKey), 200);
+        assertSql(3);
+        assertThat(result.size()).isEqualTo(10);
+        assertThat(result.get("state").asString()).isEqualTo("UPLOAD_STARTED");
+        assertThat(result.get("submissionStatus").asString()).isEqualTo("UPLOADING");
+        assertThat(result.get("totalParts").asInt()).isEqualTo(mediaCount + 1);
+        assertThat(result.get("totalBytes").asLong()).isEqualTo(100L + 200L * mediaCount);
+        assertThat(result.get("maxPartsPerRequest").asInt()).isEqualTo(5);
+        assertThat(result.get("uploadDeadlineAt").asString()).isEqualTo(NOW.plusSeconds(3660).toString());
+        when(clock.instant()).thenReturn(NOW.plusSeconds(61));
+        JsonNode replay = expect(finish(signedFinish(manifest), finishKey), 200);
+        assertThat(replay.get("submissionId")).isEqualTo(result.get("submissionId"));
+        assertThat(replay.get("uploadStartedAt")).isEqualTo(result.get("uploadStartedAt"));
+        error(finish(body, UUID.randomUUID()), 409, "idempotency_conflict");
+        error(finish(signedFinish(withPrompt(manifest, UUID.randomUUID())), finishKey), 409, "idempotency_conflict");
+        error(abort(id, "USER_CANCELLED"), 409, "invalid_capture_state");
+        verify(challenge).beginProofUpload(any(), any());
+    }
+
+    /** Конфликт записи попытки должен откатить подтверждение FINAL и оба ID. */
+    @Test
+    void rollsBackFinalAndSuppressesRpcOnFailedSeal() throws Exception {
+        UUID id = authorize();
+        FinishCaptureRequest request = signedFinish(readyToFinish(id, 1));
+        jdbc.execute("alter table video_capture_attempts add constraint fail_seal check (state <> 'SEALED') not valid");
+        try {
+            error(finish(request, finishKey), 503, "service_unavailable");
+        } finally {
+            jdbc.execute("alter table video_capture_attempts drop constraint fail_seal");
+        }
+        assertOpenFinal(id);
+        verify(challenge, never()).beginProofUpload(any(), any());
+    }
+
+    /** Параллельные команды не дублируют RPC. После потери ответа PUT по-прежнему недоступен. */
+    @Test
+    void twoFinishesWithUnknownOutcomeKeepOnePendingCommand(@Autowired DeviceLock lock) throws Exception {
+        UUID id = authorize();
+        FinishCaptureRequest request = signedFinish(readyToFinish(id, 1));
+        doThrow(Status.DEADLINE_EXCEEDED.asRuntimeException()).when(challenge).beginProofUpload(any(), any());
+        try (ExecutorService workers = Executors.newFixedThreadPool(2)) {
+            List<Future<HttpResponse<String>>> requests = lock.holdAttempt(id, workers, () -> finish(request, finishKey));
+            JsonNode pending = expect(requests.getFirst().get(), 202);
+            assertThat(expect(requests.getLast().get(), 202)).isEqualTo(pending);
+            assertThat(pending.size()).isEqualTo(3);
+            assertThat(pending.get("state").asString()).isEqualTo("SEALED");
+        }
+        when(clock.instant()).thenReturn(NOW.plusSeconds(61));
+        expect(finish(request, finishKey), 202);
+        JsonNode restored = expect(status(id), 200);
+        assertThat(restored.get("authorizationRecoveryBlocked").asBoolean()).isFalse();
+        assertThat(restored.has("submissionId")).isFalse();
+        verify(challenge).beginProofUpload(any(), any());
+    }
+
+    @Test
+    void expiredGatewayBudgetKeepsSealedForRecovery() throws Exception {
+        UUID id = authorize();
+        FinishCaptureRequest body = signedFinish(readyToFinish(id, 1));
+        long deadline = NOW.toEpochMilli();
+        doAnswer(call -> {
+            assertThat((Long) call.getArgument(1)).isEqualTo(deadline);
+            assertThat(isActualTransactionActive()).isFalse();
+            throw new ChallengeUnavailableException();
+        }).when(challenge).beginProofUpload(any(), any());
+        HttpRequest.Builder request = request("/" + id + "/finish")
+            .header("Idempotency-Key", finishKey.toString())
+            .header("X-Request-Deadline-Millis", Long.toString(deadline));
+        assertThat(expect(post(request, body), 202).get("state").asString()).isEqualTo("SEALED");
+        assertThat(expect(status(id), 200).get("authorizationRecoveryBlocked").asBoolean()).isFalse();
+        verify(challenge).beginProofUpload(any(), any());
+    }
+
+    @Test
+    void conflictBlocksAutomaticRecoveryWithoutDisclosingCauseOrReusingKey() throws Exception {
+        UUID id = authorize();
+        UUID otherTask = UUID.randomUUID();
+        allow(otherTask, null);
+        UUID otherId = UUID.fromString(expect(create(otherTask, UUID.randomUUID()), 201).get("attemptId").asString());
+        FinishCaptureRequest request = signedFinish(readyToFinish(id, 1));
+        respondWith(BeginProofUploadOutcome.OPERATION_ID_CONFLICT);
+        expect(finish(request, finishKey), 202);
+        expect(finish(request, finishKey), 202);
+        JsonNode blocked = expect(status(id), 200);
+        assertThat(blocked.get("authorizationRecoveryBlocked").asBoolean()).isTrue();
+        assertThat(blocked.toString()).doesNotContain("authorizationBlockReason", "OPERATION_ID_CONFLICT");
+        FinishCaptureRequest otherRequest = signedFinish(readyToFinish(otherId, 1));
+        error(finish(otherRequest, finishKey), 409, "idempotency_conflict");
+        when(clock.instant()).thenReturn(NOW.plusSeconds(60));
+        error(finish(otherRequest, finishKey), 409, "idempotency_conflict");
+        error(finish(otherRequest, UUID.randomUUID()), 409, "task_deadline_passed");
+        assertOpenFinal(otherId);
+        verify(challenge).beginProofUpload(any(), any());
+    }
+
+    @Test
+    void lateChallengeDenialKeepsSealedTimeOnReplay() throws Exception {
+        UUID id = authorize();
+        FinishCaptureRequest request = signedFinish(readyToFinish(id, 5));
+        when(clock.instant()).thenReturn(NOW.plusSeconds(58));
+        doAnswer(call -> {
+            BeginProofUploadRequest command = call.getArgument(0);
+            when(clock.instant()).thenReturn(NOW.plusSeconds(62));
+            return BeginProofUploadResponse.newBuilder().setOperationId(command.getOperationId())
+                .setOutcome(BeginProofUploadOutcome.TASK_DEADLINE_PASSED).build();
+        }).when(challenge).beginProofUpload(any(), any());
+        error(finish(request, finishKey), 409, "proof_upload_denied");
+        error(finish(request, finishKey), 409, "proof_upload_denied");
+        JsonNode failed = expect(status(id), 200);
+        assertThat(failed.get("failureCode").asString()).isEqualTo("TASK_DEADLINE_PASSED");
+        assertThat(failed.get("sealedAt").asString()).isEqualTo(NOW.plusSeconds(58).toString());
+        assertThat(failed.has("submissionId")).isFalse();
+        verify(challenge).beginProofUpload(any(), any());
+    }
+
+    @Test
+    void sealsDuringGraceWithIssuedFinal() throws Exception {
+        UUID id = authorize();
+        jdbc.update("update video_capture_attempts set max_duration_seconds=15 where id=?", id);
+        FinishCaptureRequest request = signedFinish(readyToFinish(id, 1));
+        when(clock.instant()).thenReturn(NOW.plusSeconds(18));
+        respondWith(BeginProofUploadOutcome.TASK_UNAVAILABLE);
+        error(finish(request, finishKey), 409, "proof_upload_denied");
+        JsonNode failed = expect(status(id), 200);
+        assertThat(failed.get("failureCode").asString()).isEqualTo("TASK_UNAVAILABLE");
+        assertThat(failed.get("sealedAt").asString()).isEqualTo(NOW.plusSeconds(18).toString());
+    }
+
+    @Test
+    void rejectsFinishAtExactInactivityBoundary() throws Exception {
+        UUID id = authorize();
+        FinishCaptureRequest request = signedFinish(readyToFinish(id, 1));
+        when(clock.instant()).thenReturn(NOW.plusSeconds(40));
+        error(finish(request, finishKey), 409, "capture_timeout");
+        verify(challenge, never()).beginProofUpload(any(), any());
+        assertOpenFinal(id);
+    }
+
+    @Test
+    void checksFinishDeadlineAfterLockAndRespectsSavedGrace(@Autowired DeviceLock lock) throws Exception {
+        UUID id = authorize();
+        jdbc.update("""
+            update video_capture_attempts set max_duration_seconds=15,
+                capture_settings=capture_settings || '{"finishGracePeriodSeconds":5}' where id=?
+            """, id);
+        FinishCaptureRequest request = signedFinish(readyToFinish(id, 1));
+        try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
+            Future<HttpResponse<String>> delayed = lock.holdUntil(device, NOW.plusSeconds(20),
+                () -> finish(request, finishKey), worker);
+            error(delayed.get(), 409, "capture_timeout");
+        }
+        when(clock.instant()).thenReturn(NOW.plusSeconds(60));
+        error(finish(request, finishKey), 409, "task_deadline_passed");
+        verify(challenge, never()).beginProofUpload(any(), any());
+        assertOpenFinal(id);
+    }
+
+    @Test
+    void rejectsWrongOwnerDeviceSignaturePromptAndIncompleteManifest() throws Exception {
+        UUID id = authorize();
+        CaptureManifest manifest = readyToFinish(id, 2);
+        FinishCaptureRequest body = signedFinish(manifest);
+        String path = "/" + id + "/finish";
+        error(post(request(path), body), 400, "invalid_request");
+        error(post(request(path).header("Idempotency-Key", finishKey.toString())
+            .setHeader("Authorization", token(UUID.randomUUID())), body), 404, "capture_attempt_not_found");
+        error(finish(new FinishCaptureRequest(manifest, sign("VIDEO_PROOF_CAPTURE_START_V1", id, null, null)),
+            finishKey), 422, "invalid_device_signature");
+        CaptureManifest wrongDevice = new CaptureManifest(id, UUID.randomUUID(), manifest.finalPromptId(), 2,
+            20000L, 500L, manifest.lastCommitmentHash(), manifest.parts());
+        error(finish(signedFinish(wrongDevice), finishKey), 422, "invalid_manifest");
+        error(finish(signedFinish(withPrompt(manifest, UUID.randomUUID())), finishKey), 409, "invalid_capture_state");
+        CaptureManifest missingInit = new CaptureManifest(id, device, manifest.finalPromptId(), 1, 20000L, 400L,
+            manifest.lastCommitmentHash(), manifest.parts().subList(1, 3));
+        error(finish(signedFinish(missingInit), finishKey), 422, "invalid_manifest");
+        CaptureManifest onlyInit = new CaptureManifest(id, device, manifest.finalPromptId(), 0, 0L, 100L,
+            manifest.parts().getFirst().commitmentHash(), List.of(manifest.parts().getFirst()));
+        error(finish(signedFinish(onlyInit), finishKey), 400, "invalid_request");
+        jdbc.update("update trusted_capture_devices set status='REVOKED', revoked_at=now() where id=?", device);
+        error(finish(body, finishKey), 409, "device_revoked");
+        assertOpenFinal(id);
+        verify(challenge, never()).beginProofUpload(any(), any());
+    }
+
+    /** Создаёт реальную цепочку от init до последней части и получает FINAL. */
+    private CaptureManifest readyToFinish(UUID id, int mediaCount) throws Exception {
+        completeFirstAction(id);
+        List<Part> parts = new ArrayList<>();
+        SignedPart previous = part(id, -1, 100, 0, null);
+        expect(commit(id, previous), 200);
+        Base64.Encoder url = Base64.getUrlEncoder().withoutPadding();
+        parts.add(new Part(-1, url.encodeToString(previous.hash())));
+        for (int i = 0; i < mediaCount; i++) {
+            when(clock.instant()).thenReturn(NOW.plusSeconds((i + 1) * 10L));
+            previous = part(id, i, 200, 10000, previous.hash());
+            expect(commit(id, previous), 200);
+            parts.add(new Part(i, url.encodeToString(previous.hash())));
+        }
+        UUID promptId = UUID.fromString(expect(finalPrompt(id), 200).at("/prompt/promptId").asString());
+        return new CaptureManifest(id, device, promptId, mediaCount, mediaCount * 10000L,
+            100L + mediaCount * 200L, parts.getLast().commitmentHash(), parts);
+    }
+
+    /** Меняет только ID второго действия для проверки отказа и конфликта ключа. */
+    private CaptureManifest withPrompt(CaptureManifest manifest, UUID promptId) {
+        return new CaptureManifest(manifest.attemptId(), device, promptId, manifest.mediaPartCount(),
+            manifest.totalDurationMs(), manifest.totalBytes(), manifest.lastCommitmentHash(), manifest.parts());
+    }
+
+    /** Формирует байты на стороне тестового клиента независимо от серверного валидатора. */
+    private FinishCaptureRequest signedFinish(CaptureManifest manifest) throws Exception {
+        Base64.Decoder decoder = Base64.getUrlDecoder();
+        Signature signer = signer("VIDEO_PROOF_FINISH_V1");
+        signer.update(uuid(manifest.attemptId()));
+        signer.update(uuid(manifest.deviceId()));
+        signer.update(uuid(manifest.finalPromptId()));
+        signer.update(ByteBuffer.allocate(20).putInt(manifest.mediaPartCount()).putLong(manifest.totalDurationMs())
+            .putLong(manifest.totalBytes()).array());
+        signer.update(decoder.decode(manifest.lastCommitmentHash()));
+        signer.update(ByteBuffer.allocate(4).putInt(manifest.parts().size()).array());
+        for (Part part : manifest.parts()) {
+            signer.update(ByteBuffer.allocate(4).putInt(part.partNumber()).array());
+            signer.update(decoder.decode(part.commitmentHash()));
+        }
+        return new FinishCaptureRequest(manifest, Base64.getUrlEncoder().withoutPadding().encodeToString(signer.sign()));
+    }
+
+    /** Выполняет HTTP-вызов с ключом, созданным отдельно от подписанного манифеста. */
+    private HttpResponse<String> finish(FinishCaptureRequest body, UUID keyId) throws Exception {
+        return post(request("/" + body.manifest().attemptId() + "/finish")
+            .header("Idempotency-Key", keyId.toString()), body);
+    }
+
+    /** Проверяет отсутствие частичной фиксации после отказа или отката. */
+    private void assertOpenFinal(UUID id) {
+        assertThat(jdbc.queryForObject("""
+            select a.state='CAPTURING' and a.sealed_at is null and a.finish_operation_id is null
+                and a.pending_submission_id is null and a.begin_operation_id is null and a.signed_manifest is null
+                and p.completed_at is null
+              from video_capture_attempts a join capture_prompts p on p.attempt_id=a.id
+             where a.id=? and p.phase='FINAL'
+            """, Boolean.class, id)).isTrue();
+    }
+
+    /** Ответ без разрешения сохраняет исходный идентификатор команды. */
+    private void respondWith(BeginProofUploadOutcome outcome) {
+        doAnswer(call -> {
+            BeginProofUploadRequest command = call.getArgument(0);
+            return BeginProofUploadResponse.newBuilder().setOperationId(command.getOperationId())
+                .setOutcome(outcome).build();
+        }).when(challenge).beginProofUpload(any(), any());
+    }
+
+    /** Воспроизводит ответ Challenge с полным снимком задания версии 1. */
+    private BeginProofUploadResponse permission(BeginProofUploadRequest command, UUID challengeId) {
+        ProofTaskSnapshot snapshot = ProofTaskSnapshot.newBuilder().setDayNumber(2).setExerciseId(2).setVariationId(4)
+            .setExerciseName("Push-ups").setVariationName("Narrow grip").setDescription("Narrow hand position")
+            .setInstructions("Place palms closer than shoulder width.")
+            .setTarget(ProofTaskTarget.newBuilder().setMetric("REPETITIONS").setValue(20).setUnit("REP")).build();
+        ProofUploadAuthorization authorization = ProofUploadAuthorization.newBuilder()
+            .setAuthorizationId(UUID.randomUUID().toString()).setParticipantId(UUID.randomUUID().toString())
+            .setChallengeId(challengeId.toString()).setTaskId(command.getTaskId()).setSubmissionId(command.getSubmissionId())
+            .setUploadStartedAt(Timestamp.newBuilder().setSeconds(clock.instant().getEpochSecond()))
+            .setTaskDeadlineAt(Timestamp.newBuilder().setSeconds(NOW.plusSeconds(60).getEpochSecond()))
+            .setUploadDeadlineAt(Timestamp.newBuilder().setSeconds(NOW.plusSeconds(3660).getEpochSecond()))
+            .setTaskSnapshotVersion(1).setTaskSnapshot(snapshot).build();
+        return BeginProofUploadResponse.newBuilder().setOperationId(command.getOperationId())
+            .setOutcome(BeginProofUploadOutcome.AUTHORIZED).setAuthorization(authorization).build();
     }
 
     /** Получает и сразу подтверждает INITIAL без искусственного ожидания. */

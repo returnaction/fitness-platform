@@ -5,10 +5,13 @@ import io.github.returnaction.fitness.videoproof.capture.dto.AbortCaptureRespons
 import io.github.returnaction.fitness.videoproof.capture.dto.CaptureAttemptStatusResponse;
 import io.github.returnaction.fitness.videoproof.capture.dto.CreateCaptureAttemptRequest;
 import io.github.returnaction.fitness.videoproof.capture.dto.CreateCaptureAttemptResponse;
+import io.github.returnaction.fitness.videoproof.capture.dto.FinishCaptureRequest;
+import io.github.returnaction.fitness.videoproof.capture.dto.FinishCaptureResponse;
 import io.github.returnaction.fitness.videoproof.capture.dto.SignedCaptureRequest;
 import io.github.returnaction.fitness.videoproof.capture.dto.StartCaptureResponse;
 import io.github.returnaction.fitness.videoproof.capture.service.CaptureAttemptResult;
 import io.github.returnaction.fitness.videoproof.capture.service.CaptureAttemptService;
+import io.github.returnaction.fitness.videoproof.capture.service.CaptureFinishService;
 import jakarta.validation.Valid;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -31,6 +34,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class CaptureAttemptController {
     private final CaptureAttemptService service;
+    private final CaptureFinishService captureFinishService;
 
     /** Для новой попытки возвращает 201, для повтора с сохранённым ключом 200. */
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -53,6 +57,19 @@ public class CaptureAttemptController {
 
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
             .body(service.start(userId, attemptId, request.signature()));
+    }
+
+    /** Возвращает передачу либо 202, пока сервер ожидает решения Challenge. */
+    @PostMapping(value = "/{attemptId}/finish", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<FinishCaptureResponse> finishCapture(
+        @AuthenticationPrincipal UUID userId, @PathVariable UUID attemptId,
+        @RequestHeader("Idempotency-Key") UUID key,
+        @RequestHeader(value = "X-Request-Deadline-Millis", required = false) Long deadlineMillis,
+        @Valid @RequestBody FinishCaptureRequest request) {
+
+        FinishCaptureResponse result = captureFinishService.finish(userId, attemptId, key, request, deadlineMillis);
+        HttpStatus status = result instanceof FinishCaptureResponse.Pending ? HttpStatus.ACCEPTED : HttpStatus.OK;
+        return ResponseEntity.status(status).cacheControl(CacheControl.noStore()).body(result);
     }
 
     /** Завершает открытую попытку с причиной или возвращает результат прерывания. */

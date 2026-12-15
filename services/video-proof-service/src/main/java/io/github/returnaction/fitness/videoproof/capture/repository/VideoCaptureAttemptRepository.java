@@ -3,6 +3,7 @@ package io.github.returnaction.fitness.videoproof.capture.repository;
 import io.github.returnaction.fitness.videoproof.capture.entity.VideoCaptureAttemptEntity;
 import io.github.returnaction.fitness.videoproof.capture.repository.projection.AttemptRow;
 import io.github.returnaction.fitness.videoproof.capture.repository.projection.AttemptStatusRow;
+import io.github.returnaction.fitness.videoproof.capture.repository.projection.FinishReplayRow;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -16,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 public interface VideoCaptureAttemptRepository extends Repository<VideoCaptureAttemptEntity, UUID> {
     String ATTEMPT = """
         select a.id as "attemptId", a.task_id as "taskId", a.device_id as "deviceId",
+               a.challenge_id as "challengeId", a.version,
                a.start_operation_id as "operationId", a.state, a.task_deadline_at as "taskDeadlineAt",
                a.created_at as "createdAt", a.started_at as "startedAt", a.last_activity_at as "lastActivityAt",
                a.finished_at as "finishedAt", a.sealed_at as "sealedAt", a.failure_code as "failureCode",
@@ -70,6 +72,38 @@ public interface VideoCaptureAttemptRepository extends Repository<VideoCaptureAt
 
     @Query(value = ATTEMPT + OWNED + BY_ID + " for update of a, d", nativeQuery = true)
     Optional<AttemptRow> lockOwned(UUID userId, UUID attemptId);
+
+    /** Видимый конфликт имеет приоритет над сроком. Гонку с ещё не завершённой фиксацией разрешит UNIQUE. */
+    @Query(value = ATTEMPT + """
+        , exists (select 1 from video_capture_attempts other
+                   where other.user_id = :userId and other.finish_operation_id = :key
+                     and other.id <> :attemptId) as "keyConflict"
+        """ + OWNED + BY_ID + " for update of a, d", nativeQuery = true)
+    Optional<FinishLock> lockForFinish(UUID userId, UUID attemptId, UUID key);
+
+    interface FinishLock extends AttemptRow {
+        boolean isKeyConflict();
+    }
+
+    /** Ключ завершения уникален для игрока, в том числе при гонке разных попыток. */
+    @Transactional(readOnly = true)
+    @Query(value = ATTEMPT + """
+        , a.signed_manifest as "signedManifest", a.pending_submission_id as "pendingSubmissionId",
+          a.begin_operation_id as "beginOperationId"
+        """ + OWNED + " where a.user_id = :userId and a.finish_operation_id = :key", nativeQuery = true)
+    Optional<FinishReplayRow> findFinish(UUID userId, UUID key);
+
+    /** Привязывает ключ повтора и команду Challenge к неизменяемому составу записи. */
+    @Modifying
+    @Query(value = """
+        update video_capture_attempts
+           set state = 'SEALED', sealed_at = :now, signed_manifest = :signedManifest,
+               finish_operation_id = :key, pending_submission_id = :submissionId, begin_operation_id = :beginId,
+               next_authorization_retry_at = :retryAt, updated_at = :now, version = version + 1
+         where id = :attemptId and state = 'CAPTURING'
+        """, nativeQuery = true)
+    int seal(UUID attemptId, UUID key, byte[] signedManifest, UUID submissionId, UUID beginId,
+             Instant retryAt, Instant now);
 
     @Transactional(readOnly = true)
     @Query(value = ATTEMPT + """

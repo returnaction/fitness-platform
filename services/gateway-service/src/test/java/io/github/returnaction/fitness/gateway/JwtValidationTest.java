@@ -425,7 +425,8 @@ class JwtValidationTest {
             "POST, /submissions/{submissionId}/confirm-parts",
             "GET, /submissions/{submissionId}"})
     void videoProofRequiresActiveSession(String method, String template) throws Exception {
-        boolean preparation = template.equals("/tasks/{taskId}/preparation");
+        boolean forwardsDeadline = template.equals("/tasks/{taskId}/preparation")
+                || template.equals("/capture-attempts/{attemptId}/finish");
         AtomicReference<Instant> sessionDeadline = new AtomicReference<>();
         String path = "/api/v1/video-proof" + template.replaceAll("\\{[a-zA-Z]+}", UUID.randomUUID().toString());
         URI uri = URI.create("http://127.0.0.1:" + port + path);
@@ -456,7 +457,7 @@ class JwtValidationTest {
                     .thenAnswer(invocation -> {
                         RequestDeadline deadline = invocation.getArgument(3);
                         assertThat(deadline.remainingNanos()).isPositive().isLessThanOrEqualTo(7_000_000_000L);
-                        if (preparation) {
+                        if (forwardsDeadline) {
                             sessionDeadline.set(Instant.now().plusNanos(deadline.remainingNanos()));
                             // Имитируем задержку ответа Identity, чтобы отличить остаток от новых семи секунд.
                             TimeUnit.MILLISECONDS.sleep(200);
@@ -475,7 +476,7 @@ class JwtValidationTest {
             assertThat(received.path()).isEqualTo(path);
             assertThat(received.method()).isEqualTo(method);
             assertAbsentHeaders(received, "X-User-Id");
-            if (preparation) {
+            if (forwardsDeadline) {
                 long deadline = Long.parseLong(received.header("X-Request-Deadline-Millis"));
                 long expected = sessionDeadline.get().toEpochMilli();
                 assertThat(deadline).isBetween(expected - 50, expected + 50);

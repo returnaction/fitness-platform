@@ -40,4 +40,12 @@ public interface CapturePromptRepository extends Repository<CapturePromptEntity,
          where id = :promptId and attempt_id = :attemptId and phase = 'INITIAL' and completed_at is null
         """, nativeQuery = true)
     int complete(UUID attemptId, UUID promptId, Instant now);
+
+    /** Только команда завершения вправе подтвердить FINAL одновременно с фиксацией манифеста. */
+    @Modifying
+    @Query(value = """
+        update capture_prompts set completed_at = :now
+         where id = :promptId and attempt_id = :attemptId and phase = 'FINAL' and completed_at is null
+        """, nativeQuery = true)
+    int completeFinal(UUID attemptId, UUID promptId, Instant now);
 }

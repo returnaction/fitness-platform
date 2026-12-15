@@ -2,7 +2,6 @@ package io.github.returnaction.fitness.videoproof.capture.service;
 
 import io.github.returnaction.fitness.videoproof.capture.dto.CaptureCommitmentResponse;
 import io.github.returnaction.fitness.videoproof.capture.dto.CaptureSettings;
-import io.github.returnaction.fitness.videoproof.capture.entity.CaptureAttemptState;
 import io.github.returnaction.fitness.videoproof.capture.exception.CaptureException;
 import io.github.returnaction.fitness.videoproof.capture.exception.UnexpectedPartNumberException;
 import io.github.returnaction.fitness.videoproof.capture.repository.CaptureCommitmentRepository;
@@ -44,30 +43,12 @@ public class CaptureCommitmentTransactions {
         }
 
         CaptureSettings settings = json.readValue(attempt.getSettings(), CaptureSettings.class);
-        checkCapture(attempt, settings, chain.getFinalIssued(), now);
+        CaptureAttemptTransactions.checkCapture(attempt, settings, chain.getFinalIssued(), now);
         checkPart(part, chain, settings);
         commitments.insert(id, part.number(), part.sizeBytes(), part.durationMs(), part.fileHash(),
             part.previousHash(), part.commitmentHash(), part.signature(), now);
         commitments.markActivity(id, now);
         return new CaptureCommitmentResponse(id, part.number(), now, now);
-    }
-
-    /** Запас после выдачи FINAL не продлевает срок задания и таймаут без подтверждений. */
-    private void checkCapture(AttemptRow attempt, CaptureSettings settings, boolean finalIssued, Instant now) {
-        if (attempt.getState() != CaptureAttemptState.CAPTURING) {
-            throw new CaptureException("invalid_capture_state");
-        }
-        if (!now.isBefore(attempt.getTaskDeadlineAt())) {
-            throw new CaptureException("task_deadline_passed");
-        }
-        Instant deadline = attempt.getStartedAt().plusSeconds(settings.maxDurationSeconds());
-        if (finalIssued) {
-            deadline = deadline.plusSeconds(settings.finishGracePeriodSeconds());
-        }
-        if (!now.isBefore(deadline)
-            || !now.isBefore(attempt.getLastActivityAt().plusSeconds(settings.networkTimeoutSeconds()))) {
-            throw new CaptureException("capture_timeout");
-        }
     }
 
     /** Длительность считаем только для новых описаний, включая короткий последний фрагмент. */

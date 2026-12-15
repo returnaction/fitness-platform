@@ -14,8 +14,15 @@
     <properties>
         <!-- Ограничение глубины при чтении недоверенного ASN.1 в Video Proof. -->
         <bouncycastle.version>1.87</bouncycastle.version>
+        <aws-sdk.version>2.61.0</aws-sdk.version>
     </properties>
     <dependencies>
+        <!-- Локальная подпись SigV4 без сетевого клиента S3. -->
+        <dependency>
+            <groupId>software.amazon.awssdk</groupId>
+            <artifactId>http-auth-aws</artifactId>
+            <version>${aws-sdk.version}</version>
+        </dependency>
         <dependency>
             <groupId>io.github.returnaction.fitness</groupId>
             <artifactId>fitness-grpc-contracts</artifactId>

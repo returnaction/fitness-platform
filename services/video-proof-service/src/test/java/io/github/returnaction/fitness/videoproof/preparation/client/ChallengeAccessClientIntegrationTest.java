@@ -5,6 +5,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.google.protobuf.Timestamp;
 import com.google.protobuf.util.Timestamps;
+import io.github.returnaction.fitness.contracts.challenge.task.access.v1.BeginProofUploadOutcome;
+import io.github.returnaction.fitness.contracts.challenge.task.access.v1.BeginProofUploadRequest;
+import io.github.returnaction.fitness.contracts.challenge.task.access.v1.BeginProofUploadResponse;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.ChallengeTaskAccessServiceGrpc;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.CheckTaskAccessRequest;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.CheckTaskAccessResponse;
@@ -131,6 +134,40 @@ class ChallengeAccessClientIntegrationTest {
     }
 
     @Test
+    void beginUsesOneThreeSecondDeadlineAndPreservesTransportStatus() {
+        BeginProofUploadRequest request = BeginProofUploadRequest.newBuilder()
+            .setOperationId(UUID.randomUUID().toString()).setSubmissionId(UUID.randomUUID().toString())
+            .setUserId(PLAYER.toString()).setTaskId(TASK.toString()).build();
+        BeginProofUploadResponse response = client.beginProofUpload(request, null);
+        assertThat(response.getOperationId()).isEqualTo(request.getOperationId());
+        assertThat(response.getOutcome()).isEqualTo(BeginProofUploadOutcome.TASK_DEADLINE_PASSED);
+        assertThat(challenge.beginRequest).isEqualTo(request);
+        assertThat(challenge.calls.get()).isOne();
+
+        challenge.status = Status.DEADLINE_EXCEEDED;
+        assertThatThrownBy(() -> client.beginProofUpload(request, null))
+            .isInstanceOfSatisfying(StatusRuntimeException.class, failure ->
+                assertThat(failure.getStatus().getCode()).isEqualTo(Status.Code.DEADLINE_EXCEEDED));
+        assertThat(challenge.remainingMillis).isBetween(2500L, 3000L);
+        assertThat(challenge.calls.get()).isEqualTo(2);
+    }
+
+    @Test
+    void beginRespectsRemainingBudgetAndSkipsExpiredRequest() {
+        BeginProofUploadRequest request = BeginProofUploadRequest.newBuilder()
+            .setOperationId(UUID.randomUUID().toString()).setSubmissionId(UUID.randomUUID().toString())
+            .setUserId(PLAYER.toString()).setTaskId(TASK.toString()).build();
+        client.beginProofUpload(request, null);
+        client.beginProofUpload(request, clock.millis() + 7000);
+        assertThat(challenge.remainingMillis).isBetween(2500L, 3000L);
+        client.beginProofUpload(request, clock.millis() + 500);
+        assertThat(challenge.remainingMillis).isBetween(1L, 500L);
+        assertThatThrownBy(() -> client.beginProofUpload(request, clock.millis()))
+            .isInstanceOf(ChallengeUnavailableException.class);
+        assertThat(challenge.calls.get()).isEqualTo(3);
+    }
+
+    @Test
     void sendsOnlyPlayerAndTaskOnceWithinConfiguredLimit() {
         assertThat(client.checkTaskAccess(PLAYER, TASK, clock.millis() + 7000)).isEqualTo(ALLOWED);
         assertThat(challenge.request.getUserId()).isEqualTo(PLAYER.toString());
@@ -249,6 +286,21 @@ class ChallengeAccessClientIntegrationTest {
         private volatile long remainingMillis;
         private volatile CheckTaskAccessResponse reply;
         private volatile Status status;
+        private volatile BeginProofUploadRequest beginRequest;
+
+        @Override
+        public void beginProofUpload(BeginProofUploadRequest input, StreamObserver<BeginProofUploadResponse> observer) {
+            calls.incrementAndGet();
+            beginRequest = input;
+            remainingMillis = Context.current().getDeadline().timeRemaining(TimeUnit.MILLISECONDS);
+            if (status == null) {
+                observer.onNext(BeginProofUploadResponse.newBuilder()
+                    .setOperationId(input.getOperationId())
+                    .setOutcome(BeginProofUploadOutcome.TASK_DEADLINE_PASSED).build());
+                observer.onCompleted();
+            }
+            // Иначе оставляем запрос без ответа до настоящего клиентского таймаута.
+        }
 
         @Override
         public void checkTaskAccess(CheckTaskAccessRequest input, StreamObserver<CheckTaskAccessResponse> observer) {

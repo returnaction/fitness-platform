@@ -143,6 +143,24 @@ public class CaptureAttemptTransactions {
             new CapturePromptResponse(promptId, CapturePromptPhase.INITIAL, action, now)));
     }
 
+    /** Для описаний и finish запас после выдачи FINAL не продлевает срок задания и таймаут без подтверждений. */
+    static void checkCapture(AttemptRow attempt, CaptureSettings settings, boolean finalIssued, Instant now) {
+        if (attempt.getState() != CAPTURING) {
+            throw new CaptureException("invalid_capture_state");
+        }
+        if (!now.isBefore(attempt.getTaskDeadlineAt())) {
+            throw new CaptureException("task_deadline_passed");
+        }
+        Instant deadline = attempt.getStartedAt().plusSeconds(settings.maxDurationSeconds());
+        if (finalIssued) {
+            deadline = deadline.plusSeconds(settings.finishGracePeriodSeconds());
+        }
+        if (!now.isBefore(deadline)
+            || !now.isBefore(attempt.getLastActivityAt().plusSeconds(settings.networkTimeoutSeconds()))) {
+            throw new CaptureException("capture_timeout");
+        }
+    }
+
     static void requireState(CaptureAttemptState state, CaptureAttemptState required) {
         if (state == ABORTED) {
             throw new CaptureException("capture_attempt_aborted");

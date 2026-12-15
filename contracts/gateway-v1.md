@@ -43,7 +43,7 @@ GET для /coins/me и /coins/daily-reward/status; POST для /coins/daily-rew
 
 Gateway передаёт Content-Type, Accept, Authorization для защищённых операций, Idempotency-Key,
 сгенерированный Gateway X-Request-Id и X-Forwarded-For из TCP peer.
-Для GET карточки челленджа и подготовки задания Gateway сам задаёт `X-Request-Deadline-Millis`.
+Для GET карточки челленджа, GET подготовки задания и POST finish Gateway сам задаёт `X-Request-Deadline-Millis`.
 Правила передачи заголовков устройства приведены в разделе Video Proof.
 Gateway всегда создаёт новый UUID; клиентский X-Request-Id игнорируется, даже корректный. Клиентские user/role,
 Cookie, Forwarded и X-Forwarded-* не являются доверенным контекстом.
@@ -135,9 +135,11 @@ HTTP transport failure — 502 upstream_unavailable, timeout — 504 upstream_ti
 Маршруты подключены в T006.2. Путь, метод, статус, тело и коды владельца сохраняются.
 Для всех маршрутов обязательны Bearer и CheckSession ACTIVE. Gateway не добавляет userId
 из запроса клиента, не принимает query string и не повторяет команды. Бюджет 7 с общий.
-В Video Proof только для GET подготовки Gateway передаёт `X-Request-Deadline-Millis`,
+В Video Proof для GET подготовки и POST finish Gateway передаёт `X-Request-Deadline-Millis`,
 абсолютный срок в миллисекундах Unix-времени из остатка общего бюджета.
-Значение клиента отбрасывается. Video Proof ограничивает этим сроком вызов CheckTaskAccess.
+Значение клиента отбрасывается. Video Proof ограничивает этим сроком синхронные вызовы
+CheckTaskAccess и BeginProofUpload. Если после фиксации SEALED времени не осталось,
+разрешение восстанавливается в фоне с теми же ID и собственным таймаутом RPC.
 Сетевой сбой или 504 не доказывают откат. Сохранять no-store, Retry-After и WWW-Authenticate.
 
 Публичные схемы 429 и 503 учитывают источник ошибки для всех 14 операций.

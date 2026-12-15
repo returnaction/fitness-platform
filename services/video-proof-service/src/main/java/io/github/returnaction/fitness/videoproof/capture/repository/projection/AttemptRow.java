@@ -9,6 +9,8 @@ import java.util.UUID;
 /** Условия попытки и привязка устройства для сверки до и после блокировки. */
 public interface AttemptRow {
     UUID getAttemptId();
+    UUID getChallengeId();
+    long getVersion();
     UUID getTaskId();
     UUID getDeviceId();
     UUID getOperationId();

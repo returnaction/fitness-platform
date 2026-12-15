@@ -99,9 +99,10 @@ It remains open for P11. No second phone was available and the emulator failed a
 [T010](specs/029-task-camera/T010-verification.md) covers capture start and INITIAL confirmation.
 [T011](specs/029-task-camera/T011-verification.md) covers encrypted fragments and signed metadata.
 [T012](specs/029-task-camera/T012-verification.md) covers FINAL issuance, Android finish,
-recovery and signed manifest validation. The finish HTTP handler, atomic SEALED
-transition and Challenge authorization belong to T013.
-T006, T008 and T013 remain open. Do not start T013 or other work without explicit user approval.
+recovery and signed manifest validation.
+[T013](specs/029-task-camera/T013-verification.md) covers finish, atomic SEALED,
+Challenge authorization, server recovery and signed PUT URLs. Verified without a phone.
+T006 and T008 remain open. Do not start T014 or other work without explicit user approval.
 
 [Completed specification 028 and Android verification](specs/028-my-tasks/verification.md).
 
