@@ -120,12 +120,12 @@ For local development and acceptance of 029 (including T018 and T019), use LOCAL
 isolated stand. Do not run live STRICT registration or require Google connectivity for these
 checks. Verify STRICT on a physical Android before production release as specified in
 [029](specs/029-task-camera/spec.md#режимы-проверки-ключа-android).
-[T019](specs/029-task-camera/tasks.md#локальная-приёмка-на-samsung) requires a real recording
-from the regular Samsung app on the existing LOCAL stack. Verify every stored version
-against the signed recording. The T018 temporary stack and a synthetic PUT do not prove this.
+[T019](specs/029-task-camera/T019-verification.md) passed on the existing LOCAL stack.
+The regular Samsung app uploaded one recording to persistent MinIO. All 17 versions
+matched the signed recording before and after a cold app restart. Keep the recording private.
 [T020](specs/029-task-camera/tasks.md#перед-выпуском-в-production) tracks deferred work
 required before production release. This work does not block T019 or later specifications.
-Do not mark deferred checks as passed. Do not start T019 or other work without explicit user approval.
+Do not mark deferred checks as passed. Do not start T020 or other work without explicit user approval.
 
 [Completed specification 028 and Android verification](specs/028-my-tasks/verification.md).
 
