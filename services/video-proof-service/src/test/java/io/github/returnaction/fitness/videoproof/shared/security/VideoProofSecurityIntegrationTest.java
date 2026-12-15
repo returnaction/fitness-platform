@@ -28,6 +28,8 @@ import io.github.returnaction.fitness.videoproof.device.service.DeviceRegistrati
 import io.github.returnaction.fitness.videoproof.device.service.RegistrationChallengeResult;
 import io.github.returnaction.fitness.videoproof.device.service.RegistrationChallengeService;
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeAccessClient;
+import io.github.returnaction.fitness.videoproof.processing.service.ProcessingJobCreation;
+import io.github.returnaction.fitness.videoproof.processing.service.ProcessingJobTransactions;
 import io.github.returnaction.fitness.videoproof.capture.repository.CaptureCommitmentRepository;
 import io.github.returnaction.fitness.videoproof.capture.repository.CapturePromptRepository;
 import io.github.returnaction.fitness.videoproof.capture.repository.VideoCaptureAttemptRepository;
@@ -101,6 +103,10 @@ class VideoProofSecurityIntegrationTest {
     private UploadUrlRepository uploadUrls;
     @MockitoBean
     private ConfirmationRepository confirmations;
+    @MockitoBean
+    private ProcessingJobCreation processingJobCreation;
+    @MockitoBean
+    private ProcessingJobTransactions processingJobTransactions;
     @MockitoBean
     private ChallengeAccessClient challengeAccessClient;
     @MockitoBean

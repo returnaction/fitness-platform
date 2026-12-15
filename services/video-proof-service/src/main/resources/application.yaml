@@ -9,8 +9,8 @@ spring:
   task:
     scheduling:
       pool:
-        # Сверка S3 и BeginProofUpload могут одновременно ждать сеть. Оставляем поток для задач БД.
-        size: 3
+        # S3, BeginProofUpload и публикация в RabbitMQ могут одновременно ждать сеть.
+        size: 4
 
   jackson:
     deserialization:
@@ -36,10 +36,25 @@ spring:
   liquibase:
     change-log: classpath:/db/changelog/db.changelog-master.yaml
 
+  rabbitmq:
+    host: ${RABBITMQ_HOST}
+    port: ${RABBITMQ_PORT}
+    username: ${RABBITMQ_USERNAME}
+    password: ${RABBITMQ_PASSWORD}
+    connection-timeout: 5s
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
+
 server:
   port: ${SERVER_PORT}
 
 management:
+  health:
+    # Недоступность фоновой очереди не должна выключать приём загрузок 029.
+    rabbit:
+      enabled: false
   endpoints:
     web:
       exposure:
@@ -108,6 +123,14 @@ video-proof:
     presign-ttl-seconds: ${VIDEO_PROOF_S3_PRESIGN_TTL_SECONDS}
     access-key-file: ${VIDEO_PROOF_S3_ACCESS_KEY_FILE}
     secret-key-file: ${VIDEO_PROOF_S3_SECRET_KEY_FILE}
+
+  processing:
+    work-dir: ${VIDEO_PROOF_PROCESSING_WORK_DIR}
+    dispatch-delay: ${VIDEO_PROOF_PROCESSING_DISPATCH_DELAY}
+    recovery-delay: ${VIDEO_PROOF_PROCESSING_RECOVERY_DELAY}
+    job-timeout: ${VIDEO_PROOF_PROCESSING_JOB_TIMEOUT}
+    access-key-file: ${VIDEO_PROOF_PROCESSING_ACCESS_KEY_FILE}
+    secret-key-file: ${VIDEO_PROOF_PROCESSING_SECRET_KEY_FILE}
 
   device-registration:
     challenge-ttl: ${VIDEO_PROOF_DEVICE_REGISTRATION_CHALLENGE_TTL}

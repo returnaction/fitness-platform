@@ -84,3 +84,21 @@ video_parts.sha256 bytea
 video_parts.storage_completed_from timestamp with time zone
 video_parts.storage_completed_to timestamp with time zone
 video_parts.confirmed_at timestamp with time zone
+video_processing_jobs.id uuid
+video_processing_jobs.submission_id uuid
+video_processing_jobs.state character varying(24)
+video_processing_jobs.attempt_count integer
+video_processing_jobs.next_dispatch_at timestamp with time zone?
+video_processing_jobs.next_attempt_at timestamp with time zone?
+video_processing_jobs.lease_until timestamp with time zone?
+video_processing_jobs.last_error_code character varying(100)?
+video_processing_jobs.created_at timestamp with time zone
+video_processing_jobs.updated_at timestamp with time zone
+video_assets.id uuid
+video_assets.submission_id uuid
+video_assets.object_key text
+video_assets.object_version text
+video_assets.size_bytes bigint
+video_assets.sha256 bytea
+video_assets.duration_ms bigint
+video_assets.created_at timestamp with time zone

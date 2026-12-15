@@ -1,6 +1,7 @@
 package io.github.returnaction.fitness.videoproof;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -16,6 +17,7 @@ import java.sql.Statement;
 import java.util.Objects;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
+import org.springframework.amqp.rabbit.listener.SimpleMessageListenerContainer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -69,6 +71,12 @@ class VideoProofServiceApplicationTest {
 
     @LocalServerPort
     private int port;
+
+    @Test
+    void doesNotConsumeUntilAssemblyWorkerIsAvailable(@Autowired SimpleMessageListenerContainer listener) {
+        assertFalse(listener.isAutoStartup());
+        assertFalse(listener.isRunning());
+    }
 
     @Test
     void healthIsAvailableAndOtherRequestsAreDenied() throws Exception {

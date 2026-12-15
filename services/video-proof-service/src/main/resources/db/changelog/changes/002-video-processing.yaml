@@ -1,0 +1,10 @@
+databaseChangeLog:
+  - changeSet:
+      id: 002-video-processing
+      author: returnaction
+      dbms: postgresql
+      changes:
+        - sqlFile:
+            path: 002-video-processing.sql
+            relativeToChangelogFile: true
+            stripComments: false

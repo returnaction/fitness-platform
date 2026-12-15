@@ -3,6 +3,7 @@ package io.github.returnaction.fitness.videoproof.upload.service;
 import io.github.returnaction.fitness.videoproof.capture.exception.CaptureException;
 import io.github.returnaction.fitness.videoproof.capture.repository.projection.AttemptRow;
 import io.github.returnaction.fitness.videoproof.capture.service.CaptureAccess;
+import io.github.returnaction.fitness.videoproof.processing.service.ProcessingJobCreation;
 import io.github.returnaction.fitness.videoproof.upload.configuration.UploadRecoveryProperties;
 import io.github.returnaction.fitness.videoproof.upload.dto.ConfirmPartsResponse;
 import io.github.returnaction.fitness.videoproof.upload.dto.ConfirmPartsResponse.Result;
@@ -38,6 +39,7 @@ public class PartConfirmationTransactions {
     private final ConfirmationRepository confirmationRepo;
     private final UploadUrlRepository uploadUrlRepo;
     private final CaptureAccess captureAccess;
+    private final ProcessingJobCreation processingJobCreation;
     private final UploadRecoveryProperties uploadRecoveryProperties;
     private final Clock clock;
 
@@ -124,9 +126,11 @@ public class PartConfirmationTransactions {
         String state = outcome(failure, confirmed.size() == parts.size(), now, submission.getUploadDeadlineAt());
         if (confirmed.size() != previousCount || !state.equals(submission.getState())) {
             requireOne(confirmationRepo.updateSubmission(submissionId, submission.getVersion(), state, failure, now));
-            if (failure != null || "UPLOADED".equals(state)) {
-                String attemptState = failure == null ? "COMPLETED" : "FAILED";
-                requireOne(confirmationRepo.finishAttempt(attemptId, attemptState, failure, now));
+            if (failure != null) {
+                requireOne(confirmationRepo.finishAttempt(attemptId, "FAILED", failure, now));
+            } else if ("UPLOADED".equals(state)) {
+                requireOne(confirmationRepo.finishAttempt(attemptId, "COMPLETED", null, now));
+                processingJobCreation.create(submissionId);
             }
         }
         if (failure != null) {

@@ -214,6 +214,61 @@ BEGIN
     -- Частичная уникальность не включает конечные состояния. Запрет пересъёмки после
     -- фиксации требует отдельной проверки сервисом и не подменяется этим индексом.
     UPDATE video_capture_attempts SET state = 'COMPLETED', finished_at = now();
+
+    INSERT INTO video_processing_jobs (id, submission_id, next_dispatch_at, created_at, updated_at)
+    SELECT gen_random_uuid(), id, now(), now(), now() FROM video_submissions;
+    IF EXISTS (SELECT FROM video_processing_jobs WHERE state <> 'PENDING' OR attempt_count <> 0) THEN
+        RAISE EXCEPTION 'Задача должна начинаться в PENDING без попыток';
+    END IF;
+    PERFORM pg_temp.reject_write('UPDATE video_processing_jobs SET id = (SELECT id FROM video_processing_jobs LIMIT 1)', '23505');
+    PERFORM pg_temp.reject_write('UPDATE video_processing_jobs SET submission_id = (SELECT id FROM video_submissions LIMIT 1)', '23505');
+    PERFORM pg_temp.reject_write('UPDATE video_processing_jobs SET submission_id = gen_random_uuid()', '23503');
+    PERFORM pg_temp.reject_write($$UPDATE video_processing_jobs SET state = 'UNKNOWN'$$);
+    PERFORM pg_temp.reject_write('UPDATE video_processing_jobs SET attempt_count = 1');
+    PERFORM pg_temp.reject_write('UPDATE video_processing_jobs SET lease_until = now()');
+    PERFORM pg_temp.reject_write('UPDATE video_processing_jobs SET next_dispatch_at = NULL');
+    PERFORM pg_temp.reject_write('UPDATE video_processing_jobs SET next_attempt_at = now()');
+    PERFORM pg_temp.reject_write($$UPDATE video_processing_jobs SET last_error_code = 'TIMEOUT'$$);
+
+    UPDATE video_processing_jobs SET state = 'RUNNING', attempt_count = 1, next_dispatch_at = NULL, lease_until = now();
+    PERFORM pg_temp.reject_write('UPDATE video_processing_jobs SET attempt_count = 0');
+    PERFORM pg_temp.reject_write('UPDATE video_processing_jobs SET attempt_count = 6');
+    PERFORM pg_temp.reject_write('UPDATE video_processing_jobs SET lease_until = NULL');
+    PERFORM pg_temp.reject_write('UPDATE video_processing_jobs SET next_dispatch_at = now()');
+
+    UPDATE video_processing_jobs SET state = 'RETRY_WAIT', attempt_count = 4, lease_until = NULL,
+                                     next_dispatch_at = now(), next_attempt_at = now(), last_error_code = 'TIMEOUT';
+    PERFORM pg_temp.reject_write('UPDATE video_processing_jobs SET attempt_count = 5');
+    PERFORM pg_temp.reject_write('UPDATE video_processing_jobs SET next_dispatch_at = NULL');
+    PERFORM pg_temp.reject_write('UPDATE video_processing_jobs SET next_attempt_at = NULL');
+    PERFORM pg_temp.reject_write($$UPDATE video_processing_jobs SET next_attempt_at = next_dispatch_at + interval '1 microsecond'$$);
+    PERFORM pg_temp.reject_write('UPDATE video_processing_jobs SET last_error_code = NULL');
+    PERFORM pg_temp.reject_write($$UPDATE video_processing_jobs SET last_error_code = '   '$$);
+
+    UPDATE video_processing_jobs SET state = 'RECONCILING', attempt_count = 5;
+    PERFORM pg_temp.reject_write('UPDATE video_processing_jobs SET attempt_count = 4');
+    PERFORM pg_temp.reject_write('UPDATE video_processing_jobs SET next_attempt_at = NULL');
+    PERFORM pg_temp.reject_write('UPDATE video_processing_jobs SET last_error_code = NULL');
+    UPDATE video_processing_jobs SET state = 'BLOCKED', next_attempt_at = NULL, next_dispatch_at = NULL;
+    PERFORM pg_temp.reject_write('UPDATE video_processing_jobs SET last_error_code = NULL');
+    PERFORM pg_temp.reject_write('UPDATE video_processing_jobs SET attempt_count = 0');
+    UPDATE video_processing_jobs SET state = 'SUCCEEDED', last_error_code = NULL;
+    PERFORM pg_temp.reject_write('UPDATE video_processing_jobs SET attempt_count = 0');
+
+    INSERT INTO video_assets (id, submission_id, object_key, object_version, size_bytes, sha256, duration_ms, created_at)
+    SELECT gen_random_uuid(), submission_id, 'v1/playback/' || id || '/5.mp4', 'v1', 1, digest, 1, now()
+    FROM video_processing_jobs;
+    PERFORM pg_temp.reject_write('UPDATE video_assets SET id = (SELECT id FROM video_assets LIMIT 1)', '23505');
+    PERFORM pg_temp.reject_write('UPDATE video_assets SET submission_id = (SELECT id FROM video_submissions LIMIT 1)', '23505');
+    PERFORM pg_temp.reject_write('UPDATE video_assets SET submission_id = gen_random_uuid()', '23503');
+    PERFORM pg_temp.reject_write($$UPDATE video_assets SET object_key = '   '$$);
+    PERFORM pg_temp.reject_write($$UPDATE video_assets SET object_version = ''$$);
+    PERFORM pg_temp.reject_write($$UPDATE video_assets SET object_version = E'\tnull\r'$$);
+    PERFORM pg_temp.reject_write('UPDATE video_assets SET size_bytes = 0');
+    PERFORM pg_temp.reject_write('UPDATE video_assets SET duration_ms = 0');
+    PERFORM pg_temp.reject_write($$UPDATE video_assets SET sha256 = repeat('a', 31)::bytea$$);
+    PERFORM pg_temp.reject_write($$UPDATE video_assets SET sha256 = repeat('a', 33)::bytea$$);
+
     UPDATE video_capture_attempts SET task_id = task_a;
     FOREACH code IN ARRAY ARRAY['TASK_NOT_FOUND', 'TASK_UNAVAILABLE', 'INTEGRITY_CHECK_FAILED',
                                 'UPLOAD_DEADLINE_PASSED', 'TASK_DEADLINE_PASSED'] LOOP

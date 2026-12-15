@@ -21,6 +21,7 @@ import com.nimbusds.jwt.SignedJWT;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.CheckTaskAccessResponse;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.TaskAccessDecision;
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeAccessClient;
+import io.github.returnaction.fitness.videoproof.processing.service.ProcessingJobCreation;
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeUnavailableException;
 import io.github.returnaction.fitness.videoproof.preparation.exception.TaskNotFoundException;
 import io.github.returnaction.fitness.videoproof.preparation.repository.TaskPreparationRepository;
@@ -110,6 +111,9 @@ class TaskPreparationIntegrationTest {
     private Clock clock;
     @MockitoBean
     private ChallengeAccessClient challengeAccessClient;
+    // В этом контексте SqlTrace требует read-only для каждого запроса, включая стартовые.
+    @MockitoBean
+    private ProcessingJobCreation processingJobCreation;
     @MockitoSpyBean
     private TaskPreparationRepository taskPreparationRepo;
 

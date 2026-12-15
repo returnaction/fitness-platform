@@ -788,7 +788,9 @@ WHERE table_schema = 'public'
 ORDER BY table_name;
 ```
 
-В списке должны быть семь таблиц Video Proof и две служебные таблицы Liquibase
+В списке должны быть девять таблиц Video Proof, включая
+[задачи сборки и готовые видео](../specs/031-video-assembly/spec.md#video_processing_jobs),
+и две служебные таблицы Liquibase
 `databasechangelog` и `databasechangeloglock`.
 
 Отдельно проверьте историю миграций Liquibase.
@@ -799,7 +801,8 @@ FROM public.databasechangelog
 ORDER BY dateexecuted;
 ```
 
-После повторного запуска в истории должна остаться одна запись `001-create-video-proof`.
+После повторного запуска в истории должно остаться по одной записи
+`001-create-video-proof` и `002-video-processing`.
 
 ## Правило для следующих сервисов
 

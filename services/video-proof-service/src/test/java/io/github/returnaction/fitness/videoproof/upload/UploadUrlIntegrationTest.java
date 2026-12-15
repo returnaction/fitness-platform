@@ -20,6 +20,7 @@ import com.nimbusds.jose.jwk.gen.ECKeyGenerator;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeAccessClient;
+import io.github.returnaction.fitness.videoproof.processing.service.ProcessingJobCreation;
 import io.github.returnaction.fitness.videoproof.upload.repository.projection.VerificationClaim;
 import io.github.returnaction.fitness.videoproof.upload.scheduler.UploadDeadlineJob;
 import io.github.returnaction.fitness.videoproof.upload.scheduler.UploadVerificationJob;
@@ -159,6 +160,8 @@ class UploadUrlIntegrationTest {
     private UploadVerificationJob verificationJob;
     @Autowired
     private PartConfirmationTransactions transactions;
+    @Autowired
+    private ProcessingJobCreation processingJobCreation;
 
     private final HttpClient client = HttpClient.newHttpClient();
     private final UUID user = UUID.randomUUID();
@@ -533,6 +536,7 @@ class UploadUrlIntegrationTest {
         });
         assertThat(ok(confirm(FIRST_FIVE)).get("confirmedBytes").asLong()).isEqualTo(505);
         assertThat(SqlTrace.statements).hasSize(11);
+        assertNoJob();
         when(clock.instant()).thenReturn(DEADLINE);
         deadlineJob.expire();
         try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
@@ -545,10 +549,12 @@ class UploadUrlIntegrationTest {
             assertThat(last.get("confirmedBytes").asLong()).isEqualTo(609);
             assertThat(last.get("confirmedParts").asInt()).isEqualTo(6);
         }
+        UUID jobId = pendingJob();
         clearInvocations(verifier);
         SqlTrace.statements.clear();
         JsonNode replay = ok(confirm("{\"parts\":[{\"partNumber\":4,\"versionId\":\"another\"}]}"));
         assertThat(SqlTrace.statements).hasSize(5);
+        assertThat(pendingJob()).isEqualTo(jobId);
         assertThat(replay.at("/results/0/status").asString()).isEqualTo("CONFIRMED");
         assertThat(replay.get("confirmedBytes").asLong()).isEqualTo(609);
         verifyNoInteractions(verifier);
@@ -603,6 +609,7 @@ class UploadUrlIntegrationTest {
             background.get(10, TimeUnit.SECONDS);
             assertThat(checked.getCount()).isZero();
             assertThat(nextVerification()).isNull();
+            assertThat(pendingJob()).isNotNull();
             assertThat(storedParts()).isEqualTo(6);
             assertThat(read().get("confirmedBytes").asLong()).isEqualTo(609);
             assertThat(jdbc.queryForObject("""
@@ -652,6 +659,8 @@ class UploadUrlIntegrationTest {
         });
         error(confirm(FIRST_FIVE), 409, "invalid_submission_state");
         assertThat(storedParts()).isEqualTo(4);
+        processingJobCreation.backfill();
+        assertNoJob();
         assertThat(jdbc.queryForObject("""
             select count(*) from video_submissions s join video_capture_attempts a on a.id=s.capture_attempt_id
              where s.id=? and s.state='FAILED' and a.state='FAILED' and s.failure_code=? and a.failure_code=?
@@ -661,28 +670,69 @@ class UploadUrlIntegrationTest {
         verifyNoInteractions(verifier);
     }
 
-    @Test
-    void rollsBackLastPartAndSubmissionWhenAttemptUpdateIsSuppressed() throws Exception {
+    @ParameterizedTest
+    @CsvSource({"video_capture_attempts, update", "video_processing_jobs, insert"})
+    void rollsBackWholeConfirmationWhenCompletionIsSuppressed(String table, String operation) throws Exception {
         when(verification()).thenAnswer(call -> confirmed(call.getArgument(1)));
         ok(confirm(FIRST_FIVE));
         jdbc.execute("""
             create function prevent_completion() returns trigger language plpgsql as
             $$ begin return null; end $$
             """);
-        jdbc.execute("""
-            create trigger prevent_completion before update on video_capture_attempts
-            for each row when (new.state = 'COMPLETED') execute function prevent_completion()
-            """);
+        jdbc.execute("create trigger prevent_completion before " + operation + " on " + table
+            + " for each row execute function prevent_completion()");
         try {
             error(confirm(LAST), 503, "service_unavailable");
             assertThat(storedParts()).isEqualTo(5);
             assertThat(jdbc.queryForObject("select state from video_submissions where id=?", String.class, submission))
                 .isEqualTo("UPLOADING");
+            assertThat(jdbc.queryForObject("select state from video_capture_attempts where id=?", String.class, attempt))
+                .isEqualTo("UPLOAD_STARTED");
+            assertNoJob();
         } finally {
-            jdbc.execute("drop trigger prevent_completion on video_capture_attempts");
+            jdbc.execute("drop trigger prevent_completion on " + table);
             jdbc.execute("drop function prevent_completion()");
         }
         assertThat(ok(confirm(LAST)).get("status").asString()).isEqualTo("UPLOADED");
+        assertThat(pendingJob()).isNotNull();
+    }
+
+    @Test
+    void restoresLegacyUploadOnStartupAndPreservesTheJobOnRepeatedBackfill() throws Exception {
+        when(verification()).thenAnswer(call -> confirmed(call.getArgument(1)));
+        ok(confirm(FIRST_FIVE));
+        processingJobCreation.backfill();
+        assertNoJob();
+        ok(confirm(LAST));
+        // Воспроизводим данные 029 после подтверждения до появления таблицы задач.
+        assertThat(jdbc.update("delete from video_processing_jobs where submission_id=?", submission)).isOne();
+        assertThat(read().get("status").asString()).isEqualTo("UPLOADED");
+        assertNoJob();
+        TestContext second = new TestContextManager(SecondInstance.class).getTestContext();
+        try {
+            second.getApplicationContext();
+            UUID jobId = pendingJob();
+            processingJobCreation.backfill();
+            assertThat(pendingJob()).isEqualTo(jobId);
+        } finally {
+            second.markApplicationContextDirty(DirtiesContext.HierarchyMode.CURRENT_LEVEL);
+        }
+    }
+
+    @Test
+    void backfillSkipsAnUploadWithAnAcceptedAsset() throws Exception {
+        when(verification()).thenAnswer(call -> confirmed(call.getArgument(1)));
+        ok(confirm(FIRST_FIVE));
+        ok(confirm(LAST));
+        UUID jobId = pendingJob();
+        jdbc.update("""
+            insert into video_assets (id, submission_id, object_key, object_version, size_bytes, sha256,
+                                      duration_ms, created_at)
+            values (?, ?, ?, 'v1', 609, ?, 50000, now())
+            """, UUID.randomUUID(), submission, "v1/playback/" + jobId + "/1.mp4", new byte[32]);
+        jdbc.update("delete from video_processing_jobs where id=?", jobId);
+        processingJobCreation.backfill();
+        assertNoJob();
     }
 
     @Test
@@ -747,6 +797,8 @@ class UploadUrlIntegrationTest {
         when(clock.instant()).thenReturn(DEADLINE);
         deadlineJob.expire();
         assertThat(read().get("status").asString()).isEqualTo("VERIFYING");
+        processingJobCreation.backfill();
+        assertNoJob();
         when(clock.instant()).thenReturn(DEADLINE.plusSeconds(120));
         clearInvocations(verifier);
         when(verification()).thenAnswer(call -> {
@@ -758,7 +810,9 @@ class UploadUrlIntegrationTest {
         });
         SqlTrace.statements.clear();
         verificationJob.verify();
-        assertThat(SqlTrace.statements).hasSize(7);
+        assertThat(SqlTrace.statements).hasSize(8);
+        assertThat(SqlTrace.statements).last().asString().contains("insert into video_processing_jobs");
+        assertThat(pendingJob()).isNotNull();
         assertThat(read().get("status").asString()).isEqualTo("UPLOADED");
         assertThat(read().get("confirmedBytes").asLong()).isEqualTo(609);
         assertThat(jdbc.queryForObject("select storage_completed_to from video_parts where submission_id=? and part_number=4",
@@ -783,6 +837,7 @@ class UploadUrlIntegrationTest {
         assertThat(result.get("status").asString()).isEqualTo(state);
         assertThat(result.get("unconfirmedPartNumbers").toString()).isEqualTo("[-1]");
         assertThat(storedParts()).isEqualTo(5);
+        assertNoJob();
         if (state.equals("FAILED")) {
             assertThat(result.get("failureCode").asString()).isEqualTo("UPLOAD_DEADLINE_PASSED");
             assertThat(nextVerification()).isNull();
@@ -875,6 +930,20 @@ class UploadUrlIntegrationTest {
         when(clock.instant()).thenReturn(nextVerification());
         verificationJob.verify();
         assertThat(read().get("status").asString()).isEqualTo("UPLOADED");
+    }
+
+    /** Проверяет единственную задачу и немедленную готовность к отправке после commit. */
+    private UUID pendingJob() {
+        return jdbc.queryForObject("""
+            select id from video_processing_jobs where submission_id=? and state='PENDING'
+               and attempt_count=0 and next_dispatch_at=created_at and created_at=updated_at
+            """, UUID.class, submission);
+    }
+
+    /** Исключает создание задачи в любом состоянии до успешного подтверждения передачи. */
+    private void assertNoJob() {
+        assertThat(jdbc.queryForObject("select count(*) from video_processing_jobs where submission_id=?",
+            Integer.class, submission)).isZero();
     }
 
     private Instant nextVerification() {

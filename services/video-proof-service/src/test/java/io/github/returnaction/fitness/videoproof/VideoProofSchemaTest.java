@@ -37,23 +37,51 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 /** Проверяет физическую схему и конфликты записей непосредственно в PostgreSQL. */
 @Testcontainers
 class VideoProofSchemaTest {
+    private static final String MASTER = "db/changelog/db.changelog-master.yaml";
+
     @Container
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine")
             .withDatabaseName("video_proof_schema_test");
 
     @BeforeAll
     static void applyToEmptyDatabase() throws Exception {
-        migrate();
+        migrate("public", MASTER);
     }
 
-    private static void migrate() throws Exception {
+    private static void migrate(String schema, String changelog) throws Exception {
         try (Connection connection = POSTGRES.createConnection("");
              ClassLoaderResourceAccessor resources = new ClassLoaderResourceAccessor()) {
+            connection.setSchema(schema);
             Database database = DatabaseFactory.getInstance()
                     .findCorrectDatabaseImplementation(new JdbcConnection(connection));
-            try (Liquibase liquibase = new Liquibase("db/changelog/db.changelog-master.yaml", resources, database)) {
+            try (Liquibase liquibase = new Liquibase(changelog, resources, database)) {
                 liquibase.update(new Contexts(), new LabelExpression());
             }
+        }
+    }
+
+    @Test
+    void upgradePreservesUploadedSubmissionAndItsParts() throws Exception {
+        // Отдельная схема в том же контейнере оставляет чистую установку в public независимой от обновления.
+        try (Connection connection = POSTGRES.createConnection(""); Statement sql = connection.createStatement()) {
+            sql.execute("CREATE SCHEMA upgrade");
+            connection.setSchema("upgrade");
+            migrate("upgrade", "db/changelog/changes/001-create-video-proof.yaml");
+            assertEquals(List.of("001-create-video-proof"), rows(sql, "SELECT id FROM databasechangelog"));
+            insertAttempt(connection, registerDevice(connection), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+            sql.execute(resource("uploaded-submission.sql"));
+            String snapshot = """
+                    SELECT row_to_json(s)::text || row_to_json(p)::text
+                    FROM video_submissions s JOIN video_parts p ON p.submission_id = s.id
+                    WHERE s.state = 'UPLOADED' ORDER BY p.part_number
+                    """;
+            List<String> before = rows(sql, snapshot);
+            assertEquals(2, before.size());
+            migrate("upgrade", MASTER);
+            assertEquals(List.of("001-create-video-proof", "002-video-processing"),
+                    rows(sql, "SELECT id FROM databasechangelog ORDER BY orderexecuted"));
+            assertEquals(before, rows(sql, snapshot));
+            assertEquals(List.of(), rows(sql, "SELECT id FROM video_processing_jobs UNION ALL SELECT id FROM video_assets"));
         }
     }
 
@@ -67,7 +95,7 @@ class VideoProofSchemaTest {
             List<String> applied = rows(sql, history);
             List<String> originalTables = rows(sql, tables);
             assertFalse(applied.isEmpty());
-            migrate();
+            migrate("public", MASTER);
             assertEquals(applied, rows(sql, history));
             assertEquals(originalTables, rows(sql, tables));
             assertTrue(rows(sql, "SELECT id FROM trusted_capture_devices").contains(device.toString()));
@@ -86,6 +114,12 @@ class VideoProofSchemaTest {
                       AND a.attnum > 0 AND NOT a.attisdropped
                     """);
             assertEquals(resource("columns.txt").lines().sorted().toList(), columns.stream().sorted().toList());
+            assertEquals(List.of("video_assets", "video_processing_jobs"), rows(sql, """
+                    SELECT conrelid::regclass::text FROM pg_constraint
+                    WHERE conrelid IN ('video_assets'::regclass, 'video_processing_jobs'::regclass)
+                      AND contype = 'f' AND confrelid = 'video_submissions'::regclass AND confdeltype = 'r'
+                    ORDER BY 1
+                    """));
             assertEquals(List.of(), rows(sql, """
                     SELECT c.relname || '.' || a.attname
                     FROM pg_class c JOIN pg_attribute a ON c.oid = a.attrelid
@@ -95,8 +129,8 @@ class VideoProofSchemaTest {
                       AND (coalesce(obj_description(c.oid, 'pg_class'), '') !~ '[А-Яа-яЁё]'
                         OR coalesce(col_description(c.oid, a.attnum), '') !~ '[А-Яа-яЁё]')
                     """));
-            // Учитываем только индексы семи таблиц. FK используют уникальные ключи родителей.
-            assertEquals(List.of("19|7|11|1|0"), rows(sql, """
+            // Девять таблиц. Для задач и видео добавились только PK и UNIQUE по передаче.
+            assertEquals(List.of("23|9|13|1|0"), rows(sql, """
                     SELECT concat_ws('|', count(*), count(*) FILTER (WHERE i.indisprimary),
                            count(*) FILTER (WHERE k.contype = 'u'),
                            count(*) FILTER (WHERE i.indisunique AND i.indpred IS NOT NULL),
