@@ -109,7 +109,20 @@ VIDEO_PROOF_HTTP_BASE_URL=http://127.0.0.1:8084
 
 ### Video Proof и MinIO для Samsung по USB
 
-Для первого запуска 029 нужны шаги 4.1–4.3 и Docker Desktop. Используйте изолированный ПК и тестовые аккаунты. Контейнер, бакет, учётная запись и файлы ключей сохраняются между запусками. PostgreSQL остаётся в Windows.
+**Если стенд уже настроен**, откройте Docker Desktop. Из корня проекта проверьте контейнер и запустите его, только если он остановлен.
+
+```powershell
+docker compose -p fitness-s3 -f local/minio/compose.yaml ps -a minio
+# Только для существующего остановленного контейнера
+docker compose -p fitness-s3 -f local/minio/compose.yaml start minio
+docker port fitness-s3-minio-1
+```
+
+На 127.0.0.1 должны быть доступны 19000 (Video Proof), 19001 (загрузка с Samsung) и 19002 (консоль). Дождитесь [готовности MinIO](http://127.0.0.1:19000/minio/health/ready) (HTTP 200). Перейдите к [запуску сервисов](#44-запустить-сервисы) и [подключению Samsung](#45-запустить-android-приложение). Уже работающие сервисы повторно не запускайте. Для [приёмки T019](specs/029-task-camera/tasks.md#локальная-приёмка-на-samsung) нужен этот же стенд. Если ожидаемый контейнер или том пропал, сначала выясните причину.
+
+#### Первоначальная настройка
+
+Для нового стенда выполните шаги 4.1–4.3. Используйте изолированный ПК и тестовые аккаунты. Контейнер, бакет, учётная запись и файлы ключей сохраняются между запусками. PostgreSQL остаётся в Windows.
 
 **Хранилище.** В корне проекта выполните команды ниже. Установка зависимостей нужна один раз для Python 3.11+. Сборку пропустите, если локальный образ уже есть.
 
@@ -121,38 +134,17 @@ python -B local/minio/start.py --video-proof
 docker port fitness-s3-minio-1
 ```
 
-При повторном запуске достаточно задать `MINIO_BIND_IP` и выполнить `python -B local/minio/start.py --video-proof`. Ожидаются привязки к 127.0.0.1 для 19000 (SDK), 19001 (PUT с телефона) и 19002 (консоль). При старой привязке 19001 к Wi-Fi скрипт остановится. Для перехода на USB сначала проверьте наличие внешнего тома `fitness-s3_video` и исходных `local/minio/secrets/{root_user,root_password,kms}`. Если они на месте и можно прервать локальные загрузки, с тем же значением `MINIO_BIND_IP` выполните `docker compose -p fitness-s3 -f local/minio/compose.yaml up -d --no-build --pull never minio` и повторите запуск скрипта. Это пересоздаст контейнер с существующим томом. Не удаляйте том или ключ шифрования.
+Флаг `--video-proof` создаёт сервисную учётную запись в MinIO и два файла в корневом `secrets/`. При обрыве создания сохраните `video-proof-s3-secret-key.pending` и повторите ту же команду. Если потерян один из действующих ключей, восстановите исходную пару. Не используйте административные ключи в Video Proof. [Параметры S3 и границы доступа](services/video-proof-service/README.md#локальный-запуск).
 
-Флаг `--video-proof` создаёт отдельную учётную запись в MinIO и два файла в корневом `secrets/`. При повторе сохраняет ключи и проверяет чтение истории версий. При потере одного файла восстановите исходную пару. Не помещайте административные ключи в настройки Video Proof. [Параметры S3 и границы доступа](services/video-proof-service/README.md#локальный-запуск).
+При старой привязке 19001 к Wi-Fi скрипт остановится. Перед сменой привязки убедитесь, что есть внешний том `fitness-s3_video` и исходные `local/minio/secrets/{root_user,root_password,kms}`. Если можно прервать загрузки, с тем же `MINIO_BIND_IP` выполните `docker compose -p fitness-s3 -f local/minio/compose.yaml up -d --no-build --pull never minio` и повторите запуск скрипта. Это пересоздаст контейнер с существующим томом. Не удаляйте том или ключ шифрования.
 
-Если связь оборвалась во время создания пользователя, сохраните секрет `video-proof-s3-secret-key.pending` и повторите ту же команду с `--video-proof`. Скрипт продолжит настройку этой пары и переименует файл после проверки доступа. Если найден конфликт политики или одновременно активный и незавершённый ключ, проверьте исходные файлы и назначение прав, прежде чем продолжать. Скрипт не заменяет работающие ключи.
-
-**Часы.** В Video Proof и Challenge на одном ПК используйте системное время. До и после тестовой загрузки сравните HTTP Date MinIO с часами ПК по методике [T014](specs/029-task-camera/T014-verification.md). Следующая команда выводит пять интервалов смещения в мс с учётом времени запроса и округления Date до секунды.
-
-```powershell
-@'
-import email.utils, http.client, time
-for _ in range(5):
-    conn = http.client.HTTPConnection('127.0.0.1', 19000, timeout=3)
-    start = time.time()
-    conn.request('GET', '/minio/health/ready')
-    response = conn.getresponse()
-    end = time.time()
-    assert response.status == 200
-    date = email.utils.parsedate_to_datetime(response.getheader('Date')).timestamp()
-    print(round((date-end)*1000, 2), round((date+1-start)*1000, 2))
-    conn.close()
-    time.sleep(0.175)
-'@ | python -B -
-```
-
-В `services/video-proof-service/.env` задайте `VIDEO_PROOF_S3_CLOCK_ERROR_MILLIS` по наибольшему модулю границы с округлением вверх. Например, для 1017,045 мс при округлении вверх до сотни получится 1100. Это оценка для данного запуска. После сна ПК или смены хоста проверьте её снова. При пустом значении своевременность не доказана и передача может остаться в VERIFYING. Last-Modified не подтверждает окончание PUT.
+**Часы.** Challenge и Video Proof на одном ПК используют системное время. В `services/video-proof-service/.env` задайте оценку погрешности серверных часов `VIDEO_PROOF_S3_CLOCK_ERROR_MILLIS`. На [проверенном стенде](specs/029-task-camera/minio.md) оставили 1100 мс только для LOCAL. При пустом значении возможен `VERIFYING`. [Проверка срока](services/video-proof-service/src/main/java/io/github/returnaction/fitness/videoproof/upload/storage/S3PartVerifier.java) использует время начала передачи и завершения серверной проверки. HTTP Date MinIO не определяет эту погрешность и не доказывает момент завершения PUT.
 
 **Подписант APK.** В каталоге `apps/mobile` соберите debug APK. В примере Android SDK установлен в стандартный каталог Windows. При другой версии Build Tools укажите её вместо 36.0.0.
 
 ```powershell
 flutter build apk --debug --dart-define=API_BASE_URL=http://127.0.0.1:8088
-$tools = "$env:LOCALAPPDATA\Android\Sdk\build-tools\36.0.0"
+$tools = "$env:USERPROFILE\AppData\Local\Android\Sdk\build-tools\36.0.0"
 & "$tools\apksigner.bat" verify --print-certs build/app/outputs/flutter-apk/app-debug.apk
 ```
 
@@ -184,17 +176,25 @@ java -jar services/gateway-service/target/gateway-service-0.1.5.jar --spring.pro
 
 ### 4.5. Запустить Android-приложение
 
-Для Samsung подключите один телефон по USB, разблокируйте его, разрешите отладку. Оставьте Wi-Fi или мобильную сеть подключённой для ограничения WorkManager `CONNECTED`. В `apps/mobile` выполните команды ниже. Если Flutter видит несколько целей, добавьте к `flutter run` параметр `-d` с идентификатором Samsung из `flutter devices`.
+Подключите один разблокированный Samsung по USB и разрешите отладку. Для WorkManager оставьте Wi-Fi или мобильную сеть подключённой. В `apps/mobile` проверьте перенаправления после каждого подключения.
 
 ```powershell
-$adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
-& $adb -d reverse tcp:8088 tcp:8088
-& $adb -d reverse tcp:19001 tcp:19001
+$adb = "$env:USERPROFILE\AppData\Local\Android\Sdk\platform-tools\adb.exe"
 & $adb -d reverse --list
-flutter run --dart-define=API_BASE_URL=http://127.0.0.1:8088
+# Добавьте только отсутствующие пары. При конфликте порта проверьте его назначение.
+& $adb -d reverse --no-rebind tcp:8088 tcp:8088
+& $adb -d reverse --no-rebind tcp:19001 tcp:19001
+& $adb -d reverse --list
 ```
 
-После переподключения повторите оба reverse. Адрес 10.0.2.2 относится к эмулятору. [Выбор телефона по идентификатору](apps/mobile/README.md#physical-phone-over-usb).
+8088 ведёт в Gateway, 19001 принимает части напрямую в MinIO. Для T019 используйте обычную debug-сборку с адресом ПК через USB. Если уже установлена актуальная сборка с этим адресом, просто откройте её. Для установки или обновления без очистки данных из `apps/mobile` выполните команды по очереди.
+
+```powershell
+flutter build apk --debug --dart-define=API_BASE_URL=http://127.0.0.1:8088
+& $adb -d install -r build/app/outputs/flutter-apk/app-debug.apk
+```
+
+При ошибке сборки или установки остановитесь. Не удаляйте приложение и ключи. Для обычной разработки доступен [flutter run по USB](apps/mobile/README.md#physical-phone-over-usb).
 
 Войдите участником активного челленджа. В «Моих заданиях» откройте доступное задание с запасом времени, разрешите камеру и микрофон, выполните оба действия и дождитесь подтверждения загрузки. Если список пуст, сначала нужен стартовавший челлендж с текущим днём. В [консоли MinIO](http://127.0.0.1:19002) войдите локальными данными из `local/minio/secrets/root_user` и `root_password`. Откройте `fitness-video → v1 → submissions → <submissionId>`. Появятся `init.mp4` и `parts/00000.m4s`, `00001.m4s` и далее. Сборка целого видео в 029 не предусмотрена.
 

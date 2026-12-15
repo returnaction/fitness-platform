@@ -95,10 +95,10 @@ were accepted through c13d4b0, including the Challenge migration from T013.
 [T008.5](specs/029-task-camera/mobile-registration-verification.md) was accepted through 0d83ee4.
 [T008.6](specs/029-task-camera/android-registration-e2e-verification.md) fixes were accepted through b8674d4. Samsung passed LOCAL and STRICT.
 The two-phone P11 scenario moved to T020. The emulator did not pass attestation.
-[T006](specs/029-task-camera/T006-verification.md) remains open for capture command rate limits,
-the same-database mode switch check and the separately authorized image build.
-[T008](specs/029-task-camera/T008-verification.md) confirms the automated key and revocation checks.
-T008.6 still needs P12–P14 and the updated key and binding checks on one phone.
+[T006](specs/029-task-camera/T006-verification.md) and [T008](specs/029-task-camera/T008-verification.md)
+remain open. T020 tracks the missing capture command rate limit, the same-database
+mode switch, the image build and the T008.6 P12–P14 repeat with key and binding checks.
+
 [T009](specs/029-task-camera/T009-verification.md) covers the Android preview only.
 [T010](specs/029-task-camera/T010-verification.md) covers capture start and INITIAL confirmation.
 [T011](specs/029-task-camera/T011-verification.md) covers encrypted fragments and signed metadata.
@@ -120,9 +120,11 @@ For local development and acceptance of 029 (including T018 and T019), use LOCAL
 isolated stand. Do not run live STRICT registration or require Google connectivity for these
 checks. Verify STRICT on a physical Android before production release as specified in
 [029](specs/029-task-camera/spec.md#режимы-проверки-ключа-android).
-T019 assesses local readiness only and has not started.
-[T020](specs/029-task-camera/tasks.md#перед-выпуском-в-production) tracks deferred checks
-required before production release. They do not block T019 or later specifications.
+[T019](specs/029-task-camera/tasks.md#локальная-приёмка-на-samsung) requires a real recording
+from the regular Samsung app on the existing LOCAL stack. Verify every stored version
+against the signed recording. The T018 temporary stack and a synthetic PUT do not prove this.
+[T020](specs/029-task-camera/tasks.md#перед-выпуском-в-production) tracks deferred work
+required before production release. This work does not block T019 or later specifications.
 Do not mark deferred checks as passed. Do not start T019 or other work without explicit user approval.
 
 [Completed specification 028 and Android verification](specs/028-my-tasks/verification.md).
