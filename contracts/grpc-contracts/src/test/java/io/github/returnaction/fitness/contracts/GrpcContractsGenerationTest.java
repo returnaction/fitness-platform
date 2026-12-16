@@ -9,6 +9,8 @@ import com.google.protobuf.Descriptors.FieldDescriptor;
 import com.google.protobuf.Timestamp;
 import io.github.returnaction.fitness.contracts.accounts.profile.creation.v1.ProfileCreationServiceGrpc;
 import io.github.returnaction.fitness.contracts.accounts.profile.creation.v1.CreateProfileIfAbsentRequest;
+import io.github.returnaction.fitness.contracts.challenge.review.admission.v1.ChallengeReviewAdmissionGrpc;
+import io.github.returnaction.fitness.contracts.challenge.review.admission.v1.CheckReviewAdmissionRequest;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.BeginProofUploadOutcome;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.BeginProofUploadRequest;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.BeginProofUploadResponse;
@@ -22,6 +24,10 @@ import io.github.returnaction.fitness.contracts.challenge.task.access.v1.TaskAcc
 import io.github.returnaction.fitness.contracts.coins.wallet.creation.v1.WalletCreationServiceGrpc;
 import io.github.returnaction.fitness.contracts.coins.wallet.creation.v1.CreateWalletIfAbsentRequest;
 import io.github.returnaction.fitness.contracts.identity.session.v1.IdentitySessionServiceGrpc;
+import io.github.returnaction.fitness.contracts.moderation.playback.access.v1.ModerationPlaybackAccessGrpc;
+import io.github.returnaction.fitness.contracts.moderation.playback.access.v1.PlaybackDenialCode;
+import io.github.returnaction.fitness.contracts.video.proof.analysis.v1.VideoProofAnalysisGrpc;
+import io.github.returnaction.fitness.contracts.video.review.events.v1.VideoReviewEventsGrpc;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -83,6 +89,23 @@ class GrpcContractsGenerationTest {
             };
             assertEquals(expected[index], field.getName() + ":" + type, location);
         }
+    }
+
+    @Test
+    void generatesVideoReviewContracts() {
+        assertEquals("fitness.video.review.events.v1.VideoReviewEvents/DeliverBatch",
+                VideoReviewEventsGrpc.getDeliverBatchMethod().getFullMethodName());
+        assertEquals("fitness.challenge.review.admission.v1.ChallengeReviewAdmission/CheckReviewAdmission",
+                ChallengeReviewAdmissionGrpc.getCheckReviewAdmissionMethod().getFullMethodName());
+        assertEquals("fitness.video.proof.analysis.v1.VideoProofAnalysis/CountPushUps",
+                VideoProofAnalysisGrpc.getCountPushUpsMethod().getFullMethodName());
+        assertEquals("fitness.moderation.playback.access.v1.ModerationPlaybackAccess/CheckPlaybackAccess",
+                ModerationPlaybackAccessGrpc.getCheckPlaybackAccessMethod().getFullMethodName());
+
+        assertFields(CheckReviewAdmissionRequest.getDescriptor(),
+                "request_id:STRING", "admission_id:STRING", "admission_version:INT64",
+                "submission_id:STRING", "task_id:STRING");
+        assertEquals(PlaybackDenialCode.ADMISSION_INACTIVE, PlaybackDenialCode.forNumber(3));
     }
 
     @Test

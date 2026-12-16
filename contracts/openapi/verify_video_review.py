@@ -82,6 +82,8 @@ def check_queue_and_detail():
     check = validator(media)
     assert plank["ai"] is None and plank["task"]["target"]["unit"] == "SECOND"
     assert case["ai"]["value"] == 28 and case["ai"]["unit"] == "REP"
+    for field in ("version", "ai"):
+        assert not check.is_valid({k: v for k, v in case.items() if k != field}), field
     check.validate(dict(case, ai=None))
     check.validate(dict(case, ai=dict(case["ai"], value=0)))
     for change in ({"unit": "SECOND"}, {"technique": "CORRECT"}, {"exerciseId": 2}, {"value": -1}):
@@ -105,6 +107,24 @@ def check_playback(case):
         "assetId": case["asset"]["id"], "caseId": case["caseId"]}
     media = json_body(op["responses"]["200"])
     assert not validator(media).is_valid(dict(media["example"], durationMs=1000))
+
+
+def check_verdict_reasons(check, version):
+    allowed = {
+        "APPROVE": {None},
+        "DISAPPROVE_WRONG_EXERCISE_OR_REPS": {
+            "Другое упражнение", "Другой вариант", "Мало повторений", "Не выдержано время"
+        },
+        "DISAPPROVE_TECHNIQUE": {"Нарушена техника"},
+        "REJECT_UNSUITABLE_CONTENT": {"Неподходящее видео"},
+    }
+    reasons = set.union(*allowed.values(), {"Произвольная причина"})
+    for verdict, valid_reasons in allowed.items():
+        decision = {"caseVersion": version, "verdict": verdict}
+        assert not check.is_valid(decision), (verdict, "missing reason")
+        for reason in reasons:
+            valid = check.is_valid(dict(decision, reason=reason))
+            assert valid == (reason in valid_reasons), (verdict, reason)
 
 
 def check_decision(case):
@@ -131,7 +151,8 @@ def check_decision(case):
                    {"exerciseId": None}, {"variationId": 0}, {"unit": "MINUTE"}):
         assert not check.is_valid(dict(request, observed={**observed, **change}))
     assert not check.is_valid(dict(examples["reject"], observed=observed))
-    assert not check.is_valid(dict(request, reason=examples["technique"]["reason"]))
+    assert not check.is_valid({k: v for k, v in request.items() if k != "caseVersion"}), "caseVersion"
+    check_verdict_reasons(check, case["version"])
     forbidden = {"ai": case["ai"], "moderatorUserId": EXAMPLE_ID, "role": "MODERATOR",
                  "appealAllowed": True, "durationMs": 1000}
     for field, value in forbidden.items():
