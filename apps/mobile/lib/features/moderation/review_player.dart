@@ -27,6 +27,9 @@ class _ReviewPlayerState extends State<ReviewPlayer>
   final _fullscreen = OverlayPortalController();
   VideoPlayerController? _player;
   Timer? _expiry;
+  Duration _position = Duration.zero;
+  double _speed = 1;
+  bool _resume = false;
   String? _error;
 
   @override
@@ -51,7 +54,9 @@ class _ReviewPlayerState extends State<ReviewPlayer>
       return;
     }
     // A popped route remains mounted throughout its reverse animation.
-    if (!mounted || ModalRoute.of(context)?.isActive == false) return;
+    if (!mounted) return;
+    final route = ModalRoute.of(context);
+    if (route?.isActive == false) return;
     final remaining = playback.expiresAt.difference(DateTime.now());
     if (remaining <= Duration.zero) {
       _expire();
@@ -63,6 +68,16 @@ class _ReviewPlayerState extends State<ReviewPlayer>
     _player = player;
     try {
       await player.initialize();
+      if (player == _player && _position > Duration.zero) {
+        await player.seekTo(_position);
+      }
+      if (player == _player && _speed != 1) {
+        await player.setPlaybackSpeed(_speed);
+      }
+      if (player == _player && _resume && route?.isCurrent == true) {
+        await player.play();
+      }
+      _resume = false;
     } catch (_) {
       if (player == _player) _fail();
       return;
@@ -81,9 +96,25 @@ class _ReviewPlayerState extends State<ReviewPlayer>
     if (_player?.value.hasError == true) _fail();
   }
 
-  void _expire() => _fail('Срок ссылки истёк. Откройте видео снова.');
+  void _expire() {
+    final value = _player?.value;
+    if (value != null && value.isInitialized) {
+      _position = value.position;
+      _speed = value.playbackSpeed;
+      if (value.isPlaying && ModalRoute.of(context)?.isCurrent == true) {
+        _resume = true;
+        _release();
+        setState(() {});
+        widget.onReady(false);
+        _open();
+        return;
+      }
+    }
+    _fail('Срок ссылки истёк. Откройте видео снова.');
+  }
 
   void _fail([String message = 'Не удалось открыть видео.']) {
+    _resume = false;
     _release();
     _fullscreen.hide();
     setState(() => _error = message);
@@ -116,7 +147,9 @@ class _ReviewPlayerState extends State<ReviewPlayer>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final player = _player;
-    if (state != AppLifecycleState.resumed && player?.value.isPlaying == true) {
+    if (state == AppLifecycleState.resumed) return;
+    _resume = false;
+    if (player?.value.isPlaying == true) {
       _control(player!, player.pause);
     }
   }

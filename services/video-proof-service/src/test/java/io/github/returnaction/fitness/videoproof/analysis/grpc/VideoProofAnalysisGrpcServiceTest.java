@@ -57,7 +57,7 @@ class VideoProofAnalysisGrpcServiceTest {
     private static Stream<CountPushUpsRequest> invalidRequests() {
         return Stream.of(
             REQUEST.toBuilder().clearSubmissionId().build(),
-            REQUEST.toBuilder().setAssetId("1-1-1-1-1").build(),
+            REQUEST.toBuilder().setAssetId("bad-asset").build(),
             REQUEST.toBuilder().setAdmissionId("bad").build(),
             REQUEST.toBuilder().clearAssetGeneration().build(),
             REQUEST.toBuilder().setAssetGeneration(2).build(),

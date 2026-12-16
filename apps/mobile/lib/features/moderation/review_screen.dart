@@ -104,8 +104,9 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
       Verdict.reject => 'Неподходящее видео',
       Verdict.fail => await chooseReason(context),
     };
+    // The link may expire while the reason sheet is open. The server
+    // checks the admission again when recording the confirmed decision.
     if (!_active ||
-        !_ready ||
         _unavailable ||
         _decision != null ||
         (choice == Verdict.fail && reason == null)) {

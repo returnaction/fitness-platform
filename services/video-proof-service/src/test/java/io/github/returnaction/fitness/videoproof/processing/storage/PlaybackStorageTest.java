@@ -113,7 +113,7 @@ class PlaybackStorageTest {
         MockEnvironment environment = new MockEnvironment();
         environment.setActiveProfiles(profiles);
         S3Properties s3 = spy(new S3Properties(endpoint, 100L, 3000, URI.create("https://phone.test"),
-            "us-east-1", "video-test", pathStyle, 900, "", ""));
+            "us-east-1", "video-test", pathStyle, 300, "", ""));
         // После проверки конфигурации перенаправляем тестовые обращения на случайный порт.
         doReturn("http://127.0.0.1:" + server.getAddress().getPort() + "/video-test")
             .when(s3).bucketUrl(endpoint);
@@ -138,10 +138,10 @@ class PlaybackStorageTest {
         assertThat(url.getHost()).isEqualTo("phone.test");
         assertThat(url.getPath()).isEqualTo("/video-test/" + SECOND);
         List<String> parameters = List.of(url.getQuery().split("&"));
-        assertThat(parameters.containsAll(List.of("versionId=" + VERSION, "X-Amz-Expires=300",
+        assertThat(parameters.containsAll(List.of("versionId=" + VERSION, "X-Amz-Expires=900",
             "X-Amz-SignedHeaders=host"))).isTrue();
         assertThat(parameters.stream().anyMatch(value -> value.startsWith("X-Amz-Signature="))).isTrue();
-        assertThat(response.expiresAt()).isEqualTo(NOW.plusSeconds(300));
+        assertThat(response.expiresAt()).isEqualTo(NOW.plusSeconds(900));
         assertThat(response.toString()).doesNotContain("phone.test", "X-Amz");
     }
 

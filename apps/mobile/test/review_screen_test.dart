@@ -106,7 +106,7 @@ class _Reviews extends Fake implements ReviewRepository {
     grants++;
     return Playback(
       Uri.https('media.example.invalid', '/preview'),
-      DateTime.now().add(const Duration(minutes: 5)),
+      DateTime.now().add(const Duration(minutes: 15)),
     );
   }
 
@@ -276,6 +276,21 @@ void main() {
       expect(repo.commands, isEmpty);
     });
   }
+
+  testWidgets('expiring playback does not discard an explicit refusal', (
+    tester,
+  ) async {
+    await start(tester);
+    await tap(tester, 'Открыть видео');
+    await tap(tester, 'Не выполнено');
+    await tap(tester, 'Мало повторений');
+    await tester.pump(const Duration(minutes: 16));
+    expect(repo.commands, isEmpty);
+    await tap(tester, 'Подтвердить отказ');
+    expect(repo.commands.single.reason, 'Мало повторений');
+    expect(repo.commands.single.verdict, 'DISAPPROVE_WRONG_EXERCISE_OR_REPS');
+    expect(find.text('Решение сохранено'), findsOneWidget);
+  });
 
   const choices = {
     'Засчитать': ('APPROVE', null),

@@ -38,6 +38,7 @@ import software.amazon.awssdk.identity.spi.AwsCredentialsIdentity;
 @Component
 final class ProcessingS3Client {
     private static final Duration OPERATION_TIMEOUT = Duration.ofSeconds(60);
+    private static final Duration PLAYBACK_TTL = Duration.ofMinutes(15);
     private static final int XML_LIMIT = 65536;
     private final HttpClient httpClient = HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY)
         .version(HttpClient.Version.HTTP_1_1).connectTimeout(OPERATION_TIMEOUT).build();
@@ -149,7 +150,6 @@ final class ProcessingS3Client {
             throw new ProcessingFailure(S3_UNAVAILABLE);
         }
         Instant start = now.truncatedTo(ChronoUnit.SECONDS);
-        Duration lifetime = Duration.ofSeconds(Math.min(300, s3Properties.presignTtlSeconds()));
         String bucket = s3Properties.bucketUrl(s3Properties.presignEndpoint());
         SdkHttpRequest get = SdkHttpRequest.builder()
             .method(SdkHttpMethod.GET)
@@ -162,12 +162,12 @@ final class ProcessingS3Client {
             .putProperty(AwsV4HttpSigner.REGION_NAME, s3Properties.region())
             .putProperty(AwsV4HttpSigner.AUTH_LOCATION, QUERY_STRING)
             .putProperty(AwsV4HttpSigner.SIGNING_CLOCK, Clock.fixed(start, ZoneOffset.UTC))
-            .putProperty(AwsV4HttpSigner.EXPIRATION_DURATION, lifetime)
+            .putProperty(AwsV4HttpSigner.EXPIRATION_DURATION, PLAYBACK_TTL)
             .putProperty(AwsV4HttpSigner.PAYLOAD_SIGNING_ENABLED, false)
             .putProperty(AwsV4HttpSigner.DOUBLE_URL_ENCODE, false)
             .putProperty(AwsV4HttpSigner.NORMALIZE_PATH, false)
         ).request();
-        return new PlaybackResponse(signed.getUri().toString(), start.plus(lifetime));
+        return new PlaybackResponse(signed.getUri().toString(), start.plus(PLAYBACK_TTL));
     }
 
     /** Не заменяет недоступные ключи сборки учётной записью загрузки 029. */

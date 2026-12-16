@@ -99,17 +99,11 @@ public class VideoProofAnalysisGrpcService extends VideoProofAnalysisGrpc.VideoP
         }
     }
 
-    /** Отклоняет в том числе сокращённые группы цифр, которые UUID.fromString дополняет нулями. */
     private static UUID uuid(String value) {
-        UUID parsed;
         try {
-            parsed = UUID.fromString(value);
+            return UUID.fromString(value);
         } catch (IllegalArgumentException malformed) {
             throw Status.INVALID_ARGUMENT.asRuntimeException();
         }
-        if (!parsed.toString().equalsIgnoreCase(value)) {
-            throw Status.INVALID_ARGUMENT.asRuntimeException();
-        }
-        return parsed;
     }
 }

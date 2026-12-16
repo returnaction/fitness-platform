@@ -30,6 +30,9 @@ class ReviewVideoPlatform extends VideoPlayerPlatform {
   @override
   Future<int> createWithOptions(VideoCreationOptions options) async {
     sources.add(options.dataSource);
+    position = Duration.zero;
+    speed = 1;
+    playing = false;
     // Keep cancellation in the widget test's FakeAsync zone. Without an
     // onCancel future Dart can use a shared future from the root zone.
     final stream = StreamController<VideoEvent>(onCancel: () async {});
@@ -199,6 +202,87 @@ void main() {
       expect(unavailable, isFalse);
     },
   );
+
+  testWidgets('a fresh grant resumes slow playback at the same position', (
+    tester,
+  ) async {
+    var grants = 0;
+    await open(tester, () async => link(seconds: 900, version: ++grants));
+    await tester.tap(find.byType(Slider));
+    await tester.pump();
+    await tester.tap(find.text('1×'));
+    await tester.tap(find.byTooltip('Воспроизвести'));
+    await tester.pump();
+    final offset = platform.position;
+    expect(offset.inSeconds, closeTo(20, 1));
+    await tester.pump(const Duration(minutes: 15));
+    await tester.pump();
+    expect(grants, 2);
+    expect(platform.disposed, [0]);
+    expect(platform.position, offset);
+    expect(platform.speed, 0.5);
+    expect(platform.playing, isTrue);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a paused video stays paused after manual renewal', (
+    tester,
+  ) async {
+    var grants = 0;
+    await open(tester, () async => link(seconds: 5, version: ++grants));
+    await tester.tap(find.byType(Slider));
+    await tester.pump();
+    final offset = platform.position;
+    await tester.pump(const Duration(seconds: 6));
+    expect(grants, 1);
+    await tester.tap(find.text('Повторить просмотр'));
+    await tester.pumpAndSettle();
+    expect(grants, 2);
+    expect(platform.position, offset);
+    expect(platform.playing, isFalse);
+  });
+
+  testWidgets('renewal after revocation never reopens the old video', (
+    tester,
+  ) async {
+    var grants = 0;
+    await open(tester, () async {
+      if (++grants == 1) return link(seconds: 5);
+      throw const IdentityApiException(
+        statusCode: 404,
+        code: 'not_found',
+        message: 'private',
+      );
+    });
+    await tester.tap(find.byTooltip('Воспроизвести'));
+    await tester.pump(const Duration(seconds: 6));
+    expect(grants, 2);
+    expect(unavailable, isTrue);
+    expect(ready, [true, false]);
+    expect(platform.disposed, [0]);
+    expect(platform.sources, hasLength(1));
+  });
+
+  testWidgets('going into background during renewal prevents autoplay', (
+    tester,
+  ) async {
+    final renewal = Completer<Playback>();
+    var grants = 0;
+    await open(tester, () async {
+      if (++grants == 1) return link(seconds: 5);
+      return renewal.future;
+    });
+    await tester.tap(find.byTooltip('Воспроизвести'));
+    await tester.pump(const Duration(seconds: 6));
+    expect(grants, 2);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    renewal.complete(link(version: 2));
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(platform.sources, hasLength(2));
+    expect(platform.playing, isFalse);
+  });
 
   for (final status in [401, 403, 404, 409]) {
     testWidgets('playback denied ($status) returns to queue without retry', (
