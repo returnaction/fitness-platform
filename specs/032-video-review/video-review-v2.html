@@ -34,6 +34,7 @@ footer{padding:11px 19px 14px;background:#fcfbff;border-top:1px solid #e6e7ef}fo
 .decisions{display:grid;grid-template-columns:1fr 1fr;gap:8px}.cta{flex-direction:column;justify-content:center;gap:4px;min-height:70px;font-size:14px;font-weight:665;border-radius:16px}.cta small{font-size:11.5px;color:inherit;opacity:.92;font-weight:500;line-height:1.2}
 .ok{background:#19765c;color:white}.fail{background:#ecedf6;color:#384368}.tech{background:#fff0d6;color:#884d14}.reject{background:#ffe5e8;color:#a52c46}
 .mask{position:absolute;inset:0;background:#13182c75;z-index:8;display:flex;align-items:flex-end}.sheet{padding:22px 20px 24px;width:100%;border-radius:26px 26px 0 0;background:#fcfbff;box-shadow:0 -10px 40px #1622491a}.sheet p{margin:12px 0 18px;font-size:14px}.sheet h2{font-size:22px}
+.sheet select{display:block;width:100%;margin:12px 0;padding:12px;background:white;border:1px solid #c8cde0;border-radius:12px;color:inherit;font:inherit}
 .primary,.secondary{width:100%;display:flex;align-items:center;justify-content:center;gap:8px;border-radius:40px;min-height:46px;font-weight:640;font-size:14px;background:#465a9d;color:white;margin-top:10px}.secondary{background:none;color:#465a9d;margin-top:4px}
 .option,.item{width:100%;display:flex;align-items:center;text-align:left;gap:12px;border-bottom:1px solid #e2e5f1;padding:15px 2px;font-weight:600}.option span,.item span{flex:1}.item small,.option small{font-weight:450;margin-top:4px}.badge{display:grid;place-items:center;border-radius:15px;width:44px;height:44px;background:#e7ecff;color:#45589e;font-weight:650}
 .result{padding-top:26px}.result p{margin:12px 0 20px}.stamp{display:grid;place-items:center;width:68px;height:68px;border-radius:22px;margin-bottom:20px}.receipt{border-radius:18px;background:#eef0fa;padding:6px 16px;margin:22px 0;font-size:14px}.receipt .row{padding:11px 0;gap:12px}.receipt .row+.row{border-top:1px solid #dce1f0}.receipt b{text-align:right}.receipt p{margin:6px 0 13px;font-size:13px}.spaced{margin:12px 0 16px}.blank{padding:40px 0}
@@ -74,7 +75,7 @@ nav{gap:2px;margin:17px 0}nav button{padding:7px 10px}#hint{font-size:13.5px}
 </style></head>
 <body><div class="layout"><aside>
 <div class="eyebrow">032 &nbsp; / &nbsp; МАКЕТ ANDROID</div><h1>Проверка видео</h1>
-<p>Сравни задание с оценкой ИИ. В колонке «Модератор» исправь ошибки и выбери решение. Видео и ИИ имитируются.</p>
+<p>Проверь видео и выбери решение. Подсказку можно оставить, исправить или не указывать число. Видео и ИИ имитируются.</p>
 <nav aria-label="Сценарии"></nav><select id="jump" aria-label="Сценарий"></select>
 <p id="hint"></p><button class="reset" id="reset" aria-label="Начать заново"></button>
 </aside>
@@ -102,7 +103,7 @@ const examples=[
  {label:'Планка · 60 секунд',variant:fore,target:60,actual:60,ai:[hold,fore,55,good],hint:'Таймер показывает минуту, а ИИ насчитал 55 секунд. Введи 60 и нажми «Засчитать».'},
  {label:'Ноги на возвышении',variant:feet,target:15,actual:15,raised:true,ai:[push,feet,15,good],hint:'Здесь ИИ всё определил верно. Можно сразу засчитать задание.'},
  {label:'Другой вариант',variant:wide,target:20,actual:20,grip:narrow,ai:[push,narrow,20,good],hint:'Требовался широкий хват, а участник поставил руки узко. Проверь вариант и выбери «Не выполнено».'},
- {label:'Мало повторений',variant:base,target:30,actual:28,ai:[push,base,28,good],hint:'Выполнено 28 из 30. Недостаток повторений исключает апелляцию.'},
+ {label:'Мало повторений',variant:base,target:30,actual:28,ai:[push,base,28,good],hint:'ИИ насчитал 28 из 30. Проверь видео. Число не ограничивает выбор решения.'},
  {label:'Нарушена техника',variant:base,target:30,actual:30,bad:true,ai:[push,base,30,bad],hint:'Количество верное, но спина прогибается. При отказе за технику возможна апелляция в течение 24 часов.'},
  {label:'Планка · не хватило времени',variant:fore,target:60,actual:47,ai:[hold,fore,47,good],hint:'Участник простоял 47 секунд из 60. Выбери «Не выполнено» и укажи причину.'},
  {label:'Без подсказки ИИ',variant:base,target:10,actual:10,ai:[null,null,null,null],hint:'Укажи упражнение, вариант, число повторений и технику вручную.'},
@@ -223,45 +224,31 @@ function show(i){
  compare();frame();toggle(false)
 }
 const mismatches=()=>values.map((v,i)=>i).filter(i=>values[i]!==ex().ai[i]);
-function problem(){
- if(!values[0])return 'Укажите упражнение';
- if(values[0]!==title())return 'Другое упражнение';
- if(!values[1])return 'Укажите вариант';
- if(values[1]!==ex().variant)return 'Другой вариант';
- if(values[2]==null)return plank()?'Укажите время':'Укажите количество';
- if(plank()&&values[2]>duration)return 'Дольше записи';
- if(values[2]<ex().target)return plank()?'Не выдержано время':'Мало повторений';
- return ''
-}
 function validate(){
- const p=problem(),n=mismatches().length;
- $('.cta.ok').disabled=!!p||values[3]!==good;
- $('.cta.tech').disabled=!!p;
- $('#why').textContent=p||(values[3]===bad?'Ошибка в технике':values[3]?'':'Оцените технику');
- $('.step button').disabled=!values[2];$('.step button:last-child').disabled=plank()&&values[2]>=duration;
+ const n=mismatches().length;
+ $('#why').textContent='Выбор за модератором';
+ $('.step button').disabled=!values[2];
  for(let i=0;i<4;i++)$('#cell'+i).classList.toggle('changed',values[i]!=null&&ex().ai[i]!==values[i]);
  $('.learn').classList.toggle('active',n>0);
- $('#lesson').textContent=ex().empty?'Для Reject поля заполнять не нужно.':!ex().ai[0]?'Ручная проверка без подсказки ИИ.':n?'Исправлено полей — '+n+'. Пример для обучения ИИ.':'Исправления помогут обучить ИИ.';
+ $('#lesson').textContent=ex().empty?'Для Reject поля заполнять не нужно.':n?'Исправлено полей — '+n+'. Решение выбираешь ты.':ex().ai[2]==null?'Можно принять решение без подсказки.':'Подсказку можно подтвердить или исправить.';
  $('.learn button').hidden=!n;
 }
 
-function modal(title,body){toggle(false);priorFocus=document.activeElement;mask.hidden=false;$('.sheet').innerHTML='<h2 id="modalName">'+title+'</h2>'+body+btn('close','Отмена','secondary');$('.sheet button').focus()}
+function modal(title,body){toggle(false);priorFocus=document.activeElement;mask.hidden=false;$('.sheet').innerHTML='<h2 id="modalName">'+title+'</h2>'+body+btn('close','Отмена','secondary');$('.sheet select, .sheet button').focus()}
 function closeSheet(){mask.hidden=true;priorFocus?.focus()}
 function queue(){
  page('queue');main.innerHTML='<h2 class="spaced">Ожидают проверки · '+(examples.length-results.size)+'</h2>'+examples.map((e,i)=>results.has(i)?'':btn('go'+i,'<b class="badge">'+(i+1)+'</b><span>'+(e.variant===fore?hold:push)+' · '+e.target+(e.variant===fore?' сек':' раз')+'<small>'+e.variant+' · '+fmt(lengthOf(e))+' · Взять на проверку</small></span>'+icon('right'),'item')).join('')+(results.size===examples.length?'<p>Все видео проверены.</p>'+btn('reset','Начать заново','primary'):'')
 }
 
 function finish(key,reason){
- if(key==='ok'&&(problem()||values[3]!==good))return;
- if(key==='tech'){if(problem())return;values[3]=bad}
- const training=key!=='reject'&&!!ex().ai[0]&&values.every(v=>v!=null)&&values[0]===title();
- results.set(idx,{key,values:key==='reject'?null:[...values]});page('done');
+  const training=key!=='reject'&&ex().variant===base&&values[0]===push&&values[1]===base&&values[2]!=null&&ex().ai[2]!=null;
+  results.set(idx,{key,reason,values:key==='reject'?null:[...values]});page('done');
  const row=(k,v)=>'<div class="row"><span>'+k+'</span><b>'+v+'</b></div>';
  const outcome={ok:'Задание выполнено.',tech:'Участник может подать апелляцию в течение 24 часов, если остальные обязательные задания дня не провалены.',fail:'Задание не выполнено. Участник выбывает без права на апелляцию.',reject:'Участник выбывает без права на апелляцию. Видео скрыто от других участников.'};
  const next=examples.findIndex((e,i)=>i>idx&&!results.has(i));
  const changes=mismatches();
- const summary=training?(changes.length?'<h3>Исправления для обучения ИИ</h3>'+changes.map(i=>row(field(i),display(ex().ai,i)+' → '+display(values,i))).join(''):'<p>Вы подтвердили все оценки ИИ.</p>')+'<p>Из разрешённых записей такие примеры можно добавить в обучающий набор.</p>':'<p>Этот пример не отправляется на обучение.</p>';
- main.innerHTML='<div class="result"><div class="stamp '+key+'">'+icon(key,34)+'</div><h2>'+reason+'</h2><p>'+outcome[key]+'</p><div class="receipt">'+row(title(),goal())+(key!=='reject'?row('Ваш вариант',values[1]||'—')+row('Ваш результат',display(values,2)):'')+row('Апелляция',key==='tech'?'24 часа':key==='ok'?'Не требуется':'Недоступна')+'</div>'+summary+'<small>Демо · Данные остаются в макете. Модель не обновляется.</small></div>';
+  const summary=training?(changes.length?'<h3>Исправления</h3>'+changes.map(i=>row(field(i),display(ex().ai,i)+' → '+display(values,i))).join(''):'<p>Оценка оставлена без изменений.</p>')+'<p>Для обучения требуется разрешение на использование записи.</p>':'<p>Этот пример не отправляется на обучение.</p>';
+ main.innerHTML='<div class="result"><div class="stamp '+key+'">'+icon(key,34)+'</div><h2>'+reason+'</h2><p>'+outcome[key]+'</p><div class="receipt">'+row(title(),goal())+(key!=='reject'?row('Ваш вариант',values[1]||'—')+row('Ваш результат',display(values,2)):'')+row('Апелляция',key==='tech'?'До 24 ч при наличии права':key==='ok'?'Не требуется':'Недоступна')+'</div>'+summary+'<small>Демо · Данные остаются в макете. Модель не обновляется.</small></div>';
  foot.hidden=false;foot.innerHTML=btn(next<0?'queue':'go'+next,next<0?'К очереди':'Следующая запись','primary')+btn('go'+idx,'Повторить сценарий','secondary')
 }
 function act(k){
@@ -278,10 +265,18 @@ function act(k){
  if(k==='ok')return finish('ok','Задание засчитано');
  if(k==='tech')return finish('tech','Нарушена техника');
  if(k==='reject')return finish('reject','Неподходящее видео');
- if(k==='confirmFail')return finish('fail',problem());
+ if(k==='confirmFail'){
+  const reason=$('#reason').value;
+  if(reason)finish('fail',reason);
+  return
+ }
  if(k==='fail'){
- const p=problem(),can=['Не выдержано время','Мало повторений','Другое упражнение','Другой вариант'].includes(p);
- modal('Почему не выполнено?',can?'<p>Участник увидит причину. Апелляция недоступна.</p>'+btn('confirmFail','<span>'+p+'<small>'+[display(values,0),display(values,1),display(values,2)].filter(x=>x!=='—').join(' · ')+'</small></span>'+icon('right'),'option'):'<p>Укажите в колонке «Модератор», чем отличается выполненное упражнение, его вариант или результат. Если проблема только в технике, выберите «Нарушена техника».</p>')
+  const reasons=['Другое упражнение','Другой вариант','Мало повторений','Не выдержано время'];
+  modal('Почему не выполнено?','<p>Участник увидит причину. Апелляция недоступна.</p><select id="reason" aria-label="Причина"><option value="">Выбери причину</option>'+reasons.map(r=>'<option>'+r+'</option>').join('')+'</select>'+btn('confirmFail','Не выполнено','primary'));
+  const confirm=$('[data-act="confirmFail"]');
+  confirm.disabled=true;
+  $('#reason').onchange=e=>{confirm.disabled=!e.target.value};
+  $('#reason').focus()
  }
 }
 
@@ -291,7 +286,7 @@ $('#reset').innerHTML=icon('reset',17)+'Начать заново';$('#reset').o
 document.addEventListener('click',e=>{if(e.target===mask)return closeSheet();const b=e.target.closest('[data-act]');if(b&&!b.disabled)act(b.dataset.act)});
 document.addEventListener('keydown',e=>{
  if(e.key==='Escape'){if(!mask.hidden)closeSheet();else $('.player')?.classList.remove('big')}
- if(e.key==='Tab'&&!mask.hidden){const a=[...mask.querySelectorAll('button:enabled')];e.preventDefault();a[(a.indexOf(document.activeElement)+(e.shiftKey?-1:1)+a.length)%a.length].focus()}
+ if(e.key==='Tab'&&!mask.hidden){const a=[...mask.querySelectorAll('select:enabled,button:enabled')];e.preventDefault();a[(a.indexOf(document.activeElement)+(e.shiftKey?-1:1)+a.length)%a.length].focus()}
 });
 document.addEventListener('visibilitychange',()=>{if(document.hidden)toggle(false)});
 show(0)

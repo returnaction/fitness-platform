@@ -1,12 +1,12 @@
 # Challenge: проект модели данных
 
-В локальной базе `fitness_challenge` текущие changeset 001–006 создают шесть таблиц: `challenges`, `challenge_days`, `challenge_tasks`, `challenge_participants`, `challenge_creation_operations` и `challenge_join_operations`. Точные ограничения работающей схемы приведены в [Liquibase](../../../services/challenge-service/src/main/resources/db/changelog/db.changelog-master.yaml). Остальные таблицы и механизмы в этом документе описывают развитие сервиса.
+В `fitness_challenge` миграции 001–008 включают разрешения на загрузку 029. Действующая схема описана в [Liquibase](../../../services/challenge-service/src/main/resources/db/changelog/db.changelog-master.yaml). Состояния заданий участников и поля допуска к проверке ниже относятся к проекту 032.
 
 Challenge владеет программой, составом и попытками вступления. Coins хранит резервы и денежный журнал в своей БД. [Публикация](../../../specs/021-challenge-creation/spec.md) · [Вступление и восстановление](../../../specs/024-challenge-discovery-and-join/spec.md)
 
 Согласованные состояния и правила: [статусы](../../overview/22-architecture-status.md),
 [вступление](20-join-service-contract-draft.md), [отмена](21-challenge-cancellation-draft.md),
-[четыре решения](../moderation/25-moderation-decisions.md). Таблицы операций ставок и результата определены ниже; контракт расчётов ссылается на них.
+[решения модератора](../moderation/25-moderation-decisions.md). Таблицы операций ставок и результата определены ниже; контракт расчётов ссылается на них.
 
 ## Общие договорённости проекта
 
@@ -40,19 +40,32 @@ Challenge владеет программой, составом и попытк�
 
 ### `participant_task_states`
 
+Challenge при старте турнира в одной транзакции с переходом в `ACTIVE` создаёт
+для каждого участника по строке на каждое задание всех дней этого турнира.
+Повтор старта не меняет существующие строки. Для уже запущенных турниров при
+переходе на 032 заполняем недостающие пары, учитывая начатые загрузки и сроки.
+
 | Поле | Тип | Правило |
 | --- | --- | --- |
-| `participant_id` | UUID NOT NULL FK → `challenge_participants.id` | Участие. |
-| `task_id` | UUID NOT NULL FK → `challenge_tasks.id` | Задание того же challenge. |
-| `status` | VARCHAR NOT NULL | `NOT_STARTED`, `SUBMITTING`, `UNDER_REVIEW`, `AWAITING_APPEAL`, `COMPLETED`, `FAILED`. |
-| `submission_id` | UUID NULL | Идентификатор Video Proof; локального FK нет. |
-| `version` | BIGINT NOT NULL | Защита конкурентных переходов. |
-| `updated_at` | timestamptz NOT NULL | Время изменения. |
+| `participant_id` | UUID NOT NULL | FK → `challenge_participants.id` |
+| `task_id` | UUID NOT NULL | FK → `challenge_tasks.id` того же турнира |
+| `status` | VARCHAR(24) NOT NULL DEFAULT 'NOT_STARTED' | CHECK по пяти значениям ниже |
 
-PK `(participant_id, task_id)`; принадлежность одному challenge должна быть
-обеспечена локальными ограничениями или проверкой под блокировкой. Состояние
-не подменяет решение модератора и состояние видео. Механизм защиты от принятия
-двух записей одновременно должен быть определён совместно с Video Proof.
+Составной ключ `PRIMARY KEY (participant_id, task_id)` обеспечивает уникальность пары.
+Состояние задания отделено от состояния файла и допуска.
+
+- `NOT_STARTED` — участник ещё не начал загрузку, в том числе для будущих дней.
+- `UNDER_REVIEW` — ожидаем проверку. Переходим при своевременном начале загрузки в 029.
+  Карточку открываем только после сборки и допуска. Технический сбой не считается отказом модератора.
+- `COMPLETED` — модератор выбрал «Засчитать» или апелляция удовлетворена.
+- `AWAITING_APPEAL` — действует право на апелляцию или рассматривается поданная апелляция.
+- `FAILED` — окончательное невыполнение, включая пропуск дедлайна без начала загрузки.
+
+Начало загрузки и обработчик дедлайна блокируют одну строку задания.
+Начало фиксируем вместе с разрешением 029. С момента `task_deadline_at` включительно
+переводим в `FAILED` только `NOT_STARTED` без своевременного разрешения.
+Срок завершения уже начатой загрузки остаётся в [029](../../../specs/029-task-camera/spec.md).
+Решение применяем к паре из разрешения под той же блокировкой. Повтор решения не меняет итог.
 
 ### `participant_day_states`
 
@@ -143,27 +156,21 @@ NULL`, `invite_key_id VARCHAR(64) NOT NULL`, `created_at timestamptz NOT NULL`,
 проверяется локальной транзакцией. Таблица и её секреты не доступны API чтения
 для других пользователей; audit не содержит пароля или токена.
 
-## Допуск к модерации: `challenge_review_admissions`
+## Допуск к модерации в `challenge_proof_authorizations`
 
-Проект: `submission_id UUID PRIMARY KEY`, `admission_id UUID NOT NULL UNIQUE`,
-`participant_id UUID NOT NULL FK → challenge_participants.id`, `task_id UUID
-NOT NULL FK → challenge_tasks.id`, `state VARCHAR(16) NOT NULL` (`ADMITTED`,
-`REVOKED`), `version BIGINT NOT NULL CHECK > 0`, `asset_id UUID NOT NULL`,
-`asset_generation INTEGER NOT NULL CHECK > 0`, `created_at`, `updated_at`
-`timestamptz NOT NULL`. `submission_id` и `asset_id` — внешние ID, не FK.
-Стабильный `admission_id` создаётся один раз для submission и не меняется при
-повторном допуске. Версия увеличивается на один на каждом изменении; новая
-генерация файла требует нового перехода с проверкой условий, не замены истории.
+Расширяем [разрешение на загрузку 029](../../../specs/029-task-camera/spec.md#challenge_proof_authorizations).
+Состав полей и ограничения приведены в [032](../../../specs/032-video-review/spec.md#challenge_proof_authorizations-и-video_assets).
+Отдельной таблицы допуска нет. Одно разрешение связывает отправку с парой участник–задание.
+После `video.ready` проверяем идентификаторы разрешения, отправки и задания, закрепляем
+`asset_id`. В 031 у файла одно поколение. Пока условия участия не выполнены, действует
+`WAITING`. При допуске — `ADMITTED`, при отзыве — `REVOKED`. Один `admission_id`
+на отправку, версия начинается с 1 и возрастает при изменении допуска.
 
-Запись допуска/отзыва, локальное состояние задания и outbox сохраняются одним
-commit под блокировкой состояния задания участника и допуска. До вставки
-отсутствующего допуска сериализация идёт через существующую строку состояния
-задания; PK и UNIQUE дополнительно защищают от дубля. Согласование участника,
-задания и challenge обязательно; внешние вызовы не выполняются внутри этой
-транзакции. Во время апелляции видео следующего дня ждёт согласно
-[контракту](../../interactions/44-video-moderation-handoff.md). Решение применяется Challenge
-под той же локальной блокировкой только при совпадении ID, версии, submission
-и активного допуска. Запоздавшее решение не меняет исход.
+В одной транзакции блокируем состояние задания участника и разрешение, меняем допуск
+и сохраняем событие в Outbox. Внешние вызовы выполняются вне транзакции.
+Применяем решение только при совпадении отправки, задания, ID и версии активного допуска.
+Сохраняем решение в разрешении и обновляем `participant_task_states` вместе с Inbox.
+Оценка ИИ и правки модератора в Challenge не передаются.
 
 ## `challenge_inbox` и `challenge_pending_events`
 

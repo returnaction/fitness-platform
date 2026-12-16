@@ -21,7 +21,9 @@ Challenge владеет правом апелляции, Video Proof — фай
 | `admission_version` | BIGINT NOT NULL CHECK > 0 | Проверяемая версия допуска. |
 | `asset_id` | UUID NOT NULL | Внешний ID playback. |
 | `asset_generation` | INTEGER NOT NULL CHECK > 0 | Версия playback. |
-| `task_snapshot` | JSONB NOT NULL | Снимок задания из доверенного события Challenge; схема ещё версионируется. |
+| `task_snapshot` | JSONB NOT NULL | Условия на момент публикации из Challenge. |
+| `ai_count`, `counter_version` | INTEGER NULL, TEXT NULL | Неотрицательный счёт обычных отжиманий и версия алгоритма. Заполняются вместе. |
+| `candidate_counts` | INTEGER[] NULL | Три неотрицательных результата только для разрешённых примеров [032](../../../specs/032-video-review/spec.md#moderation_review_cases). |
 | `state` | VARCHAR(32) NOT NULL | `OPEN`, `IN_REVIEW`, `DECIDED`, `CANCELLED`. |
 | `version` | BIGINT NOT NULL CHECK > 0 | Защита конкурентных переходов. |
 | `created_at`, `updated_at` | timestamptz NOT NULL | Создание и обновление. |
@@ -60,7 +62,8 @@ challenge в снимок для модератора.
 | `assignment_id` | UUID NOT NULL FK → `moderation_review_assignments.id` | Назначение на момент решения. |
 | `moderator_user_id` | UUID NOT NULL | Служебный автор решения. |
 | `verdict` | VARCHAR(40) NOT NULL | `APPROVE`, `DISAPPROVE_TECHNIQUE`, `DISAPPROVE_WRONG_EXERCISE_OR_REPS`, `REJECT_UNSUITABLE_CONTENT`. |
-| `reason` | TEXT NULL | Для всех решений кроме `APPROVE` обязательна непустая причина. |
+| `reason` | TEXT NULL | Обязательна для отказа, при `APPROVE` равна NULL. |
+| `observed` | JSONB NULL | Справочная оценка модератора, включая повторы или секунды. При Reject NULL. На вердикт не влияет. |
 | `admission_id` | UUID NOT NULL | Копия проверяемого допуска; должна совпадать с карточкой. |
 | `admission_version` | BIGINT NOT NULL CHECK > 0 | Версия допуска на момент решения. |
 | `created_at` | timestamptz NOT NULL | Время решения. |

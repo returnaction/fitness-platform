@@ -258,13 +258,14 @@ ID фиксируются одним commit; история immutable. Sequence 
 после остановки writers, а не как порядок commit работающих транзакций.
 [Стратегия восстановления](../../architecture/recovery/53-event-recovery-and-safe-cleanup.md).
 
-### `video_outbox` и входящие события
+### `video_proof_outbox` и входящие события
 
-`video_outbox`: `event_id UUID PK`, `event_type VARCHAR NOT NULL`,
-`schema_version INTEGER NOT NULL CHECK > 0`, `aggregate_id UUID NOT NULL`,
-`payload JSONB NOT NULL`, `created_at timestamptz NOT NULL`,
-`published_at timestamptz NULL`; индекс неопубликованных строк. Событие и
-изменение состояния фиксируются одной транзакцией; публикация повторяема.
+Схема исходящих событий приведена в [032](../../../specs/032-video-review/spec.md#video_proof_outbox-challenge_outbox-moderation_outbox).
+Только для `event_type = 'video.ready'` обязателен уникальный ключ
+`(submission_id, generation)`. У готового MP4 из 031 поколение 1.
+Вставляем строку с результатом сборки в одной транзакции. При повторном обнаружении
+`ON CONFLICT DO NOTHING` сохраняет прежнюю строку. При сбое повторяем доставку
+с тем же `event_id`. Прочие типы событий не ограничены этим ключом.
 
 `video_inbox`: `consumer VARCHAR NOT NULL`, `event_id UUID NOT NULL`,
 `payload_digest BYTEA NOT NULL` длиной 32 байта, `processed_at timestamptz NOT NULL`, PK `(consumer, event_id)`. Применение

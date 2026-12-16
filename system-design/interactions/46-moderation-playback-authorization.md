@@ -13,11 +13,11 @@ TLS и авторизация должны соответствовать [до�
    проверенный `subject_user_id`, `session_id`, `case_id`, `asset_id`,
    `asset_generation` и `request_id` в доверенном сервисном канале.
    Клиенту нельзя самостоятельно подставить доверенный subject. Moderation
-   проверяет актуальное право сотрудника, назначение, состояние дела и точное
-   соответствие артефакту; данные проверки ролей получает от Identity по
-   выбранному контракту сессий. Moderator приложения и сервис — разные identity.
+   проверяет роль `MODERATOR`, назначение, состояние дела и точную версию файла.
+   Для проверки от имени пользователя нужны действующая сессия и подтверждённая роль.
+   Сервисная идентификация Video Proof сама по себе не даёт прав модератора.
 3. Moderation синхронно проверяет у Challenge `CheckReviewAdmission` текущие
-   `admission_id`, `admission_version`, `submission_id` и `task_id`.
+   `admission_id`, `admission_version`, `submission_id` и `task_id` с `reviewer_user_id` из сессии.
    Challenge читает авторитетное состояние, а не потенциально отстающую реплику.
    На практике требуется ограничить deadline и проверять права сервисов.
 4. Moderation отвечает `ALLOW` только если все проверки положительны. При
@@ -44,8 +44,16 @@ Video Proof URL не выдаёт. `UNAUTHENTICATED` / `PERMISSION_DENIED` дл�
 
 ## `CheckReviewAdmission` — проект DTO
 
-Только авторизованный Moderation может вызвать Challenge. Запрос:
-`{request_id, admission_id, admission_version, submission_id, task_id}`.
+Challenge разрешает gRPC-вызов двум сервисам. Общие поля запроса —
+`request_id`, `admission_id`, `admission_version`, `submission_id`, `task_id`.
+
+- Moderation для назначения, просмотра и решения обязательно передаёт `reviewer_user_id`
+  из сессии. Challenge исключает участие этого аккаунта в турнире.
+- Video Proof вызывает метод напрямую только для машинного анализа, без
+  `reviewer_user_id`. Этот вызов не даёт человеку права просмотра.
+
+Сценарий определяется удостоверенной служебной идентичностью вызывающего сервиса.
+При отсутствии обязательного поля вызов Moderation не становится машинным.
 Ответ `{status: ACTIVE, admission_version}` либо `{status: INACTIVE,
 admission_version}` при достоверном решении. Неизвестный или ещё не
 применённый контекст не превращается в `ACTIVE`; временная недоступность —

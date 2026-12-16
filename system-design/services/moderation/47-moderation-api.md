@@ -7,8 +7,9 @@
 
 ## Общий контракт
 
-Все пути начинаются с `/api/v1/moderation`. Запросы требуют действительный
-access token и актуальную роль; конкретное назначение проверяется сервером.
+Все пути начинаются с `/api/v1/moderation`. В 032 реализуется только очередь видео.
+Нужны действующая сессия и существующая роль [MODERATOR](25-moderation-decisions.md#согласованные-роли-и-аудит).
+Назначение проверяет сервер. Разделы об апелляциях и технических делах описывают будущие функции.
 Собственные идентификаторы Moderation и внешние ID дел/отправок — UUID; ID
 упражнения и вариации в снимке задания — числа `1`–`32767`. Время — RFC 3339
 UTC, JSON — UTF-8. Тело запроса не содержит ID модератора: сервер получает его
@@ -34,17 +35,15 @@ UTC, JSON — UTF-8. Тело запроса не содержит ID модер
 аудит и outbox — одна локальная транзакция. Если решение уже принято другим
 ключом, `409 case_already_decided`, второго решения нет.
 
-Проект лимитов: текст причины после удаления пробелов — 1–2000 Unicode code
-points для обязательной причины; для `APPROVE` допускается `null`, иначе
-0–2000. Неподдерживаемые поля тела — `422 validation_error`; правила
-нормализации и обработки невидимых символов до реализации уточнить.
+Для исходного решения используем четыре кода и причины [032](../../../specs/032-video-review/spec.md#api-и-контракты).
+Недопустимый формат оценки или причина дают `422 validation_error`.
 
 ## Очередь видео
 
 ### Получить список
 
-`GET /api/v1/moderation/review-cases?limit=20&cursor=<cursor>` — право
-`review.video.read`. `limit` 1–100, default 20; непрозрачный cursor привязан к
+`GET /api/v1/moderation/review-cases?limit=20&cursor=<cursor>` — роль
+`MODERATOR`. `limit` 1–100, default 20. Непрозрачный cursor привязан к
 фильтрам, неверный — `400 invalid_cursor`. Предлагается keyset-сортировка по
 `created_at, id`. Одновременно изменяющаяся очередь не является неизменяемым
 снимком; клиент обновляет её повторным запросом. `200`:
@@ -56,16 +55,15 @@ points для обязательной причины; для `APPROVE` допу
 ```
 
 Очередь показывает доступные дела; открытие файла требует отдельного назначения
-и проверки допуска. Собственную отправку сотрудник проверять не может: для
-назначения и решения нужна доверенная проверка отсутствия конфликта интересов;
-никакой identity участника при этом не показывается модератору. Владелец
-проверки и отказ при его недоступности должны быть определены до реализации.
+и проверки допуска. Модератор не участвует в турнирах. При назначении, просмотре
+и решении Moderation передаёт Challenge идентификатор модератора из сессии
+через [CheckReviewAdmission](../../interactions/46-moderation-playback-authorization.md#checkreviewadmission--проект-dto).
+При недоступности проверки доступ не предоставляем.
 Формат курсора и его защита ещё определяются в реализации.
 
 ### Взять карточку
 
-`POST /api/v1/moderation/review-cases/{case_id}/assign`, тело `{}`; право
-`review.video.read`. `200`:
+`POST /api/v1/moderation/review-cases/{case_id}/assign`, тело `{}`, роль `MODERATOR`. Успех — `200`.
 
 ```json
 {"caseId":"<uuid>","state":"IN_REVIEW","version":2,
@@ -80,8 +78,7 @@ points для обязательной причины; для `APPROVE` допу
 ### Вернуть карточку
 
 `POST /api/v1/moderation/review-cases/{case_id}/release`, тело
-`{"caseVersion":2}`; только назначенный модератор либо уполномоченный
-администратор. `200`: `{"caseId":"<uuid>","state":"OPEN","version":3}`.
+`{"caseVersion":2}`. Только назначенный модератор. Ответ `200` — `{"caseId":"<uuid>","state":"OPEN","version":3}`.
 `409 case_conflict`, `409 case_closed`; для чужого назначения — `403`.
 Снятие назначения и решение конкурируют на одной строке и не могут оба
 успешно изменить одну версию. Правило 20 минут обсуждалось для возврата дела;
@@ -90,15 +87,15 @@ points для обязательной причины; для `APPROVE` допу
 ### Детали и playback
 
 `GET /api/v1/moderation/review-cases/{case_id}` — только назначенному
-модератору с `review.video.read`. `200`:
+модератору с ролью `MODERATOR`. Пример ответа `200`
 
 ```json
 {"caseId":"<uuid>","state":"IN_REVIEW","version":2,
 "asset":{"id":"<uuid>","generation":1},
-"task":{"schemaVersion":1,"exerciseId":1,"variationId":1,"exerciseName":"Push-up",
+"task":{"schemaVersion":1,"exerciseId":2,"variationId":4,"exerciseName":"Push-up",
 "variationName":"Narrow grip","description":"Выполнить отжимания узким хватом",
 "instructions":"Поставьте руки ближе ширины плеч и выполните отжимания.",
-"target":{"metric":"REPETITIONS","value":10,"unit":"REP"}}}
+"target":{"metric":"REPETITIONS","value":10,"unit":"REP"}},"ai":null}
 ```
 
 DTO задачи — пример для повторений; вариант времени и ограничения:
@@ -107,20 +104,23 @@ DTO задачи — пример для повторений; вариант в
 
 ### Сохранить решение
 
-`POST /api/v1/moderation/review-cases/{case_id}/decisions`, право
-`review.video.decide`, активное назначение. Запрос:
+`POST /api/v1/moderation/review-cases/{case_id}/decisions`, роль `MODERATOR` и активное назначение.
+Пример решения при цели 10
 
 ```json
-{"caseVersion":2,"verdict":"DISAPPROVE_TECHNIQUE",
-"reason":"Спина не сохраняет положение"}
+{"caseVersion":2,"verdict":"APPROVE","reason":null,
+ "observed":{"exerciseId":2,"variationId":4,"value":8,"unit":"REP","technique":null}}
 ```
 
-Допустимые verdict: `APPROVE`, `DISAPPROVE_TECHNIQUE`,
-`DISAPPROVE_WRONG_EXERCISE_OR_REPS`, `REJECT_UNSUITABLE_CONTENT`. Для всех,
-кроме `APPROVE`, причина обязательна. `201 Created`:
+Поле `observed` содержит справочные данные или null. Типы полей `ai` и `observed`
+описаны в [032](../../../specs/032-video-review/spec.md#api-и-контракты).
+Допустимы `APPROVE`, `DISAPPROVE_TECHNIQUE`, `DISAPPROVE_WRONG_EXERCISE_OR_REPS`
+и `REJECT_UNSUITABLE_CONTENT`. Для отказа нужна причина. При Reject оценка пуста.
+Решение определяется кнопкой. Сравнения с целью или длительностью записи нет.
+Moderation не получает `durationMs`. Ответ `201 Created`
 
 ```json
-{"decisionId":"<uuid>","caseId":"<uuid>","verdict":"DISAPPROVE_TECHNIQUE",
+{"decisionId":"<uuid>","caseId":"<uuid>","verdict":"APPROVE",
 "caseState":"DECIDED","decisionStatus":"RECORDED"}
 ```
 
@@ -181,7 +181,7 @@ DTO задачи — пример для повторений; вариант в
 `decisionId`, `caseId`, `submissionId`, `taskId`, `admissionId`,
 `admissionVersion`, `verdict`, `reason`, `decidedAt`. Фоновая доставка в Challenge по
 [gRPC через Outbox](../../architecture/messaging/12-kafka-event-contract-draft.md#доставка-в-первой-версии). Данные не содержат
-идентичность модератора, URL, токены или видео. Challenge применяет событие с
+оценки, личность модератора, URL, токены или видео. Challenge применяет событие с
 inbox и проверяет версию допуска. Доставка может повториться; локальная запись
 решения и outbox — одна транзакция. Проект событий апелляций и отзыва:
 [события](../../interactions/48-moderation-events.md). Проект событий технического разбора:
@@ -194,12 +194,12 @@ inbox и проверяет версию допуска. Доставка мож
  "occurredAt":"2026-11-05T12:05:00Z","producer":"moderation","correlationId":"<uuid>",
  "data":{"decisionId":"<uuid>","caseId":"<uuid>","submissionId":"<uuid>",
  "taskId":"<uuid>","admissionId":"<uuid>","admissionVersion":1,
- "verdict":"DISAPPROVE_TECHNIQUE","reason":"Недостаточная амплитуда движения",
+ "verdict":"DISAPPROVE_TECHNIQUE","reason":"Нарушена техника",
  "decidedAt":"2026-11-05T12:05:00Z"}}
 ```
 
 Все показанные поля обязательны; `reason` — строка для отклонений, для
-`APPROVE` допускается NULL. Словарь вердиктов — в [модели решений](25-moderation-decisions.md#согласованные-коды-решений-и-состояние-задания).
+`APPROVE` значение равно NULL. Словарь вердиктов — в [модели решений](25-moderation-decisions.md#согласованные-коды-решений-и-состояние-задания).
 Время и причина являются данными решения, а не состоянием сессии модератора.
 `decisionId` идентифицирует неизменяемое решение; при повторе один `eventId`
 с другим payload — конфликт, а не новая версия. Challenge применяет его только

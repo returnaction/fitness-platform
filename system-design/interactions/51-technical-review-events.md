@@ -79,6 +79,6 @@ outbox сохраняется в одной транзакции с измене
 Права публикации ограничены identity производителя; секреты, подписанные ссылки,
 персональные имена и видеобайты не включаются. Точные DTO реестра схем,
 методы gRPC и ключи ротации ещё необходимо определить у владельцев. Проект ожидания
-и уникальности повтора: [Video Proof](../services/video-proof/40-video-proof-service.md#video_outbox-и-входящие-события),
+и уникальности повтора: [Video Proof](../services/video-proof/40-video-proof-service.md#video_proof_outbox-и-входящие-события),
 [Challenge](../services/challenge/38-challenge-data-model.md#challenge_inbox-и-challenge_pending_events).
 Никакая проверка или доставка не считается доказанной без интеграционных тестов.
