@@ -12,6 +12,16 @@ import 'session_operation_coordinator.dart';
 
 enum AuthStatus { guest, authenticated, temporarilyUnavailable, storageFailure }
 
+final moderatorAccessProvider =
+    NotifierProvider<ModeratorAccess, bool>(ModeratorAccess.new);
+
+class ModeratorAccess extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void update(bool enabled) => state = enabled;
+}
+
 final tokenStorageProvider = Provider<TokenStorage>(
   (ref) => TokenStorage(FlutterSecureValueStore(const FlutterSecureStorage())),
 );
@@ -24,12 +34,17 @@ final authRepositoryProvider = Provider<AuthRepository>(
   (ref) {
     final profileStore = ref.watch(profileStoreProvider);
     final walletStore = ref.watch(walletStoreProvider);
+    void updateModerator(bool enabled) {
+      if (ref.mounted) ref.read(moderatorAccessProvider.notifier).update(enabled);
+    }
     Future<bool>? paused;
     return AuthRepository(
     ref.watch(identityApiClientProvider),
     ref.watch(tokenStorageProvider),
     ref.watch(sessionOperationCoordinatorProvider),
+    onModeratorChanged: updateModerator,
     invalidateSessionData: () {
+      updateModerator(false);
       paused = UploadChannel.pause().then((_) => true, onError: (_) => false);
       profileStore.invalidate();
       walletStore.invalidate();

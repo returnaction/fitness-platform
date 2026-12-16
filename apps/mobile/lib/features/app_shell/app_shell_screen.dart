@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../auth/auth_controller.dart';
 import '../video_proof/capture_recovery.dart';
 import '../home/home_screen.dart';
+import '../moderation/review_queue.dart';
 import '../challenges/challenges_screen.dart';
 import '../profile/profile_screen.dart';
 
@@ -29,8 +30,9 @@ class _AppShellScreenState extends ConsumerState<AppShellScreen>
       ref.read(identityApiClientProvider),
       (message, onVisible) {
         if (mounted) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(message), onVisible: onVisible));
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(message), onVisible: onVisible),
+          );
         }
       },
     );
@@ -60,32 +62,48 @@ class _AppShellScreenState extends ConsumerState<AppShellScreen>
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: switch (_selectedIndex) {
-      1 => const ChallengesScreen(),
-      2 => const ProfileScreen(),
-      _ => HomeScreen(onFindChallenge: () => _selectTab(1)),
-    },
-    bottomNavigationBar: NavigationBar(
-      selectedIndex: _selectedIndex,
-      onDestinationSelected: _selectTab,
-      destinations: const [
-        NavigationDestination(
-          icon: Icon(Icons.home_outlined),
-          selectedIcon: Icon(Icons.home),
-          label: 'Home',
-        ),
-        NavigationDestination(
-          icon: Icon(Icons.emoji_events_outlined),
-          label: 'Challenges',
-          selectedIcon: Icon(Icons.emoji_events),
-        ),
-        NavigationDestination(
-          icon: Icon(Icons.person_outline),
-          selectedIcon: Icon(Icons.person),
-          label: 'Profile',
-        ),
-      ],
-    ),
-  );
+  Widget build(BuildContext context) {
+    final moderator = ref.watch(moderatorAccessProvider);
+    ref.listen(moderatorAccessProvider, (_, enabled) {
+      if (!enabled && _selectedIndex == 3) {
+        _selectTab(0);
+        Navigator.of(context).popUntil((route) => route.isFirst);
+      }
+    });
+    return Scaffold(
+      body: switch (_selectedIndex) {
+        1 => const ChallengesScreen(),
+        2 => const ProfileScreen(),
+        3 when moderator => const ReviewQueue(),
+        _ => HomeScreen(onFindChallenge: () => _selectTab(1)),
+      },
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _selectedIndex,
+        onDestinationSelected: _selectTab,
+        destinations: [
+          const NavigationDestination(
+            icon: Icon(Icons.home_outlined),
+            selectedIcon: Icon(Icons.home),
+            label: 'Home',
+          ),
+          const NavigationDestination(
+            icon: Icon(Icons.emoji_events_outlined),
+            label: 'Challenges',
+            selectedIcon: Icon(Icons.emoji_events),
+          ),
+          const NavigationDestination(
+            icon: Icon(Icons.person_outline),
+            selectedIcon: Icon(Icons.person),
+            label: 'Profile',
+          ),
+          if (moderator)
+            const NavigationDestination(
+              icon: Icon(Icons.fact_check_outlined),
+              selectedIcon: Icon(Icons.fact_check),
+              label: 'Moderation',
+            ),
+        ],
+      ),
+    );
+  }
 }

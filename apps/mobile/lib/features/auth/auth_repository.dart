@@ -28,9 +28,11 @@ class AuthRepository {
     this.invalidateSessionData,
     this.clearSessionData,
     this.onRequestSessionFailure,
+    this.onModeratorChanged,
   });
 
   final void Function()? invalidateSessionData;
+  final void Function(bool)? onModeratorChanged;
   final Future<void> Function()? clearSessionData;
   final void Function(SessionRestoreResult result, int generation)? onRequestSessionFailure;
 
@@ -57,9 +59,7 @@ class AuthRepository {
     if (session is! Map) {
       throw const FormatException('Identity response is missing a session.');
     }
-    await _tokenStorage.write(
-      SessionTokens.fromJson(Map<String, dynamic>.from(session)),
-    );
+    await _save(SessionTokens.fromJson(Map<String, dynamic>.from(session)));
   });
 
   Future<void> login({required String email, required String password}) =>
@@ -69,10 +69,15 @@ class AuthRepository {
           '/api/v1/auth/login',
           data: {'email': email, 'password': password},
         );
-        await _tokenStorage.write(SessionTokens.fromJson(response));
+        await _save(SessionTokens.fromJson(response));
       });
 
   Future<SessionRestoreResult> restore() => _coordinator.run(_restore);
+
+  Future<void> _save(SessionTokens tokens) async {
+    await _tokenStorage.write(tokens);
+    onModeratorChanged?.call(tokens.isModerator);
+  }
 
   Future<SessionRestoreResult> _restore() async {
     final SessionTokens? tokens;
@@ -96,7 +101,7 @@ class AuthRepository {
         '/api/v1/auth/refresh',
         data: {'refreshToken': tokens.refreshToken},
       );
-      await _tokenStorage.write(SessionTokens.fromJson(response));
+      await _save(SessionTokens.fromJson(response));
       _requestFailure = null;
       return SessionRestoreResult.authenticated;
     } on IdentityApiException catch (error) {

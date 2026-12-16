@@ -35,10 +35,12 @@ dependencies:
   flutter_riverpod: 3.4.2
   flutter_secure_storage: 11.0.0
   uuid: 4.6.0
+  video_player: 2.14.0
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  video_player_platform_interface: 6.9.0
 
   # The "flutter_lints" package below contains a set of recommended lints to
   # encourage good coding practices. The lint set provided by the package is

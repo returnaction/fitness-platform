@@ -87,7 +87,9 @@ in its Outbox. [T004](specs/032-video-review/T004-verification.md)
 adds CountPushUps over mTLS and the optional local analysis worker in Video Proof.
 [T005](specs/032-video-review/T005-verification.md) adds the moderation queue,
 authorized playback and moderator decisions. Challenge applies the verdict
-and enforces the appeal deadline. The Flutter screen belongs to T006.
+and enforces the appeal deadline. [T006](specs/032-video-review/T006-verification.md)
+adds the Flutter moderation tab, private playback, manual corrections and decisions.
+The client was verified with synthetic data. End-to-end acceptance belongs to T008.
 AI is optional. Only the moderator decides whether the participant completed the task.
 
 ### Previous specifications
