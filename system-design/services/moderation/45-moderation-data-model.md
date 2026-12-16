@@ -24,34 +24,19 @@ Challenge владеет правом апелляции, Video Proof — фай
 | `task_snapshot` | JSONB NOT NULL | Условия на момент публикации из Challenge. |
 | `ai_count`, `counter_version` | INTEGER NULL, TEXT NULL | Неотрицательный счёт обычных отжиманий и версия алгоритма. Заполняются вместе. |
 | `candidate_counts` | INTEGER[] NULL | Три неотрицательных результата только для разрешённых примеров [032](../../../specs/032-video-review/spec.md#moderation_review_cases). |
-| `state` | VARCHAR(32) NOT NULL | `OPEN`, `IN_REVIEW`, `DECIDED`, `CANCELLED`. |
+| `state` | VARCHAR(32) NOT NULL | `OPEN`, `DECIDED`, `CANCELLED`. |
 | `version` | BIGINT NOT NULL CHECK > 0 | Защита конкурентных переходов. |
 | `created_at`, `updated_at` | timestamptz NOT NULL | Создание и обновление. |
 
 UNIQUE `(submission_id, admission_version)`; частичный UNIQUE `(submission_id)`
-для `state IN ('OPEN','IN_REVIEW')` запрещает две активные карточки. Повтор
+для `state = 'OPEN'` запрещает две активные карточки. Повтор
 события той же версии допуска не создаёт вторую карточку.
 При конфликтующих данных — карантин, не обновление существующей карточки.
 Повторный допуск той же записи с другой версией и отзыв допуска ещё требуют
 проверки совместимости с Challenge и обработки гонок. Не включать nickname, ставку и название
 challenge в снимок для модератора.
 
-## `moderation_review_assignments`
-
-| Поле | Тип и ограничение | Назначение |
-| --- | --- | --- |
-| `id` | UUID PK | Назначение. |
-| `case_id` | UUID NOT NULL FK → `moderation_review_cases.id` | Карточка. |
-| `moderator_user_id` | UUID NOT NULL | Identity ID сотрудника. |
-| `state` | VARCHAR(16) NOT NULL | `ACTIVE`, `RELEASED`, `COMPLETED`. |
-| `assigned_at` | timestamptz NOT NULL | Время назначения. |
-| `ended_at` | timestamptz NULL | Время завершения назначения. |
-
-Частичный UNIQUE `(case_id) WHERE state = 'ACTIVE'`; состояние и `ended_at`
-согласованы CHECK. Назначение и решение сериализуются по строке дела.
-Роль проверяется по актуальным полномочиям, а не только по наличию назначения.
-Принцип возврата незавершённого дела в очередь выбран; сроки и механизм его
-автоматического истечения ещё не определены.
+В 032 просмотр оставляет карточку в `OPEN`. Решение переводит её в `DECIDED`, отзыв допуска до решения — в `CANCELLED`.
 
 ## `moderation_review_decisions`
 
@@ -59,7 +44,6 @@ challenge в снимок для модератора.
 | --- | --- | --- |
 | `id` | UUID PK | ID решения. |
 | `case_id` | UUID NOT NULL UNIQUE FK → `moderation_review_cases.id` | Одно исходное решение по карточке. |
-| `assignment_id` | UUID NOT NULL FK → `moderation_review_assignments.id` | Назначение на момент решения. |
 | `moderator_user_id` | UUID NOT NULL | Служебный автор решения. |
 | `verdict` | VARCHAR(40) NOT NULL | `APPROVE`, `DISAPPROVE_TECHNIQUE`, `DISAPPROVE_WRONG_EXERCISE_OR_REPS`, `REJECT_UNSUITABLE_CONTENT`. |
 | `reason` | TEXT NULL | Обязательна для отказа, при `APPROVE` равна NULL. |
@@ -69,9 +53,9 @@ challenge в снимок для модератора.
 | `created_at` | timestamptz NOT NULL | Время решения. |
 
 Запись неизменяема; сохранение решения, `DECIDED`, результата идемпотентного
-запроса и outbox — одна транзакция. Атомарно проверять активное назначение,
-роль, состояние карточки и её версию. Ответ Challenge об актуальности допуска
-может поступить позже: устаревшее решение хранится в истории, но Challenge его
+запроса и outbox — одна транзакция. Перед решением проверить роль и допуск,
+при записи — состояние `OPEN` и версию карточки. Событие об отзыве допуска
+может поступить позже. Устаревшее решение хранится в истории, но Challenge его
 не применяет. Доступные исходы и апелляция:
 [решения](25-moderation-decisions.md#согласованные-коды-решений-и-состояние-задания).
 
@@ -315,5 +299,5 @@ occurred_at)`. Успешное решение/назначение и ауди�
 ограничения активных дел при повторном допуске, назначение нескольких ролей,
 отзыв и задержанный порядок событий, immutable
 enforcement, реализацию согласованных сроков и retention событий. Выполнить PostgreSQL-
-тесты конкурентных назначений/решений, отказов и rollback и интеграционные
+тесты повторов решения, отказов и rollback и интеграционные
 сценарии с gRPC и Outbox. Этот документ не означает, что проверки выполнены.

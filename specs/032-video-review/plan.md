@@ -37,8 +37,8 @@
 | Область | Изменение | Владелец |
 | --- | --- | --- |
 | Video Proof | Сообщает о готовности, читает точную версию MP4, считает движения, выдаёт временную ссылку | Файл и результаты анализа до передачи |
-| Challenge | Проверяет отправку, допуск и собственное участие модератора, передаёт задание, принимает актуальное решение | Условия и результат участника |
-| Moderation | Ведёт очередь, назначение, подсказку и итог. Сравнивает настройки на разрешённых примерах | Карточка и решение |
+| Challenge | Проверяет отправку и допуск видео, передаёт задание, принимает актуальное решение | Условия и результат участника |
+| Moderation | Ведёт очередь, подсказку и итог. Сравнивает настройки на разрешённых примерах | Карточка и решение |
 | Gateway и Flutter | Защищённые маршруты, очередь и один экран проверки | Отображение, перемотка и отправка |
 
 ## Данные и миграции
@@ -49,7 +49,7 @@
 | --- | --- |
 | Video Proof | Чтение [video_submissions](../029-task-camera/spec.md#video_submissions) и [video_assets](../031-video-assembly/spec.md#video_assets). Публикация через [video_proof_outbox](spec.md#video_proof_outbox-challenge_outbox-moderation_outbox). |
 | Challenge | Дополнение [challenge_proof_authorizations](spec.md#challenge_proof_authorizations-и-video_assets), создание [participant_task_states](spec.md#participant_task_states), чтение [challenge_tasks и challenge_participants](../../system-design/services/challenge/38-challenge-data-model.md). [challenge_inbox](spec.md#challenge_inbox-moderation_inbox), [challenge_outbox](spec.md#video_proof_outbox-challenge_outbox-moderation_outbox). |
-| Moderation | Создание [moderation_review_cases](spec.md#moderation_review_cases), [moderation_review_assignments](spec.md#moderation_review_assignments), [moderation_review_decisions](spec.md#moderation_review_decisions), [moderation_admission_guards](spec.md#moderation_admission_guards), [moderation_idempotency_requests](spec.md#moderation_idempotency_requests), [moderation_inbox](spec.md#challenge_inbox-moderation_inbox), [moderation_outbox](spec.md#video_proof_outbox-challenge_outbox-moderation_outbox), [moderation_audit](spec.md#moderation_audit). |
+| Moderation | Создание [moderation_review_cases](spec.md#moderation_review_cases), [moderation_review_decisions](spec.md#moderation_review_decisions), [moderation_admission_guards](spec.md#moderation_admission_guards), [moderation_idempotency_requests](spec.md#moderation_idempotency_requests), [moderation_inbox](spec.md#challenge_inbox-moderation_inbox), [moderation_outbox](spec.md#video_proof_outbox-challenge_outbox-moderation_outbox), [moderation_audit](spec.md#moderation_audit). |
 
 В одной транзакции со стартом создаём пары участник–задание для всей программы турнира. На существующих данных заполняем отсутствующие пары. Разрешение 029 подтверждает начало загрузки. Учитываем его и при миграции, и при обработке дедлайна. [Переходы](spec.md#состояние-задания-участника) проверяем под блокировкой строки, включая параллельный старт загрузки. Ожидание допуска, сам допуск и отзыв храним в разрешении 029.
 
@@ -65,7 +65,7 @@ Challenge фиксирует актуальное решение и состоя
 | --- | --- | --- |
 | Video Proof → Challenge → Moderation | gRPC + Outbox | video.ready → proof.review_admitted со снимком. При отзыве — proof.review_admission_revoked. |
 | Moderation → Video Proof | gRPC | CountPushUps. Вызов вне транзакции. При таймауте анализа разрешённой записи сохраняем карточку без подсказки. |
-| Flutter → Gateway → Moderation и Video Proof | HTTP | Список, назначение, детали, просмотр, решение или возврат. Отдельного запроса на обучение нет. |
+| Flutter → Gateway → Moderation и Video Proof | HTTP | Список открытых карточек, детали, просмотр и решение. Возврат к списку не требует команды. Отдельного запроса на обучение нет. |
 | Video Proof → Moderation → Challenge | gRPC | CheckPlaybackAccess и CheckReviewAdmission проверяют версию и права при просмотре. Для подсчёта Video Proof проверяет допуск в Challenge напрямую. |
 | Moderation → Challenge | gRPC + Outbox | moderation.review_decided. Применить по admissionId и версии только один раз. Право на апелляцию вычисляет Challenge по [решению и результатам дня](spec.md#решения-модератора-и-апелляция). |
 
@@ -73,16 +73,17 @@ Challenge берёт снимок при публикации из `challenge_ta
 
 ## Надёжность и безопасность
 
-- Используем существующую роль `MODERATOR` отдельной учётной записи Identity. Для LOCAL регистрируем обычный аккаунт, вручную меняем роль в БД и входим заново. В турнирах он не участвует. Дополнительные роли, таблицы прав, панели и регистрацию не создаём. Challenge принимает `CheckReviewAdmission` от Moderation с обязательным `reviewerUserId` из сессии и от Video Proof без этого поля только для анализа. Участнику турнира доступ для модерации закрыт.
+- Для LOCAL используем [один аккаунт модератора](spec.md#пользователи-и-права). Сессию и роль проверяет сервер. Создание турнира и вступление оставляем без изменений. Оба сервиса вызывают `CheckReviewAdmission` без данных модератора.
+- Карточка остаётся `OPEN` до решения или отзыва допуска. Распределение очереди, назначения, таймеры удержания и отдельные команды взятия и возврата в 032 не реализуем.
 - Повторная доставка после сбоя может повторить расчёт. При записи повторно сверяем последнюю версию допуска. Одна карточка на допуск. Поздний результат не заменяет исправление.
-- Назначение, версия дела и сохранение решения защищены локальной транзакцией. С ней же фиксируем результат команды, аудит и исходящее событие. Пересчёт настройки выполняем после сохранения. Его сбой не откатывает решение, повтор читает ту же выборку.
+- Проверяем версию открытой карточки и сохраняем решение в одной транзакции. В ней же фиксируем результат команды, аудит и исходящее событие. Пересчёт настройки выполняем после сохранения. Его сбой не откатывает решение, повтор читает ту же выборку.
 - До выбора настройки сверяем актуальность решения в Challenge, исключаем отозванные, неприменённые и спорные решения. Для первого прогона используем только заведомо проверенные тестовые случаи. Никаких дополнительных уведомлений.
 
 ## Проверка
 
 - Проверить запуск без переменной и с `false` без MediaPipe, затем `true` с работающим и недоступным анализатором. После переключения и перезапуска проверить новую запись и неизменность старой карточки. В каждом случае сохранить решение модератора.
 - Проверить счёт на полной, неполной и прерванной последовательности, при паузе, пропадании позы и недоступности анализатора.
-- Проверить на PostgreSQL и gRPC частичное подтверждение пачки, повтор, отзыв до допуска, двух модераторов, потерю ответа и невозможность получить чужую ссылку.
+- Проверить на PostgreSQL и gRPC частичное подтверждение пачки, повтор, отзыв до допуска, выход без решения, потерю ответа и отказ в доступе без роли.
 - На [девяти сценариях](video-review-v2.html) проверить четыре кнопки независимо от оценки. Сохранить одинаковое число с разными решениями, изменить только число с тем же вердиктом, проверить отсутствие оценки. У «Нарушена техника» проверить право до границы 24 часов, отсутствие права ровно на границе и окончательный провал другого обязательного задания дня.
 - Сравнить ошибки настроек на учебной и отдельной проверочной частях. Сохранить только обезличенный результат проверки.
 
