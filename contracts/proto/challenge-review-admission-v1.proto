@@ -1,0 +1,37 @@
+syntax = "proto3";
+
+package fitness.challenge.review.admission.v1;
+
+option java_multiple_files = true;
+option java_package = "io.github.returnaction.fitness.contracts.challenge.review.admission.v1";
+option java_outer_classname = "ChallengeReviewAdmissionV1Proto";
+
+// Challenge разрешает вызов по mTLS только Moderation (карточка, просмотр,
+// решение) и Video Proof (анализ). Данные модератора не передаются.
+service ChallengeReviewAdmission {
+  // Читает актуальное состояние без резервирования права. При неизвестном
+  // результате UNAVAILABLE. Повтор заново проверяет всю связку.
+  rpc CheckReviewAdmission(CheckReviewAdmissionRequest) returns (CheckReviewAdmissionResponse);
+}
+
+// Все поля обязательны. ID — UUID, версия положительная.
+message CheckReviewAdmissionRequest {
+  string request_id = 1;
+  string admission_id = 2;
+  int64 admission_version = 3;
+  string submission_id = 4;
+  string task_id = 5;
+}
+
+message CheckReviewAdmissionResponse {
+  ReviewAdmissionStatus status = 1;
+  int64 admission_version = 2; // Текущая положительная версия в Challenge.
+}
+
+enum ReviewAdmissionStatus {
+  REVIEW_ADMISSION_STATUS_UNSPECIFIED = 0;
+  // Разрешение только при совпадении всех привязок и запрошенной версии.
+  ACTIVE = 1;
+  // Подтверждённое отсутствие права, включая отзыв или устаревшую версию.
+  INACTIVE = 2;
+}

@@ -1,0 +1,4 @@
+ok {
+  candidate_counts: [28, 26, 30]
+  counter_version: "experiment-2"
+}

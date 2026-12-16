@@ -1,0 +1,18 @@
+events {
+  event_id: "a0000000-0000-4000-8000-000000000005"
+  event_type: "proof.review_admission_revoked"
+  schema_version: 1
+  occurred_at { seconds: 1797411700 }
+  producer: "challenge"
+  correlation_id: "44444444-4444-4444-8444-444444444443"
+  data {
+    proof_review_admission_revoked {
+      submission_id: "44444444-4444-4444-8444-444444444443"
+      task_id: "66666666-6666-4666-8666-666666666663"
+      admission_id: "77777777-7777-4777-8777-777777777773"
+      admission_version: 2
+      revoked_at { seconds: 1797411700 }
+      reason_code: "PARTICIPATION_ENDED"
+    }
+  }
+}

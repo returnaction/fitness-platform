@@ -3,40 +3,13 @@
 import json
 import re
 from datetime import datetime, timedelta
-from pathlib import Path
 
-import yaml
-from jsonschema import Draft202012Validator, FormatChecker
+from contract_validation import DOCS, GATEWAY, HERE, resolve, validator
 
-HERE = Path(__file__).resolve().parent
 SPEC = (HERE / "../../specs/029-task-camera/spec.md").read_text(encoding="utf-8")
 VECTORS = json.loads((HERE / "../examples/video-proof-v1/vectors.json").read_text(encoding="utf-8"))
 OWNER = "video-proof-v1.yaml"
-GATEWAY = "gateway-v1.yaml"
-DOCS = {p.name: yaml.safe_load(p.read_text(encoding="utf-8")) for p in HERE.glob("*.yaml")}
 PREFIX = "/api/v1/video-proof"
-
-
-def resolve(node, source=OWNER):
-    """Expand the acyclic contract fragment, keeping OpenAPI 3.1 schema siblings."""
-    if isinstance(node, list):
-        return [resolve(item, source) for item in node]
-    if not isinstance(node, dict):
-        return node
-    result = {k: resolve(v, source) for k, v in node.items() if k != "$ref"}
-    if "$ref" not in node:
-        return result
-    name, pointer = node["$ref"].split("#/")
-    name = Path(name).name if name else source
-    target = DOCS[name]
-    for part in pointer.split("/"):
-        target = target[part.replace("~1", "/").replace("~0", "~")]
-    base = resolve(target, name)
-    return {"allOf": [base, result]} if result else base
-
-
-def validator(media):
-    return Draft202012Validator(media["schema"], format_checker=FormatChecker())
 
 
 def check_errors(number, op, policy):
@@ -73,7 +46,9 @@ def check_operations():
     gateway = DOCS[GATEWAY]
     policy = gateway["x-gateway-policy"]
     rows = re.findall(r"^\| (\d+) \| [^|]+ \| (GET|POST) \| `([^`]+)`", SPEC, re.M)
-    assert len(rows) == len(paths) == 14
+    # 032 playback is a separate moderator operation without camera signatures.
+    assert len(rows) == 14
+    assert set(paths) == {PREFIX + suffix for _, _, suffix in rows} | {PREFIX + "/assets/{assetId}/playback"}
     assert set(paths) == {p for p in gateway["paths"] if p.startswith(PREFIX + "/")}
     assert set(paths) <= set(policy["protected-paths"])
     assert policy["video-proof"]["preserve-body-bytes"]
@@ -84,7 +59,7 @@ def check_operations():
     for number, method, suffix in rows:
         number = int(number)
         path = PREFIX + suffix
-        entry = resolve(paths[path])
+        entry = resolve(paths[path], OWNER)
         assert entry == resolve(gateway["paths"][path], GATEWAY), path
         assert set(entry) == {method.lower()}, path
         op = entry[method.lower()]

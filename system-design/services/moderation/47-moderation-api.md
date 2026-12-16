@@ -1,6 +1,7 @@
 # Moderation: проект внешнего API
 
-Проект будущего Java / Spring-сервиса, не существующий API. Канонические
+Для очереди видео в 032 согласован [OpenAPI v1](../../../contracts/openapi/moderation-v1.yaml).
+Реализация сервиса предстоит. Канонические
 таблицы: [модель Moderation](45-moderation-data-model.md). Правила решений:
 [вердикты](25-moderation-decisions.md). Бизнес-результат и право подать
 апелляцию принадлежат Challenge; файлы принадлежат Video Proof.
@@ -69,7 +70,7 @@ UTC, JSON — UTF-8. Тело запроса не содержит ID модер
 
 ### Детали и playback
 
-`GET /api/v1/moderation/review-cases/{case_id}` — роль `MODERATOR`. Пример ответа `200`
+`GET /api/v1/moderation/review-cases/{id}` — роль `MODERATOR`. Пример ответа `200`
 
 ```json
 {"caseId":"<uuid>","state":"OPEN","version":1,
@@ -86,7 +87,7 @@ DTO задачи — пример для повторений; вариант в
 
 ### Сохранить решение
 
-`POST /api/v1/moderation/review-cases/{case_id}/decisions`, роль `MODERATOR` и открытая карточка для нового решения.
+`POST /api/v1/moderation/review-cases/{id}/decisions`, роль `MODERATOR` и открытая карточка для нового решения.
 Пример решения при цели 10
 
 ```json

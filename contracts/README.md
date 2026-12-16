@@ -28,10 +28,25 @@ Gateway только при наличии отдельного клиентск
 Согласованные контракты 029 — [Video Proof HTTP v1](openapi/video-proof-v1.yaml),
 [Challenge Task Access gRPC v1](proto/challenge-task-access-v1.proto),
 [примеры подписей](examples/video-proof-v1/). В T006.2 подключены 14 маршрутов Gateway
-и Spring Security в Video Proof. Прикладные обработчики ещё предстоит реализовать.
-Модуль `grpc-contracts` версии `0.1.2` добавляет оба RPC. Gateway, Identity,
-Accounts, Coins и Challenge собираются с этой версией. Подключение новых
-RPC в коде сервисов остаётся отдельной задачей.
+и Spring Security в Video Proof. Оба RPC 029 добавлены в `grpc-contracts` версии `0.1.2`.
+
+### Проверка видео (032)
+
+[Спецификация](../specs/032-video-review/spec.md#api-и-контракты) и T002 фиксируют интерфейсы.
+Обработчики и маршрутизация появятся в T003–T005.
+
+- [Gateway](openapi/gateway-v1.yaml) ссылается на три операции [Moderation](openapi/moderation-v1.yaml)
+  и [просмотр MP4](openapi/video-proof-v1.yaml). Примеры встроены в OpenAPI.
+- [DeliverBatch](proto/video-review-events-v1.proto) передаёт пять типов событий.
+  [Примеры Protobuf](examples/video-review-v1/grpc/README.md) включают частичное подтверждение и повтор.
+- [CheckPlaybackAccess](proto/moderation-playback-access-v1.proto) и
+  [CountPushUps](proto/video-proof-analysis-v1.proto) используют одну проверку
+  [CheckReviewAdmission](proto/challenge-review-admission-v1.proto) в Challenge.
+
+Версию `grpc-contracts` 0.1.3 используют Gateway, Identity, Accounts, Coins,
+Challenge и Video Proof. Добавлены отдельные пакеты v1 без изменения сообщений 029.
+
+### Другие интерфейсы
 
 Текущие контракты:
 
@@ -102,7 +117,7 @@ Identity, Accounts и Coins подключают его как Maven dependency;
 <dependency>
     <groupId>io.github.returnaction.fitness</groupId>
     <artifactId>fitness-grpc-contracts</artifactId>
-    <version>0.1.2</version>
+    <version>0.1.3</version>
 </dependency>
 
 ```
@@ -138,8 +153,11 @@ python -m pip install -r contracts/openapi/requirements-validation.txt
 python -m openapi_spec_validator contracts/openapi/accounts-profile-v1.yaml
 python -m openapi_spec_validator contracts/openapi/challenge-v1.yaml
 python -m openapi_spec_validator contracts/openapi/coins-wallet-v1.yaml
+python -m openapi_spec_validator contracts/openapi/exercise-catalog-v1.yaml
+python -m openapi_spec_validator contracts/openapi/moderation-v1.yaml
 python -m openapi_spec_validator contracts/openapi/video-proof-v1.yaml
 python contracts/openapi/verify_video_proof.py
+python contracts/openapi/verify_video_review.py
 python -m openapi_spec_validator contracts/openapi/gateway-v1.yaml
 python -m openapi_spec_validator contracts/openapi/identity-auth-v1.yaml
 ```

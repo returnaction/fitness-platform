@@ -11,8 +11,8 @@
 ```json
 {
  "schemaVersion":1,
- "exerciseId":1,"variationId":1,
- "exerciseName":"Push-up","variationName":"Narrow grip",
+ "exerciseId":2,"variationId":4,
+ "exerciseName":"Push-ups","variationName":"Narrow Grip",
  "description":"Выполнить отжимания узким хватом",
  "instructions":"Поставьте руки ближе ширины плеч и выполните отжимания.",
  "target":{"metric":"REPETITIONS","value":10,"unit":"REP"}

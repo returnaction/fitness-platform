@@ -1,0 +1,33 @@
+events {
+  event_id: "a0000000-0000-4000-8000-000000000001"
+  event_type: "video.ready"
+  schema_version: 1
+  occurred_at { seconds: 1797411600 }
+  producer: "video-proof"
+  correlation_id: "44444444-4444-4444-8444-444444444444"
+  data {
+    video_ready {
+      submission_id: "44444444-4444-4444-8444-444444444444"
+      authorization_id: "55555555-5555-4555-8555-555555555555"
+      task_id: "66666666-6666-4666-8666-666666666666"
+      asset_id: "22222222-2222-4222-8222-222222222222"
+      asset_generation: 1
+    }
+  }
+}
+events {
+  event_id: "a0000000-0000-4000-8000-000000000002"
+  event_type: "video.upload_failed"
+  schema_version: 1
+  occurred_at { seconds: 1797411601 }
+  producer: "video-proof"
+  correlation_id: "44444444-4444-4444-8444-444444444442"
+  data {
+    video_upload_failed {
+      submission_id: "44444444-4444-4444-8444-444444444442"
+      authorization_id: "55555555-5555-4555-8555-555555555552"
+      task_id: "66666666-6666-4666-8666-666666666662"
+      failure_code: UPLOAD_DEADLINE_PASSED
+    }
+  }
+}

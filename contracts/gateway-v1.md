@@ -36,6 +36,7 @@
 Для GET /api/v1/challenges и GET /api/v1/challenges/me разрешены одиночные параметры
 `limit` (20–100) и `cursor` (UUID с дефисами, регистр букв произвольный).
 Gateway отклоняет неверные, повторные и посторонние параметры с 400 `invalid_request`.
+Дополнительные параметры для 032 приведены [ниже](#проверка-видео-032).
 Другие маршруты отклоняют query string (400). Неизвестный путь — 404, другой метод
 известного пути — 405 с Allow разрешённых методов (POST для auth; GET, PUT для /accounts/me;
 GET для /coins/me и /coins/daily-reward/status; POST для /coins/daily-reward/claims). Recovery, JWKS, actuator и gRPC наружу
@@ -127,6 +128,23 @@ HTTP transport failure — 502 upstream_unavailable, timeout — 504 upstream_ti
 
 Только мобильный клиент; разрешающие CORS-заголовки не выдаются. При временном
 503 будущий клиент сохраняет токены. Его переключение в эту поставку не входит.
+
+## Проверка видео (032)
+
+Контракт T002, подключение в T005. Для каждой операции Gateway проверяет JWT и
+CheckSession ACTIVE, пересылает исходный Bearer владельцу. Владелец проверяет
+`MODERATOR` в `roles`. Не принимать роль, пользователя или сессию из заголовков клиента.
+Защита от кеширования — `Cache-Control: no-store`. Заголовков устройства 029 нет.
+
+| Метод и путь | Владелец | Параметры |
+| --- | --- | --- |
+| GET /api/v1/moderation/review-cases | [Moderation](openapi/moderation-v1.yaml) | Необязательные limit от 1 до 100 (20 по умолчанию) и непрозрачный cursor |
+| GET /api/v1/moderation/review-cases/{id} | Moderation | UUID карточки |
+| POST /api/v1/moderation/review-cases/{id}/decisions | Moderation | UUID карточки и заголовок Idempotency-Key (UUID) |
+| GET /api/v1/video-proof/assets/{assetId}/playback | [Video Proof](openapi/video-proof-v1.yaml) | UUID файла и обязательный query caseId (UUID) |
+
+Повторные и посторонние параметры отклонять с 400. Команды Gateway не повторяет.
+Байты MP4 через Gateway не передаются. Не журналировать ответ со ссылкой.
 
 ## Проект 029. Управление записью
 

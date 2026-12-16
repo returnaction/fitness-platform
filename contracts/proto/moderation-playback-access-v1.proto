@@ -1,0 +1,56 @@
+syntax = "proto3";
+
+package fitness.moderation.playback.access.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_package = "io.github.returnaction.fitness.contracts.moderation.playback.access.v1";
+option java_outer_classname = "ModerationPlaybackAccessV1Proto";
+
+// Moderation принимает по mTLS только Video Proof. На каждую выдачу URL
+// проверяет открытую карточку, файл и CheckReviewAdmission в Challenge.
+service ModerationPlaybackAccess {
+  // При недоступности проверки UNAVAILABLE. При любом неизвестном результате
+  // или отказе Video Proof не выдаёт ссылку.
+  rpc CheckPlaybackAccess(CheckPlaybackAccessRequest) returns (CheckPlaybackAccessResponse);
+}
+
+// Все поля обязательны. ID — UUID. Video Proof проверяет MODERATOR и берёт
+// subject_user_id и session_id из sub и sid проверенного JWT.
+message CheckPlaybackAccessRequest {
+  string request_id = 1;
+  string subject_user_id = 2;
+  string session_id = 3;
+  string case_id = 4;
+  string asset_id = 5;
+  int32 asset_generation = 6; // 1
+}
+
+message CheckPlaybackAccessResponse {
+  // Обязателен один исход. Только ALLOW с полной привязкой даёт право
+  // подписать URL на точную версию MP4 максимум на пять минут.
+  oneof result {
+    PlaybackGrant allow = 1;
+    PlaybackDenialCode deny = 2;
+  }
+}
+
+message PlaybackGrant {
+  string case_id = 1;
+  string submission_id = 2;
+  string asset_id = 3;
+  int32 asset_generation = 4; // 1
+  string admission_id = 5;
+  int64 admission_version = 6; // > 0
+  google.protobuf.Timestamp checked_at = 7; // UTC
+}
+
+// Код DENY остаётся внутри сервисов.
+enum PlaybackDenialCode {
+  PLAYBACK_DENIAL_CODE_UNSPECIFIED = 0;
+  CASE_CLOSED = 1; // Карточка неизвестна или закрыта.
+  ASSET_MISMATCH = 2;
+  // Карточка ещё OPEN, файл совпал, но Challenge уже ответил INACTIVE.
+  ADMISSION_INACTIVE = 3;
+}

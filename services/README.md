@@ -59,13 +59,13 @@ Identity и Gateway разрешают служебные GET только че�
 Если сервис уже работает в IDEA, пропустите его.
 
 ```powershell
-java -jar services/accounts-service/target/accounts-service-0.1.3.jar --spring.profiles.active=local
-java -jar services/coins-service/target/coins-service-0.1.4.jar --spring.profiles.active=local
-java -jar services/identity-service/target/identity-service-0.1.2.jar --spring.profiles.active=local
+java -jar services/accounts-service/target/accounts-service-0.1.4.jar --spring.profiles.active=local
+java -jar services/coins-service/target/coins-service-0.1.5.jar --spring.profiles.active=local
+java -jar services/identity-service/target/identity-service-0.1.3.jar --spring.profiles.active=local
 java -jar services/exercise-catalog-service/target/exercise-catalog-service-0.1.2.jar --spring.profiles.active=local
-java -jar services/challenge-service/target/challenge-service-0.1.2.jar --spring.profiles.active=local
-java -jar services/video-proof-service/target/video-proof-service-0.1.1.jar --spring.profiles.active=local
-java -jar services/gateway-service/target/gateway-service-0.1.5.jar --spring.profiles.active=local
+java -jar services/challenge-service/target/challenge-service-0.1.3.jar --spring.profiles.active=local
+java -jar services/video-proof-service/target/video-proof-service-0.1.2.jar --spring.profiles.active=local
+java -jar services/gateway-service/target/gateway-service-0.1.6.jar --spring.profiles.active=local
 ```
 
 Если версия модуля изменилась, укажите имя собранного JAR из его каталога `target`.

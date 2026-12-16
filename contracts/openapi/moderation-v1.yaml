@@ -1,0 +1,440 @@
+openapi: 3.1.0
+info:
+  title: Fitness Moderation API
+  version: 1.0.0
+  description: |
+    Контракт 032 для одного модератора. Подключение HTTP в T005.
+    Gateway проверяет JWT и сессию на каждом запросе. Moderation требует MODERATOR
+    в roles исходного JWT. Не доверять полям клиента для определения автора.
+    Время в UTC. Ответы не содержат персональных данных, ссылок или длительности видео.
+    Ошибки транспорта Gateway описаны в ../gateway-v1.md.
+servers:
+  - url: http://127.0.0.1:8088
+    description: Local Gateway
+paths:
+  /api/v1/moderation/review-cases:
+    $ref: '#/components/pathItems/ReviewCases'
+  /api/v1/moderation/review-cases/{id}:
+    $ref: '#/components/pathItems/ReviewCase'
+  /api/v1/moderation/review-cases/{id}/decisions:
+    $ref: '#/components/pathItems/ReviewDecisions'
+components:
+  securitySchemes:
+    BearerAccess:
+      $ref: './identity-auth-v1.yaml#/components/securitySchemes/BearerAccess'
+  pathItems:
+    ReviewCases:
+      get:
+        operationId: listReviewCases
+        tags: [Moderation]
+        summary: Получить открытые карточки без назначения
+        description: |
+          Читать exerciseName, variationName и target из taskSnapshot без запроса деталей.
+          Сортировка по createdAt, caseId. Повтор видит текущую очередь и не меняет её.
+        security: [{BearerAccess: []}]
+        x-required-role: MODERATOR
+        parameters:
+          - name: limit
+            in: query
+            schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+          - name: cursor
+            in: query
+            description: Непрозрачный nextCursor предыдущей страницы. Неверный курсор даёт 400 invalid_cursor.
+            schema: {type: string, minLength: 1}
+        responses:
+          '200':
+            description: Открытые карточки. На последней странице nextCursor равен null.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema: {$ref: '#/components/schemas/ReviewPage'}
+                example:
+                  items:
+                    - caseId: 11111111-1111-4111-8111-111111111111
+                      state: OPEN
+                      version: 1
+                      createdAt: '2026-12-16T09:02:00Z'
+                      exerciseName: Push-ups
+                      variationName: Standard
+                      target: {metric: REPETITIONS, value: 30, unit: REP}
+                  nextCursor: null
+          '400': {$ref: '#/components/responses/BadRequest'}
+          '401': {$ref: '#/components/responses/Unauthorized'}
+          '403': {$ref: '#/components/responses/Forbidden'}
+          '429': {$ref: '#/components/responses/RateLimited'}
+          '500': {$ref: '#/components/responses/InternalError'}
+          '503': {$ref: '#/components/responses/Unavailable'}
+    ReviewCase:
+      get:
+        operationId: getReviewCase
+        tags: [Moderation]
+        summary: Открыть карточку без изменения её состояния
+        description: |
+          Требуются OPEN и актуальный допуск в Challenge при каждом чтении.
+          Если проверка временно недоступна, вернуть 503. Выход не закрывает карточку.
+        security: [{BearerAccess: []}]
+        x-required-role: MODERATOR
+        parameters:
+          - {$ref: '#/components/parameters/CaseId'}
+        responses:
+          '200':
+            description: Снимок задания и неизменяемая подсказка. Ссылка выдаётся отдельно в Video Proof.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema: {$ref: '#/components/schemas/ReviewDetail'}
+                examples:
+                  counted:
+                    value:
+                      caseId: 11111111-1111-4111-8111-111111111111
+                      state: OPEN
+                      version: 1
+                      asset: {id: 22222222-2222-4222-8222-222222222222, generation: 1}
+                      task:
+                        schemaVersion: 1
+                        exerciseId: 2
+                        variationId: 2
+                        exerciseName: Push-ups
+                        variationName: Standard
+                        description: Standard push-ups.
+                        instructions: Place your palms and toes on the floor, keep your body straight, lower yourself, then push back up.
+                        target: {metric: REPETITIONS, value: 30, unit: REP}
+                      ai: {exerciseId: null, variationId: null, value: 28, unit: REP, technique: null}
+                  noEstimate:
+                    summary: Ручная проверка без подсказки
+                    value:
+                      caseId: 11111111-1111-4111-8111-111111111113
+                      state: OPEN
+                      version: 1
+                      asset: {id: 22222222-2222-4222-8222-222222222223, generation: 1}
+                      task:
+                        schemaVersion: 1
+                        exerciseId: 6
+                        variationId: 12
+                        exerciseName: Plank
+                        variationName: Forearm
+                        description: Standard forearm plank.
+                        instructions: Support yourself on your forearms and toes, keep your body straight, and hold the position for the specified number of seconds.
+                        target: {metric: DURATION, value: 60, unit: SECOND}
+                      ai: null
+          '400': {$ref: '#/components/responses/BadRequest'}
+          '401': {$ref: '#/components/responses/Unauthorized'}
+          '403': {$ref: '#/components/responses/Forbidden'}
+          '404': {$ref: '#/components/responses/CaseNotFound'}
+          '429': {$ref: '#/components/responses/RateLimited'}
+          '500': {$ref: '#/components/responses/InternalError'}
+          '503': {$ref: '#/components/responses/Unavailable'}
+    ReviewDecisions:
+      post:
+        operationId: recordReviewDecision
+        tags: [Moderation]
+        summary: Сохранить одно решение модератора
+        description: |
+          После проверки сессии и роли повтор с тем же автором, ключом, карточкой
+          и каноническим телом возвращает сохранённый 201 даже после закрытия.
+          Другой payload или цель с тем же ключом дают 409. Новое решение требует
+          OPEN, совпадения версии и активного допуска. Неизвестный допуск даёт 503.
+          Moderation сохраняет решение, состояние, ответ повтора, аудит и Outbox
+          в одной транзакции. Challenge применяет вердикт отдельно. При потере
+          ответа повторить исходный запрос без смены ключа. Хранение ответа не менее 90 суток.
+        security: [{BearerAccess: []}]
+        x-required-role: MODERATOR
+        parameters:
+          - {$ref: '#/components/parameters/CaseId'}
+          - name: Idempotency-Key
+            in: header
+            required: true
+            schema: {type: string, format: uuid}
+            example: 66666666-6666-4666-8666-666666666666
+        requestBody:
+          required: true
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DecisionRequest'}
+              examples:
+                correction:
+                  summary: Исправление 28 на 30. При потере ответа повторить с тем же ключом.
+                  value:
+                    caseVersion: 1
+                    verdict: APPROVE
+                    reason: null
+                    observed: {exerciseId: 2, variationId: 2, value: 30, unit: REP, technique: CORRECT}
+                seconds:
+                  value:
+                    caseVersion: 1
+                    verdict: APPROVE
+                    reason: null
+                    observed: {exerciseId: 6, variationId: 12, value: 55, unit: SECOND, technique: null}
+                technique:
+                  value: {caseVersion: 1, verdict: DISAPPROVE_TECHNIQUE, reason: Нарушена техника, observed: null}
+                insufficient:
+                  value: {caseVersion: 1, verdict: DISAPPROVE_WRONG_EXERCISE_OR_REPS, reason: Мало повторений, observed: null}
+                reject:
+                  value: {caseVersion: 1, verdict: REJECT_UNSUITABLE_CONTENT, reason: Неподходящее видео, observed: null}
+        responses:
+          '201':
+            description: Решение сохранено в Moderation. Применение в Challenge асинхронно.
+            headers:
+              Cache-Control: {$ref: '#/components/headers/NoStore'}
+            content:
+              application/json:
+                schema: {$ref: '#/components/schemas/DecisionReceipt'}
+                examples:
+                  created:
+                    value: {decisionId: 33333333-3333-4333-8333-333333333333, caseId: 11111111-1111-4111-8111-111111111111, verdict: APPROVE, caseState: DECIDED, decisionStatus: RECORDED}
+                  replay:
+                    summary: Повтор correction с тем же Idempotency-Key
+                    value: {decisionId: 33333333-3333-4333-8333-333333333333, caseId: 11111111-1111-4111-8111-111111111111, verdict: APPROVE, caseState: DECIDED, decisionStatus: RECORDED}
+          '400': {$ref: '#/components/responses/BadRequest'}
+          '401': {$ref: '#/components/responses/Unauthorized'}
+          '403': {$ref: '#/components/responses/Forbidden'}
+          '404': {$ref: '#/components/responses/CaseNotFound'}
+          '409': {$ref: '#/components/responses/Conflict'}
+          '422': {$ref: '#/components/responses/ValidationError'}
+          '429': {$ref: '#/components/responses/RateLimited'}
+          '500': {$ref: '#/components/responses/InternalError'}
+          '503': {$ref: '#/components/responses/Unavailable'}
+  parameters:
+    CaseId:
+      name: id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+  headers:
+    NoStore:
+      required: true
+      schema: {type: string, const: no-store}
+  responses:
+    BadRequest:
+      description: Ошибка запроса или неверный курсор.
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema:
+            $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+            properties: {error: {properties: {code: {enum: [invalid_request, invalid_cursor]}}}}
+    Unauthorized:
+      description: Не удалось подтвердить токен или сессию.
+      headers:
+        WWW-Authenticate: {required: true, schema: {type: string, const: Bearer}}
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema:
+            $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+            properties: {error: {properties: {code: {enum: [invalid_access_token, unauthenticated]}}}}
+    Forbidden:
+      description: Нет роли MODERATOR.
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema:
+            $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+            properties: {error: {properties: {code: {enum: [forbidden, access_denied]}}}}
+          example: {error: {code: forbidden, message: Недостаточно прав., requestId: 77777777-7777-4777-8777-777777777777}}
+    CaseNotFound:
+      description: Карточка недоступна или неизвестна.
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema:
+            $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+            properties: {error: {properties: {code: {enum: [case_not_found, not_found]}}}}
+    Conflict:
+      description: Изменён запрос повтора, версия устарела, решение уже принято либо допуск отозван.
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema:
+            $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+            properties: {error: {properties: {code: {enum: [idempotency_key_conflict, case_conflict, case_already_decided, admission_inactive]}}}}
+          example: {error: {code: idempotency_key_conflict, message: Ключ уже использован для другого запроса., requestId: 77777777-7777-4777-8777-777777777777}}
+    ValidationError:
+      description: Недопустимая причина или оценка, включая чужой вариант и неверную единицу.
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema:
+            $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+            properties: {error: {properties: {code: {enum: [validation_error]}}}}
+          example: {error: {code: validation_error, message: Проверьте поля решения., requestId: 77777777-7777-4777-8777-777777777777}}
+    RateLimited:
+      description: Ограничение частоты. Код Gateway зарезервирован.
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema:
+            $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+            properties: {error: {properties: {code: {enum: [rate_limited]}}}}
+    InternalError:
+      description: Внутренняя ошибка.
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema:
+            $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+            properties: {error: {properties: {code: {enum: [internal_error]}}}}
+    Unavailable:
+      description: Невозможно подтвердить сессию или допуск.
+      headers:
+        Cache-Control: {$ref: '#/components/headers/NoStore'}
+      content:
+        application/json:
+          schema:
+            $ref: './identity-auth-v1.yaml#/components/schemas/ErrorResponse'
+            properties: {error: {properties: {code: {enum: [identity_unavailable, dependency_unavailable]}}}}
+  schemas:
+    Instant:
+      type: string
+      format: date-time
+      pattern: 'Z$'
+    Target:
+      $ref: './challenge-v1.yaml#/components/schemas/PublishedTask/properties/target'
+      properties:
+        metric: {type: string}
+        value: {type: integer}
+        unit: {type: string}
+      additionalProperties: false
+    TaskSnapshot:
+      type: object
+      additionalProperties: false
+      required: [schemaVersion, exerciseId, variationId, exerciseName, variationName, description, instructions, target]
+      properties:
+        schemaVersion: {type: integer, const: 1}
+        exerciseId: {$ref: './exercise-catalog-v1.yaml#/components/schemas/CatalogId'}
+        variationId: {$ref: './exercise-catalog-v1.yaml#/components/schemas/CatalogId'}
+        exerciseName: {type: string, minLength: 1}
+        variationName: {type: string, minLength: 1}
+        description: {type: string, minLength: 1}
+        instructions: {type: string, minLength: 1}
+        target: {$ref: '#/components/schemas/Target'}
+    ReviewPage:
+      type: object
+      additionalProperties: false
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required: [caseId, state, version, createdAt, exerciseName, variationName, target]
+            properties:
+              caseId: {type: string, format: uuid}
+              state: {const: OPEN}
+              version: {$ref: './challenge-v1.yaml#/components/schemas/PositiveInt64'}
+              createdAt: {$ref: '#/components/schemas/Instant'}
+              exerciseName: {type: string, minLength: 1}
+              variationName: {type: string, minLength: 1}
+              target: {$ref: '#/components/schemas/Target'}
+        nextCursor: {type: [string, 'null'], minLength: 1}
+    ReviewDetail:
+      type: object
+      additionalProperties: false
+      required: [caseId, state, version, asset, task, ai]
+      properties:
+        caseId: {type: string, format: uuid}
+        state: {const: OPEN}
+        version: {$ref: './challenge-v1.yaml#/components/schemas/PositiveInt64'}
+        asset:
+          type: object
+          additionalProperties: false
+          required: [id, generation]
+          properties:
+            id: {type: string, format: uuid}
+            generation: {type: integer, const: 1}
+        task: {$ref: '#/components/schemas/TaskSnapshot'}
+        ai:
+          description: Только основной счёт обычных отжиманий. Выключенный анализ или NO_ESTIMATE даёт null.
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/Assessment'
+              properties:
+                exerciseId: {type: 'null'}
+                variationId: {type: 'null'}
+                value: {type: integer, maximum: 2147483647}
+                unit: {const: REP}
+                technique: {type: 'null'}
+      if:
+        properties: {ai: {type: object}}
+      then:
+        properties:
+          task:
+            properties:
+              exerciseId: {const: 2}
+              variationId: {const: 2}
+              target: {properties: {metric: {const: REPETITIONS}}}
+    NullableCatalogId:
+      oneOf:
+        - type: 'null'
+        - $ref: './exercise-catalog-v1.yaml#/components/schemas/CatalogId'
+    Assessment:
+      type: object
+      description: |
+        Неизвестные поля передаются как null. Для выбранного упражнения Moderation
+        сверяет принадлежность варианта и единицу по каталогу (REPETITIONS → REP,
+        DURATION → SECOND). Если упражнение неизвестно, измерение с единицей
+        допустимо само по себе. Число не сравнивается с целью или временем видео.
+      additionalProperties: false
+      required: [exerciseId, variationId, value, unit, technique]
+      properties:
+        exerciseId: {$ref: '#/components/schemas/NullableCatalogId'}
+        variationId: {$ref: '#/components/schemas/NullableCatalogId'}
+        value: {type: [integer, 'null'], format: int64, minimum: 0, maximum: 9223372036854775807}
+        unit: {enum: [REP, SECOND, null]}
+        technique: {enum: [CORRECT, INCORRECT, null]}
+      allOf:
+        - if: {properties: {value: {type: 'null'}}}
+          then: {properties: {unit: {type: 'null'}}}
+          else: {properties: {unit: {type: string}}}
+        - if: {properties: {exerciseId: {type: 'null'}}}
+          then: {properties: {variationId: {type: 'null'}}}
+    Verdict:
+      enum: [APPROVE, DISAPPROVE_WRONG_EXERCISE_OR_REPS, DISAPPROVE_TECHNIQUE, REJECT_UNSUITABLE_CONTENT]
+    DecisionRequest:
+      type: object
+      additionalProperties: false
+      required: [caseVersion, verdict, reason]
+      properties:
+        caseVersion: {$ref: './challenge-v1.yaml#/components/schemas/PositiveInt64'}
+        verdict: {$ref: '#/components/schemas/Verdict'}
+        reason: {type: [string, 'null']}
+        observed:
+          description: Исправление отдельно от ai. Можно пропустить или передать null.
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/Assessment'
+      oneOf:
+        - properties:
+            verdict: {const: APPROVE}
+            reason: {type: 'null'}
+        - properties:
+            verdict: {const: DISAPPROVE_WRONG_EXERCISE_OR_REPS}
+            reason: {enum: [Другое упражнение, Другой вариант, Мало повторений, Не выдержано время]}
+        - properties:
+            verdict: {const: DISAPPROVE_TECHNIQUE}
+            reason: {const: Нарушена техника}
+        - properties:
+            verdict: {const: REJECT_UNSUITABLE_CONTENT}
+            reason: {const: Неподходящее видео}
+            observed: {type: 'null'}
+    DecisionReceipt:
+      type: object
+      additionalProperties: false
+      required: [decisionId, caseId, verdict, caseState, decisionStatus]
+      properties:
+        decisionId: {type: string, format: uuid}
+        caseId: {type: string, format: uuid}
+        verdict: {$ref: '#/components/schemas/Verdict'}
+        caseState: {const: DECIDED}
+        decisionStatus: {const: RECORDED}

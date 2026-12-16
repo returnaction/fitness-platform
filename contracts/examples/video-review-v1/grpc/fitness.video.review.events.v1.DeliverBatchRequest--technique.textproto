@@ -1,0 +1,21 @@
+events {
+  event_id: "a0000000-0000-4000-8000-000000000007"
+  event_type: "moderation.review_decided"
+  schema_version: 1
+  occurred_at { seconds: 1797411900 }
+  producer: "moderation"
+  correlation_id: "44444444-4444-4444-8444-444444444444"
+  data {
+    moderation_review_decided {
+      decision_id: "33333333-3333-4333-8333-333333333337"
+      case_id: "11111111-1111-4111-8111-111111111111"
+      submission_id: "44444444-4444-4444-8444-444444444444"
+      task_id: "66666666-6666-4666-8666-666666666666"
+      admission_id: "77777777-7777-4777-8777-777777777777"
+      admission_version: 1
+      verdict: DISAPPROVE_TECHNIQUE
+      reason: "Нарушена техника"
+      decided_at { seconds: 1797411900 }
+    }
+  }
+}

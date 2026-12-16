@@ -334,7 +334,7 @@ Spring Security подключает фильтр аутентификации �
 
 ```powershell
 .\mvnw.cmd -pl services/video-proof-service -am package -DskipTests
-java -jar services/video-proof-service/target/video-proof-service-0.1.1.jar --spring.profiles.active=local
+java -jar services/video-proof-service/target/video-proof-service-0.1.2.jar --spring.profiles.active=local
 ```
 
 Проверьте [health](http://localhost:8084/actuator/health) на порту из `SERVER_PORT`.

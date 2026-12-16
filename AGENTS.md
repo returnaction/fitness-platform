@@ -80,8 +80,9 @@ For every new or revised specification, describe each new database table and eac
 `53-challenge-drafts-spec`. Follow the [plan](specs/032-video-review/plan.md)
 and [tasks](specs/032-video-review/tasks.md). [T001](specs/032-video-review/T001-verification.md)
 confirmed local analysis on four Samsung recordings. Exact counts are not
-an acceptance gate. AI is optional. Only the moderator decides
-whether the participant completed the task.
+an acceptance gate. [T002](specs/032-video-review/T002-verification.md)
+defines the HTTP and gRPC contracts. Service integration remains in T003–T005.
+AI is optional. Only the moderator decides whether the participant completed the task.
 
 ### Previous specifications
 

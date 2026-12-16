@@ -64,7 +64,8 @@ Video Proof отправляет событие в Challenge по [gRPC из Out
 Для 031 `generation = assetGeneration = 1`, номер попытки сборки в ключ не входит.
 Строка остаётся после подтверждения. При сбое доставляем её повторно с тем же `event_id`.
 Другие события этим ограничением не затронуты.
-Примеры JSON показывают поля контракта. Связь с отправкой задаёт `submissionId`.
+Примеры JSON показывают логические поля. В [Protobuf 032](../../contracts/proto/video-review-events-v1.proto)
+поле `data` содержит один типизированный вариант. `correlationId` равен `submissionId`.
 
 ```json
 {

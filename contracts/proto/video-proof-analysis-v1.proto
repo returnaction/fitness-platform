@@ -1,0 +1,52 @@
+syntax = "proto3";
+
+package fitness.video.proof.analysis.v1;
+
+import "google/protobuf/empty.proto";
+
+option java_multiple_files = true;
+option java_package = "io.github.returnaction.fitness.contracts.video.proof.analysis.v1";
+option java_outer_classname = "VideoProofAnalysisV1Proto";
+
+// Только Moderation по mTLS для обычных отжиманий (2, 2). Video Proof
+// связывает отправку с файлом и заданием и вызывает CheckReviewAdmission
+// до чтения MP4 или возврата NO_ESTIMATE. Повтор проверяет ту же версию.
+service VideoProofAnalysis {
+  // Занятость до начала анализа — gRPC RESOURCE_EXHAUSTED. Moderation
+  // возвращает RETRY по событию допуска, карточку пока не открывает.
+  // Без подтверждённого доступа не читать MP4 и не открывать карточку.
+  // PERMISSION_DENIED означает только отсутствие права у вызывающего сервиса.
+  // Событие не подтверждать, исправить конфигурацию до повтора.
+  // INACTIVE для запрошенной версии даёт FAILED_PRECONDITION. Moderation
+  // завершает устаревшее событие без открытия карточки и возвращает ACCEPTED
+  // только после commit Inbox с этим исходом.
+  // Если допуск неизвестен (UNAVAILABLE или DEADLINE_EXCEEDED), вернуть
+  // RETRY по событию допуска без подтверждения.
+  rpc CountPushUps(CountPushUpsRequest) returns (CountPushUpsResponse);
+}
+
+// Все поля обязательны. ID — UUID, версия допуска положительная.
+message CountPushUpsRequest {
+  string submission_id = 1;
+  string asset_id = 2;
+  string admission_id = 3;
+  int32 asset_generation = 4; // 1
+  int64 admission_version = 5;
+}
+
+message CountPushUpsResponse {
+  // При gRPC OK обязателен ровно один результат.
+  oneof result {
+    PushUpEstimate ok = 1;
+    // Анализ выключен, движение не видно либо начатый анализ завершился
+    // с ошибкой или по таймауту. Ручная проверка без чисел и повтора анализа.
+    google.protobuf.Empty no_estimate = 2;
+  }
+}
+
+message PushUpEstimate {
+  // Ровно три неотрицательных числа в порядке порогов счётчика.
+  // Первое — подсказка в REP, в том числе 0. Остальные не идут на клиент.
+  repeated int32 candidate_counts = 1;
+  string counter_version = 2; // Непустая версия настроек алгоритма.
+}

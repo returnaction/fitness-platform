@@ -3,7 +3,8 @@ FROM eclipse-temurin:25.0.5_8-jdk AS build
 WORKDIR /workspace
 COPY .mvn .mvn
 COPY mvnw pom.xml ./
-COPY contracts/grpc-contracts/pom.xml contracts/grpc-contracts/pom.xml
+COPY contracts/grpc-contracts contracts/grpc-contracts
+COPY contracts/proto contracts/proto
 # Maven читает POM каждого модуля, перечисленного в корневом pom.xml.
 COPY services/identity-service/pom.xml services/identity-service/pom.xml
 COPY services/gateway-service/pom.xml services/gateway-service/pom.xml

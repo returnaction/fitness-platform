@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Fitness Gateway API
-  version: 1.7.0
+  version: 1.8.0
   description: >-
     Identity owns the referenced auth operations. Gateway additionally enforces
     the limits and transport errors in ../gateway-v1.md. Accounts owns the own-profile
@@ -10,6 +10,8 @@ info:
     Exercise Catalog owns the read-only catalog operation specified by Spec 007.
     Challenge owns publication (021), discovery, details and join (024), the player's current challenges (026), and current tasks (028).
     Video Proof owns the proposed control plane for Android capture and upload (029).
+    Spec 032 defines review routes for Moderation and private playback for Video Proof.
+    These four routes are contracts only until T005.
 servers:
   - url: http://127.0.0.1:8088
     description: Local development only
@@ -26,6 +28,8 @@ tags:
     description: Публикация, поиск доступных челленджей, карточка и вступление через Gateway.
   - name: Video Proof
     description: Проект 029. Управление записью и передачей. PUT выполняется напрямую в S3.
+  - name: Moderation
+    description: Очередь, карточка и решение модератора (032).
 paths:
   /api/v1/auth/register:
     $ref: './identity-auth-v1.yaml#/paths/~1api~1v1~1auth~1register'
@@ -87,6 +91,14 @@ paths:
     $ref: './video-proof-v1.yaml#/components/pathItems/ConfirmParts'
   /api/v1/video-proof/submissions/{submissionId}:
     $ref: './video-proof-v1.yaml#/components/pathItems/Submission'
+  /api/v1/moderation/review-cases:
+    $ref: './moderation-v1.yaml#/components/pathItems/ReviewCases'
+  /api/v1/moderation/review-cases/{id}:
+    $ref: './moderation-v1.yaml#/components/pathItems/ReviewCase'
+  /api/v1/moderation/review-cases/{id}/decisions:
+    $ref: './moderation-v1.yaml#/components/pathItems/ReviewDecisions'
+  /api/v1/video-proof/assets/{assetId}/playback:
+    $ref: './video-proof-v1.yaml#/components/pathItems/ReviewPlayback'
 components:
   securitySchemes:
     BearerAccess:
@@ -119,6 +131,10 @@ x-gateway-policy:
     - /api/v1/video-proof/submissions/{submissionId}/upload-urls
     - /api/v1/video-proof/submissions/{submissionId}/confirm-parts
     - /api/v1/video-proof/submissions/{submissionId}
+    - /api/v1/moderation/review-cases
+    - /api/v1/moderation/review-cases/{id}
+    - /api/v1/moderation/review-cases/{id}/decisions
+    - /api/v1/video-proof/assets/{assetId}/playback
   request-deadline-milliseconds: 7000
   session-check: grpc-mtls-every-request
   session-deadline: remaining-request-budget

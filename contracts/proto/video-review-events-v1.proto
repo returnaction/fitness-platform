@@ -1,0 +1,169 @@
+syntax = "proto3";
+
+package fitness.video.review.events.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_package = "io.github.returnaction.fitness.contracts.video.review.events.v1";
+option java_outer_classname = "VideoReviewEventsV1Proto";
+
+// Сервис реализуют Challenge и Moderation. Получатель проверяет служебную
+// идентичность по mTLS, право на тип события и соответствие producer и data.
+// Все поля обязательны, кроме явно оговорённых. ID — UUID, кроме ID каталога.
+// Время в UTC. Неизвестные значения enum и UNSPECIFIED недопустимы.
+service VideoReviewEvents {
+  // Отправитель сохраняет факт и Outbox вместе. После commit, вне транзакции,
+  // отправляет пачку одному получателю. В LOCAL допуски идут по одному.
+  rpc DeliverBatch(DeliverBatchRequest) returns (DeliverBatchResponse);
+}
+
+message DeliverBatchRequest {
+  // Непустая пачка с различными event_id.
+  repeated ReviewEvent events = 1;
+}
+
+message DeliverBatchResponse {
+  // Один результат на event_id. Позиция в списке значения не имеет.
+  repeated DeliveryResult results = 1;
+}
+
+message DeliveryResult {
+  string event_id = 1;
+  DeliveryStatus status = 2;
+}
+
+enum DeliveryStatus {
+  DELIVERY_STATUS_UNSPECIFIED = 0;
+  // Только после commit Inbox вместе с обработкой, ожиданием или карантином.
+  // Точный повтор (consumer, event_id) получает ACCEPTED без нового эффекта.
+  // Изменённые данные при том же ID требуют карантина и оповещения.
+  ACCEPTED = 1;
+  // Временный сбой. Как и при пропуске результата или потере ответа,
+  // повторить с задержкой только неподтверждённые события без изменений.
+  RETRY = 2;
+}
+
+message ReviewEvent {
+  string event_id = 1;
+  // Точное имя из ReviewEventData, без суффикса .v1.
+  string event_type = 2;
+  int32 schema_version = 3; // 1
+  google.protobuf.Timestamp occurred_at = 4;
+  string producer = 5;
+  string correlation_id = 6; // В 032 используем submission_id.
+  ReviewEventData data = 7;
+}
+
+// Обязателен один вариант, соответствующий event_type и маршруту.
+// События не содержат видео, ссылок, длительности MP4 или данных пользователя.
+message ReviewEventData {
+  oneof payload {
+    // video-proof → Challenge
+    VideoReady video_ready = 1; // video.ready
+    VideoUploadFailed video_upload_failed = 2; // video.upload_failed
+    // challenge → Moderation
+    ProofReviewAdmitted proof_review_admitted = 3; // proof.review_admitted
+    ProofReviewAdmissionRevoked proof_review_admission_revoked = 4; // proof.review_admission_revoked
+    // moderation → Challenge
+    ModerationReviewDecided moderation_review_decided = 5; // moderation.review_decided
+  }
+}
+
+message VideoReady {
+  string submission_id = 1;
+  string authorization_id = 2;
+  string task_id = 3;
+  string asset_id = 4;
+  // Поколение MP4 из 031 всегда 1, независимо от числа попыток сборки.
+  int32 asset_generation = 5;
+}
+
+// Только подтверждённое опоздание по 029. Задержка сверки или сборки
+// сама по себе не даёт оснований отправлять это событие.
+message VideoUploadFailed {
+  string submission_id = 1;
+  string authorization_id = 2;
+  string task_id = 3;
+  UploadFailureCode failure_code = 4;
+}
+
+enum UploadFailureCode {
+  UPLOAD_FAILURE_CODE_UNSPECIFIED = 0;
+  UPLOAD_DEADLINE_PASSED = 1;
+}
+
+message ProofReviewAdmitted {
+  string submission_id = 1;
+  string task_id = 2;
+  string admission_id = 3; // Постоянен для submission_id.
+  int64 admission_version = 4; // Начинается с 1 и растёт при изменении допуска.
+  string asset_id = 5;
+  int32 asset_generation = 6; // 1
+  ReviewTaskSnapshot task_snapshot = 7;
+}
+
+// Снимок Challenge на момент публикации. Оба ID каталога в диапазоне
+// 1..32767. Названия, описание и инструкция варианта непустые.
+message ReviewTaskSnapshot {
+  int32 schema_version = 1; // 1
+  int32 exercise_id = 2;
+  int32 variation_id = 3;
+  string exercise_name = 4;
+  string variation_name = 5;
+  string description = 6;
+  string instructions = 7;
+  ReviewTaskTarget target = 8;
+}
+
+// Допустимы только REPETITIONS с REP и DURATION с SECOND.
+message ReviewTaskTarget {
+  enum Metric {
+    METRIC_UNSPECIFIED = 0;
+    REPETITIONS = 1;
+    DURATION = 2;
+  }
+  enum Unit {
+    UNIT_UNSPECIFIED = 0;
+    REP = 1;
+    SECOND = 2;
+  }
+  Metric metric = 1;
+  int64 value = 2; // Строго положительная цель.
+  Unit unit = 3;
+}
+
+// Moderation сохраняет новую версию даже при отзыве до получения допуска.
+// Доставка более старой версии не открывает карточку.
+message ProofReviewAdmissionRevoked {
+  string submission_id = 1;
+  string task_id = 2;
+  string admission_id = 3;
+  int64 admission_version = 4;
+  google.protobuf.Timestamp revoked_at = 5;
+  string reason_code = 6;
+}
+
+// Challenge применяет решение однократно только к актуальной версии допуска.
+// Оценка ИИ, наблюдения и личность модератора остаются в Moderation.
+message ModerationReviewDecided {
+  string decision_id = 1;
+  string case_id = 2;
+  string submission_id = 3;
+  string task_id = 4;
+  string admission_id = 5;
+  int64 admission_version = 6;
+  ReviewVerdict verdict = 7;
+  // При APPROVE отсутствует. Для остальных решений обязательна причина
+  // из словаря соответствующего вердикта HTTP API Moderation.
+  optional string reason = 8;
+  google.protobuf.Timestamp decided_at = 9;
+}
+
+enum ReviewVerdict {
+  REVIEW_VERDICT_UNSPECIFIED = 0;
+  APPROVE = 1;
+  DISAPPROVE_WRONG_EXERCISE_OR_REPS = 2;
+  DISAPPROVE_TECHNIQUE = 3;
+  REJECT_UNSUITABLE_CONTENT = 4;
+}

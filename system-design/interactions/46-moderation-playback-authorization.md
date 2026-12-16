@@ -1,6 +1,9 @@
 # Доступ модератора к playback: проект межсервисного контракта
 
-Будущая Java / Spring-система, не существующий API. Дополняет
+Контракты 032 v1 зафиксированы в [Video Proof HTTP](../../contracts/openapi/video-proof-v1.yaml),
+[Moderation gRPC](../../contracts/proto/moderation-playback-access-v1.proto) и
+[Challenge gRPC](../../contracts/proto/challenge-review-admission-v1.proto).
+Реализация предстоит. Документ дополняет
 [правила доступа](../services/video-proof/23-video-storage-access.md) и
 [передачу в модерацию](44-video-moderation-handoff.md). Сервисные identity,
 TLS и авторизация должны соответствовать [доступу сервисов](../architecture/access/15-auth-gateway-draft.md).
@@ -37,10 +40,12 @@ asset_generation}`; обязательные UUID и положительный 
 `{case_id, submission_id, asset_id, asset_generation, admission_id,
 admission_version, checked_at}`. В ответе нет URL, identity участника и секрета.
 
-`DENY` с кодом `CASE_CLOSED` или
-`ASSET_MISMATCH` — известный отказ; клиенту выдаётся общая ошибка доступа без
-лишней информации. `UNAVAILABLE` / `DEADLINE_EXCEEDED` — временно неизвестно,
-Video Proof URL не выдаёт. `UNAUTHENTICATED` / `PERMISSION_DENIED` для сервисной
+`DENY` с кодом `CASE_CLOSED` означает неизвестную или закрытую карточку,
+`ASSET_MISMATCH` — несовпадение файла. Если карточка ещё открыта, но Challenge
+уже вернул `INACTIVE`, Moderation отвечает `DENY` с кодом `ADMISSION_INACTIVE`.
+Для всех трёх случаев клиент получает общий 404 без ссылки.
+При `UNAVAILABLE` / `DEADLINE_EXCEEDED` ответ неизвестен, Video Proof
+возвращает 503 без ссылки. `UNAUTHENTICATED` / `PERMISSION_DENIED` для сервисной
 учётной записи — ошибка конфигурации или полномочий, не повторять бесконечно.
 Публичный ответ об отказе и детализация не должны раскрывать чужую карточку.
 
@@ -56,8 +61,9 @@ Video Proof обращается напрямую только для анали
 Ответ `{status: ACTIVE, admission_version}` либо `{status: INACTIVE,
 admission_version}` при достоверном решении. Неизвестный или ещё не
 применённый контекст не превращается в `ACTIVE`; временная недоступность —
-`UNAVAILABLE`. Совпадение всей связки проверяется Challenge. Точные gRPC-коды
-для отсутствующего и устаревшего допуска, схема и версия ещё утверждаются.
+`UNAVAILABLE`. Challenge сверяет всю связку. Устаревший допуск даёт
+`INACTIVE` с текущей версией. При отсутствии подтверждённого состояния
+возвращаем `UNAVAILABLE`. Разрешает работу только `ACTIVE` с запрошенной версией.
 
 Проверки обеих сторон и выдача ссылки не являются общей транзакцией: право
 может измениться сразу после успешного вызова. В первой версии ссылка живёт до
