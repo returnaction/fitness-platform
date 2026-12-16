@@ -4,6 +4,7 @@ import io.github.returnaction.fitness.videoproof.processing.configuration.Proces
 import io.github.returnaction.fitness.videoproof.processing.repository.ProcessingJobRepository;
 import io.github.returnaction.fitness.videoproof.processing.repository.projection.ProcessingJobRow;
 import io.github.returnaction.fitness.videoproof.processing.repository.projection.ProcessingOwnerRow;
+import io.github.returnaction.fitness.videoproof.review.repository.ReviewOutboxRepository;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -17,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class ProcessingJobTransactions {
     private final ProcessingJobRepository processingJobRepo;
+    private final ReviewOutboxRepository reviewOutboxRepo;
     private final ProcessingProperties processingProperties;
 
     @Transactional
@@ -57,6 +59,7 @@ public class ProcessingJobTransactions {
         requireOne(processingJobRepo.finish(claim.jobId(), "SUCCEEDED", null, 0));
         requireOne(processingJobRepo.insertAsset(UUID.randomUUID(), owner.getSubmissionId(), asset.objectKey(),
             asset.objectVersion(), asset.sizeBytes(), asset.sha256(), asset.durationMs()));
+        requireOne(reviewOutboxRepo.insertReady(owner.getSubmissionId()));
     }
 
     /** Поздний NO_SPACE той же попытки отменяет отложенный повтор до освобождения рабочего места. */

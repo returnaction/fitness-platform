@@ -6,6 +6,8 @@ import io.github.returnaction.fitness.challenge.access.service.ChallengeTaskAcce
 import io.github.returnaction.fitness.challenge.discovery.client.AccountsProfileClient;
 import io.github.returnaction.fitness.challenge.discovery.dto.ParticipantProfile;
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeParticipantStatus;
+import io.github.returnaction.fitness.challenge.proof.dto.ProofAuthorizationResult;
+import io.github.returnaction.fitness.challenge.proof.service.ProofAuthorizationService;
 import io.github.returnaction.fitness.challenge.publication.client.catalog.ExerciseCatalogClient;
 import io.github.returnaction.fitness.challenge.publication.client.coins.CoinReservationClient;
 import io.github.returnaction.fitness.challenge.publication.dto.CreateChallengeRequest;
@@ -39,6 +41,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.JsonNode;
 
 import static java.time.temporal.ChronoUnit.DAYS;
+import static io.github.returnaction.fitness.contracts.challenge.task.access.v1.BeginProofUploadOutcome.TASK_UNAVAILABLE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.anyList;
@@ -74,6 +77,7 @@ class MyTasksIntegrationTest extends ChallengeHttpTestSupport {
     @Autowired JdbcClient jdbc;
     @Autowired ChallengeStartService starts;
     @Autowired ChallengeTaskAccessService challengeTaskAccessService;
+    @Autowired ProofAuthorizationService proofAuthorizationService;
 
     final UUID anya = UUID.randomUUID();
     final UUID borya = UUID.randomUUID();
@@ -132,19 +136,57 @@ class MyTasksIntegrationTest extends ChallengeHttpTestSupport {
         join(borya, duel, duelJoinKey);
         join(vera, group, UUID.randomUUID());
         join(UUID.randomUUID(), group, UUID.randomUUID());
+        startFirstDayUploads(duel, anya);
+        startFirstDayUploads(duel, borya);
         return new Programs(duel, group);
+    }
+
+    /** Для сценариев 028 с переходом на второй день игрок вовремя начал все передачи первого. */
+    private void startFirstDayUploads(UUID challengeId, UUID player) throws Exception {
+        for (JsonNode task : card(player, challengeId).at("/days/0/tasks")) {
+            UUID id = UUID.fromString(task.get("taskId").asString());
+            assertThat(proofAuthorizationService.beginProofUpload(UUID.randomUUID(), UUID.randomUUID(), id, player)
+                .authorization()).isPresent();
+        }
     }
 
     private Programs startBoth(Instant actualDuelStart) throws Exception {
         Programs programs = recruit(actualDuelStart);
         setProgramTime(GROUP_START);
         starts.startOrCancelChallenge(programs.group());
+        startFirstDayUploads(programs.group(), borya);
+        startFirstDayUploads(programs.group(), vera);
         setTime(GROUP_START.plusSeconds(55 * 60));
         return programs;
     }
 
     private JsonNode myTasks(UUID player) throws Exception {
         return discoveryPage(player, "/me/tasks");
+    }
+
+    @Test
+    void missedDeadlineBlocksNextDayBeforeSchedulerWithoutBreakingCommittedUploadReplay() throws Exception {
+        Programs programs = recruit(DUEL_START);
+        setProgramTime(GROUP_START);
+        starts.startOrCancelChallenge(programs.group());
+        JsonNode program = card(borya, programs.group());
+        UUID firstTask = UUID.fromString(program.at("/days/0/tasks/0/taskId").asString());
+        UUID nextTask = UUID.fromString(program.at("/days/1/tasks/0/taskId").asString());
+        UUID operation = UUID.randomUUID();
+        UUID submission = UUID.randomUUID();
+        setTime(SHARED_DEADLINE.minusNanos(1));
+        ProofAuthorizationResult issued = proofAuthorizationService.beginProofUpload(operation, submission, firstTask, borya);
+        assertThat(issued.authorization()).isPresent();
+        assertThat(currentDay(myTasks(borya), programs.group()).at("/tasks").size()).isEqualTo(2);
+        assertThat(checkAccess(borya, nextTask, SHARED_DEADLINE))
+            .contains(new TaskAccessResult(Outcome.UNAVAILABLE, SHARED_DEADLINE, null, null));
+        assertEmpty(myTasks(borya), SHARED_DEADLINE);
+        assertThat(proofAuthorizationService.beginProofUpload(UUID.randomUUID(), UUID.randomUUID(), nextTask, borya)
+            .outcome()).isEqualTo(TASK_UNAVAILABLE);
+        assertThat(proofAuthorizationService.beginProofUpload(operation, submission, firstTask, borya)).isEqualTo(issued);
+        assertThat(jdbc.sql("""
+            select status from challenge_participants where challenge_id=? and user_id=?
+            """).param(programs.group()).param(borya).query(String.class).single()).isEqualTo("ACTIVE");
     }
 
     @Test

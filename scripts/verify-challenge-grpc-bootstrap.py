@@ -60,6 +60,7 @@ def main():
             if line.startswith(b"CHALLENGE_GRPC_") and not line.startswith(b"CHALLENGE_GRPC_PORT="):
                 assert upgraded.splitlines().count(line) == 1
         assert upgraded.count(b"CHALLENGE_GRPC_PORT=") == 1
+        assert upgraded.count(b"CHALLENGE_TASK_DEADLINE_CRON=") == 1
         assert upgraded.count(b"DATABASE_PASSWORD=") == 1
         issued = hashes()
         assert all(issued[name] == value for name, value in installed.items() if name not in server)

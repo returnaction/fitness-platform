@@ -11,6 +11,8 @@ import io.github.returnaction.fitness.challenge.program.entity.ChallengeStatus;
 import io.github.returnaction.fitness.challenge.program.entity.RefundStatus;
 import io.github.returnaction.fitness.challenge.program.repository.ChallengeParticipantRepository;
 import io.github.returnaction.fitness.challenge.program.repository.ChallengeRepository;
+import io.github.returnaction.fitness.challenge.progress.service.TaskProgressService;
+import io.github.returnaction.fitness.challenge.proof.service.ProofAuthorizationService;
 import io.github.returnaction.fitness.challenge.publication.client.catalog.ExerciseCatalogClient;
 import io.github.returnaction.fitness.challenge.publication.client.coins.CoinReservationClient;
 import io.github.returnaction.fitness.challenge.shared.grpc.SecureGrpcServer;
@@ -66,6 +68,8 @@ class ChallengeStartServiceTest {
     }
 
     @Autowired ChallengeStartService service;
+    @Autowired TaskProgressService taskProgressService;
+    @Autowired ProofAuthorizationService proofAuthorizationService;
     @Autowired ChallengeRepository challenges;
     @Autowired ChallengeParticipantRepository participants;
     @Autowired TransactionTemplate tx;
@@ -88,6 +92,55 @@ class ChallengeStartServiceTest {
     @AfterEach
     void noExternalCalls() {
         verifyNoInteractions(coins, profiles, catalog);
+    }
+
+    @Test
+    void createsAllPairsAtomicallyAndNeverResetsAnUploadOnRetry() {
+        UUID group = create(ChallengeMode.GROUP, 2, 4, 3, NOW);
+        UUID cancelled = create(ChallengeMode.GROUP, 3, 4, 2, NOW);
+        jdbc.sql("""
+            insert into challenge_tasks(id, challenge_day_id, position, exercise_id, variation_id, target_value,
+                                         target_snapshot, exercise_snapshot)
+            select gen_random_uuid(), d.id, n, 2, 2, 10, '{"metric":"REPETITIONS","value":10,"unit":"REP"}',
+                   '{"schemaVersion":1,"exerciseId":2,"variationId":2,"exerciseName":"Push-ups",
+                     "variationName":"Standard","description":"Push-ups","instructions":"Keep straight."}'
+            from challenge_days d cross join generate_series(1,2) as n
+            """).update();
+        jdbc.sql("alter table participant_task_states add constraint fail_start check (false)").update();
+        try {
+            assertThatThrownBy(() -> service.startOrCancelChallenge(group)).isInstanceOf(DataIntegrityViolationException.class);
+        } finally {
+            jdbc.sql("alter table participant_task_states drop constraint fail_start").update();
+        }
+        assertOpenWithoutRefunds(group, 3);
+        service.startOrCancelChallenge(group);
+        service.startOrCancelChallenge(cancelled);
+        assertThat(jdbc.sql("select status from participant_task_states").query(String.class).list())
+            .hasSize(12).containsOnly("NOT_STARTED");
+        assertThat(jdbc.sql("""
+            select count(*) from challenge_participants p
+            join challenge_days d on d.challenge_id=p.challenge_id
+            join challenge_tasks t on t.challenge_day_id=d.id
+            join participant_task_states s on s.participant_id=p.id and s.task_id=t.id
+            where p.challenge_id=?
+            """).param(group).query(Integer.class).single()).isEqualTo(12);
+        UUID task = jdbc.sql("""
+            select t.id from challenge_tasks t join challenge_days d on t.challenge_day_id=d.id
+            where d.challenge_id=? and d.day_number=1 and t.position=1
+            """).param(group).query(UUID.class).single();
+        assertThat(proofAuthorizationService.beginProofUpload(UUID.randomUUID(), UUID.randomUUID(), task, author)
+            .authorization()).isPresent();
+        service.startOrCancelChallenge(group);
+        assertThat(jdbc.sql("select task_id from participant_task_states where status='UNDER_REVIEW'")
+            .query(UUID.class).list()).containsExactly(task);
+        when(clock.instant()).thenReturn(NOW.plus(Duration.ofDays(2)));
+        taskProgressService.expireMissedTasks();
+        assertThat(jdbc.sql("""
+            select d.day_number from challenge_participants p join challenge_days d on d.id=p.eliminated_day_id
+            where p.challenge_id=? and p.status='ELIMINATED'
+            """).param(group).query(Integer.class).list()).containsExactly(1, 1, 1);
+        assertThat(jdbc.sql("select count(*) from participant_task_states where status='FAILED'")
+            .query(Integer.class).single()).isEqualTo(11);
     }
 
     @Test

@@ -22,6 +22,7 @@ import io.github.returnaction.fitness.contracts.challenge.task.access.v1.CheckTa
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.TaskAccessDecision;
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeAccessClient;
 import io.github.returnaction.fitness.videoproof.processing.service.ProcessingJobCreation;
+import io.github.returnaction.fitness.videoproof.review.service.ReviewOutbox;
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeUnavailableException;
 import io.github.returnaction.fitness.videoproof.preparation.exception.TaskNotFoundException;
 import io.github.returnaction.fitness.videoproof.preparation.repository.TaskPreparationRepository;
@@ -114,6 +115,8 @@ class TaskPreparationIntegrationTest {
     // В этом контексте SqlTrace требует read-only для каждого запроса, включая стартовые.
     @MockitoBean
     private ProcessingJobCreation processingJobCreation;
+    @MockitoBean
+    private ReviewOutbox reviewOutbox;
     @MockitoSpyBean
     private TaskPreparationRepository taskPreparationRepo;
 

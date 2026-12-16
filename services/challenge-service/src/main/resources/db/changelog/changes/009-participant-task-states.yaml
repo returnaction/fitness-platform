@@ -1,0 +1,10 @@
+databaseChangeLog:
+  - changeSet:
+      id: 009-participant-task-states
+      author: returnaction
+      dbms: postgresql
+      changes:
+        - sqlFile:
+            path: 009-participant-task-states.sql
+            relativeToChangelogFile: true
+            stripComments: false

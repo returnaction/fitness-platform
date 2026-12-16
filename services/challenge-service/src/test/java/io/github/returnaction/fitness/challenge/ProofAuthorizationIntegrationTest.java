@@ -17,6 +17,7 @@ import static org.mockito.Mockito.when;
 
 import com.google.protobuf.Timestamp;
 import io.github.returnaction.fitness.challenge.discovery.client.AccountsProfileClient;
+import io.github.returnaction.fitness.challenge.progress.service.TaskProgressService;
 import io.github.returnaction.fitness.challenge.proof.dto.ProofAuthorizationResult;
 import io.github.returnaction.fitness.challenge.proof.entity.ChallengeProofAuthorizationEntity;
 import io.github.returnaction.fitness.challenge.proof.repository.ChallengeProofAuthorizationRepository;
@@ -32,7 +33,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.AfterAll;
@@ -43,6 +46,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.postgresql.util.PSQLException;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Import;
@@ -90,6 +94,10 @@ class ProofAuthorizationIntegrationTest {
                 case "challenge" -> jdbc.update("update challenges set status='FINISHED'");
                 case "deadline" -> jdbc.queryForObject("select id from challenge_participants where user_id=? for update",
                     UUID.class, player);
+                case "pair" -> jdbc.queryForObject("""
+                    select s.task_id from participant_task_states s
+                    join challenge_participants p on p.id=s.participant_id where p.user_id=? for update of s
+                    """, UUID.class, player);
             }
             return startRequest.get();
         }
@@ -107,6 +115,7 @@ class ProofAuthorizationIntegrationTest {
     private static ConcurrentLocks locks;
     private static ProofAuthorizationService one;
     private static ProofAuthorizationService two;
+    private static TaskProgressService deadlines;
     private static final Instant DEADLINE = Instant.parse("2026-12-14T19:05:00Z");
     private final AtomicReference<Instant> now = new AtomicReference<>(DEADLINE.minusSeconds(1));
     private final UUID challenge = randomUUID();
@@ -125,6 +134,7 @@ class ProofAuthorizationIntegrationTest {
         locks = primary.getBean(ConcurrentLocks.class);
         one = primary.getBean(ProofAuthorizationService.class);
         two = second.getApplicationContext().getBean(ProofAuthorizationService.class);
+        deadlines = second.getApplicationContext().getBean(TaskProgressService.class);
         assertThat(two).isNotSameAs(one);
     }
 
@@ -156,6 +166,15 @@ class ProofAuthorizationIntegrationTest {
                 "target":{"metric":"REPETITIONS","value":10,"unit":"REP"}}',
               '{"metric":"REPETITIONS","value":10,"unit":"REP"}')
             """, task, day);
+        initializeProgress(task);
+    }
+
+    /** Воспроизводит набор пар, который при старте создаёт ChallengeStartService. */
+    private void initializeProgress(UUID taskId) {
+        jdbc.update("""
+            insert into participant_task_states(participant_id, task_id)
+            select id, ? from challenge_participants where challenge_id = ?
+            """, taskId, challenge);
     }
 
     private void createChallenge(UUID id, UUID creator) {
@@ -231,6 +250,7 @@ class ProofAuthorizationIntegrationTest {
             select ?, challenge_day_id, 2, exercise_id, variation_id, target_value, exercise_snapshot, target_snapshot
             from challenge_tasks where id = ?
             """, anotherTask, task);
+        initializeProgress(anotherTask);
         insert(one, operation, submission, player);
         assertThat(call(two, operation, submission, anotherTask, player).outcome()).isEqualTo(OPERATION_ID_CONFLICT);
         assertThat(jdbc.queryForList("select task_id from challenge_proof_authorizations", UUID.class))
@@ -267,6 +287,7 @@ class ProofAuthorizationIntegrationTest {
             CommitFaultDriver.fault.remove();
         }
         String id = jdbc.queryForObject("select id::text from challenge_proof_authorizations", String.class);
+        assertThat(progress(player)).isEqualTo("UNDER_REVIEW/ACTIVE");
         now.set(DEADLINE.plusSeconds(60));
         var recovered = call(two, operation, submission, task, player).authorization().orElseThrow();
         assertThat(recovered.getAuthorizationId()).isEqualTo(id);
@@ -279,11 +300,12 @@ class ProofAuthorizationIntegrationTest {
         jdbc.execute("alter table challenge_proof_authorizations add constraint test_fail check (false)");
         try {
             assertThatThrownBy(() -> one.beginProofUpload(operation, submission, task, player))
-                .hasRootCauseInstanceOf(org.postgresql.util.PSQLException.class);
+                .hasRootCauseInstanceOf(PSQLException.class);
         } finally {
             jdbc.execute("alter table challenge_proof_authorizations drop constraint test_fail");
         }
         assertThat(rows()).isZero();
+        assertThat(progress(player)).isEqualTo("NOT_STARTED/ACTIVE");
         for (Instant late : List.of(DEADLINE, DEADLINE.plusSeconds(2))) {
             now.set(late);
             assertThat(call(two, operation, submission, task, player).outcome()).isEqualTo(TASK_DEADLINE_PASSED);
@@ -292,13 +314,14 @@ class ProofAuthorizationIntegrationTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"participant, TASK_UNAVAILABLE", "challenge, TASK_UNAVAILABLE", "deadline, TASK_DEADLINE_PASSED"})
+    @CsvSource({"participant, TASK_UNAVAILABLE", "challenge, TASK_UNAVAILABLE",
+        "deadline, TASK_DEADLINE_PASSED", "pair, TASK_DEADLINE_PASSED"})
     void rechecksStatusAndTimeAfterWaiting(String change, BeginProofUploadOutcome expected) throws Exception {
         try (var executor = Executors.newSingleThreadExecutor()) {
             var pending = locks.changeAccess(change, player, () -> {
                 var request = executor.submit(() -> call(two, operation, submission, task, player));
                 awaitBlockedQueries(1);
-                if (change.equals("deadline")) {
+                if (change.equals("deadline") || change.equals("pair")) {
                     now.set(DEADLINE);
                 }
                 return request;
@@ -306,6 +329,55 @@ class ProofAuthorizationIntegrationTest {
             assertThat(pending.get(10, SECONDS).outcome()).isEqualTo(expected);
             assertThat(rows()).isZero();
         }
+    }
+
+    @Test
+    void expiresAtDeadlineAndRollsBackBothChangesWhenEliminationFails() {
+        now.set(DEADLINE.minusNanos(1));
+        deadlines.expireMissedTasks();
+        assertThat(progress(player)).isEqualTo("NOT_STARTED/ACTIVE");
+        now.set(DEADLINE);
+        jdbc.execute("alter table challenge_participants add constraint no_failure check (status <> 'ELIMINATED')");
+        try {
+            assertThatThrownBy(deadlines::expireMissedTasks).hasRootCauseInstanceOf(PSQLException.class);
+        } finally {
+            jdbc.execute("alter table challenge_participants drop constraint no_failure");
+        }
+        assertThat(progress(player)).isEqualTo("NOT_STARTED/ACTIVE");
+        deadlines.expireMissedTasks();
+        assertThat(progress(player)).isEqualTo("FAILED/ELIMINATED");
+        assertThat(progress(other)).isEqualTo("FAILED/ELIMINATED");
+        assertThat(call(one, operation, submission, task, player).outcome()).isEqualTo(TASK_DEADLINE_PASSED);
+        deadlines.expireMissedTasks();
+        assertThat(jdbc.queryForList("select version from challenge_participants", Long.class)).containsExactly(1L, 1L);
+        assertThat(rows()).isZero();
+    }
+
+    @Test
+    void deadlineOnAnotherInstanceSkipsIssuingParticipantAndDoesNotFailDelayedVerification() throws Exception {
+        try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            Future<ProofAuthorizationResult> request = locks.blockInserts(() -> {
+                Future<ProofAuthorizationResult> pending = executor.submit(() -> insert(one, operation, submission, player));
+                awaitBlockedQueries(1);
+                now.set(DEADLINE);
+                deadlines.expireMissedTasks();
+                assertThat(progress(other)).isEqualTo("FAILED/ELIMINATED");
+                return pending;
+            });
+            assertThat(request.get(10, SECONDS).outcome()).isEqualTo(AUTHORIZED);
+        }
+        now.set(DEADLINE.plusSeconds(3601));
+        deadlines.expireMissedTasks();
+        assertThat(progress(player)).isEqualTo("UNDER_REVIEW/ACTIVE");
+        assertThat(rows()).isOne();
+    }
+
+    private String progress(UUID userId) {
+        return jdbc.queryForObject("""
+            select s.status || '/' || p.status from participant_task_states s
+            join challenge_participants p on p.id=s.participant_id
+            where p.user_id=? and s.task_id=?
+            """, String.class, userId, task);
     }
 
     /** Оба игрока прошли проверку повтора, прежде чем PostgreSQL разрешит любой INSERT. */
@@ -394,12 +466,14 @@ class ProofAuthorizationIntegrationTest {
         List<String> commands = sql.stream().map(String::stripLeading)
             .map(query -> query.split("\\s+", 2)[0].toLowerCase(Locale.ROOT)).toList();
         if (expectInsert && response.outcome() == OPERATION_ID_CONFLICT) {
-            assertThat(commands).containsExactly("select", "select", "insert", "select", "select");
+            assertThat(commands).containsExactly("select", "select", "select", "update", "insert", "select", "select");
         } else if (expectInsert) {
             assertThat(response.outcome()).isEqualTo(AUTHORIZED);
-            assertThat(commands).containsExactly("select", "select", "insert");
+            assertThat(commands).containsExactly("select", "select", "select", "update", "insert");
         } else if (response.outcome() == TASK_NOT_FOUND) {
             assertThat(commands).containsExactly("select");
+        } else if (response.outcome() == TASK_UNAVAILABLE || response.outcome() == TASK_DEADLINE_PASSED) {
+            assertThat(commands).containsExactly("select", "select", "select");
         } else {
             assertThat(commands).containsExactly("select", "select");
         }

@@ -1,0 +1,10 @@
+databaseChangeLog:
+  - changeSet:
+      id: 003-video-proof-outbox
+      author: returnaction
+      dbms: postgresql
+      changes:
+        - sqlFile:
+            path: 003-video-proof-outbox.sql
+            relativeToChangelogFile: true
+            stripComments: false

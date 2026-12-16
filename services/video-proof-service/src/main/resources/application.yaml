@@ -101,6 +101,9 @@ video-proof:
     authorization-recovery:
       fixed-delay: ${VIDEO_PROOF_AUTHORIZATION_RECOVERY_FIXED_DELAY}
       batch-size: ${VIDEO_PROOF_AUTHORIZATION_RECOVERY_BATCH_SIZE}
+    review-delivery:
+      fixed-delay: ${VIDEO_PROOF_REVIEW_DELIVERY_FIXED_DELAY}
+      batch-size: ${VIDEO_PROOF_REVIEW_DELIVERY_BATCH_SIZE}
 
   upload:
     verification-timeout: 5s

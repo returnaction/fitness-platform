@@ -149,7 +149,7 @@ video-proof:
 <details>
 <summary>Для разработки · как запись попадает в очередь и как сохранить решение</summary>
 
-Контракты v1 зафиксированы в T002. [Примеры gRPC](../../contracts/examples/video-review-v1/grpc/README.md) показывают успешную доставку, отказ и повтор. [Moderation](../../services/moderation-service/README.md) пока остаётся заготовкой. Сборка 031 сама по себе не публикует событие. Реализация обмена входит в T003–T005.
+Контракты v1 зафиксированы в T002. [Примеры gRPC](../../contracts/examples/video-review-v1/grpc/README.md) показывают успешную доставку, отказ и повтор. В T003 Video Proof сообщает Challenge о готовности файла 031 или подтверждённом опоздании. Challenge сохраняет допуски и отзывы в Outbox. [Moderation](../../services/moderation-service/README.md) пока остаётся заготовкой. Анализ и подключение Moderation входят в T004–T005.
 
 **gRPC + Outbox.** Фоновый обработчик отправляет события пачками через [VideoReviewEvents.DeliverBatch](../../contracts/proto/video-review-events-v1.proto) по [правилам доставки](../../system-design/architecture/messaging/12-kafka-event-contract-draft.md#доставка-в-первой-версии). Модератор не ждёт Challenge. Проверяем права отправителя и [оболочку](../../system-design/interactions/44-video-moderation-handoff.md). ID — UUID, версии и поколение — целые > 0. Тип события в оболочке передаём без суффикса `.v1`, версию — в `schemaVersion = 1`. В 032 `correlationId` совпадает с `submissionId`. При `APPROVE` поле `reason` равно null в HTTP и отсутствует в Protobuf.
 

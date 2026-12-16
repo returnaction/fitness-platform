@@ -4,6 +4,7 @@ import io.github.returnaction.fitness.challenge.program.entity.ChallengeEntity;
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeStatus;
 import io.github.returnaction.fitness.challenge.program.repository.ChallengeParticipantRepository;
 import io.github.returnaction.fitness.challenge.program.repository.ChallengeRepository;
+import io.github.returnaction.fitness.challenge.progress.repository.TaskProgressRepository;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.UUID;
@@ -20,6 +21,7 @@ public class ChallengeStartService {
 
     private final ChallengeRepository challengeRepo;
     private final ChallengeParticipantRepository participants;
+    private final TaskProgressRepository taskProgressRepo;
     private final Clock clock;
 
     /** Запускает открытый турнир WHEN_FULL, если все места подтверждены. Вызывается под блокировкой турнира. */
@@ -56,5 +58,6 @@ public class ChallengeStartService {
     private void startChallenge(ChallengeEntity challenge, Instant now) {
         challenge.start(now);
         participants.markJoinedParticipantsActive(challenge.getId(), now);
+        taskProgressRepo.initialize(challenge.getId());
     }
 }

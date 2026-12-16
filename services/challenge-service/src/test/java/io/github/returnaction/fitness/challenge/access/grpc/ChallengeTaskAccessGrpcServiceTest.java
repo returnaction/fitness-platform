@@ -2,7 +2,7 @@ package io.github.returnaction.fitness.challenge.access.grpc;
 
 import com.google.protobuf.Timestamp;
 import io.github.returnaction.fitness.challenge.access.repository.ChallengeTaskAccessRepository;
-import io.github.returnaction.fitness.challenge.access.repository.projection.TaskAccessRow;
+import io.github.returnaction.fitness.challenge.access.repository.ChallengeTaskAccessRepository.CameraAccess;
 import io.github.returnaction.fitness.challenge.access.service.ChallengeTaskAccessService;
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeParticipantStatus;
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeStatus;
@@ -50,7 +50,7 @@ class ChallengeTaskAccessGrpcServiceTest {
     @Mock Clock clock;
     @Mock ProofAuthorizationService proofAuthorizationService;
     @Mock ChallengeTaskAccessRepository challengeTaskAccessRepo;
-    @Mock TaskAccessRow task;
+    @Mock CameraAccess task;
     @Mock StreamObserver<CheckTaskAccessResponse> observer;
 
     @ParameterizedTest

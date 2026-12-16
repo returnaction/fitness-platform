@@ -6,6 +6,9 @@ import io.github.returnaction.fitness.contracts.challenge.task.access.v1.BeginPr
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.ChallengeTaskAccessServiceGrpc;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.CheckTaskAccessRequest;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.CheckTaskAccessResponse;
+import io.github.returnaction.fitness.contracts.video.review.events.v1.DeliverBatchRequest;
+import io.github.returnaction.fitness.contracts.video.review.events.v1.DeliverBatchResponse;
+import io.github.returnaction.fitness.contracts.video.review.events.v1.VideoReviewEventsGrpc;
 import io.github.returnaction.fitness.videoproof.preparation.exception.TaskNotFoundException;
 import io.grpc.ManagedChannel;
 import io.grpc.Status;
@@ -87,6 +90,13 @@ public final class ChallengeAccessClient {
     public BeginProofUploadResponse beginProofUpload(BeginProofUploadRequest request, Long deadlineMillis) {
         long timeout = resolveTimeoutMillis(deadlineMillis);
         return stub.withDeadlineAfter(timeout, TimeUnit.MILLISECONDS).beginProofUpload(request);
+    }
+
+    /** Доставляет события по тому же каналу mTLS, решение о повторе принимает отправитель Outbox. */
+    public DeliverBatchResponse deliverBatch(DeliverBatchRequest request) {
+        return VideoReviewEventsGrpc.newBlockingStub(channel)
+            .withDeadlineAfter(timeoutMillis, TimeUnit.MILLISECONDS)
+            .deliverBatch(request);
     }
 
     /** Ограничивает ожидание Challenge оставшимся временем запроса Gateway. */

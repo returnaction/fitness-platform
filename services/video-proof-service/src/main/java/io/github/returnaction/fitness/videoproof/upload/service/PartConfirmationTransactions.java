@@ -4,6 +4,7 @@ import io.github.returnaction.fitness.videoproof.capture.exception.CaptureExcept
 import io.github.returnaction.fitness.videoproof.capture.repository.projection.AttemptRow;
 import io.github.returnaction.fitness.videoproof.capture.service.CaptureAccess;
 import io.github.returnaction.fitness.videoproof.processing.service.ProcessingJobCreation;
+import io.github.returnaction.fitness.videoproof.review.repository.ReviewOutboxRepository;
 import io.github.returnaction.fitness.videoproof.upload.configuration.UploadRecoveryProperties;
 import io.github.returnaction.fitness.videoproof.upload.dto.ConfirmPartsResponse;
 import io.github.returnaction.fitness.videoproof.upload.dto.ConfirmPartsResponse.Result;
@@ -40,6 +41,7 @@ public class PartConfirmationTransactions {
     private final UploadUrlRepository uploadUrlRepo;
     private final CaptureAccess captureAccess;
     private final ProcessingJobCreation processingJobCreation;
+    private final ReviewOutboxRepository reviewOutboxRepo;
     private final UploadRecoveryProperties uploadRecoveryProperties;
     private final Clock clock;
 
@@ -128,6 +130,9 @@ public class PartConfirmationTransactions {
             requireOne(confirmationRepo.updateSubmission(submissionId, submission.getVersion(), state, failure, now));
             if (failure != null) {
                 requireOne(confirmationRepo.finishAttempt(attemptId, "FAILED", failure, now));
+                if ("UPLOAD_DEADLINE_PASSED".equals(failure)) {
+                    requireOne(reviewOutboxRepo.insertFailure(submissionId));
+                }
             } else if ("UPLOADED".equals(state)) {
                 requireOne(confirmationRepo.finishAttempt(attemptId, "COMPLETED", null, now));
                 processingJobCreation.create(submissionId);

@@ -46,6 +46,14 @@ Challenge проверяет участие и дедлайн, сохраняе�
 [Остальные исходы](../../specs/029-task-camera/spec.md#результаты-и-восстановление-beginproofupload)
 также не содержат разрешения. Вызов из рабочего процесса Video Proof относится к T013.
 
+## Передача видео на проверку
+
+В [032 T003](../../specs/032-video-review/tasks.md#реализация) при старте создаются состояния заданий всей программы. Разрешение на загрузку переводит задание в `UNDER_REVIEW`. Фоновая проверка по `CHALLENGE_TASK_DEADLINE_CRON` закрывает пропущенные задания и фиксирует выбытие. До её запуска пропуск предыдущего дня уже блокирует выдачу новых заданий. Поздняя сверка частей сама по себе не означает поражения.
+
+На том же порту 9093 только Video Proof вызывает [DeliverBatch](../../contracts/proto/video-review-events-v1.proto). Challenge подтверждает каждое событие после фиксации Inbox. При конфликте запись с префиксом `quarantine:` содержит причину и отпечаток, а исходное событие ищите в Outbox отправителя по ID. При сбое или отсутствии разрешения отправитель повторяет доставку. Допуски и отзывы остаются в `challenge_outbox` до подключения Moderation в T005.
+
+[CheckReviewAdmission](../../contracts/proto/challenge-review-admission-v1.proto) доступен Video Proof и Moderation с URI SAN `spiffe://fitness.local/moderation-service`. Неизвестный допуск даёт `UNAVAILABLE`, устаревшая версия — `INACTIVE`. Если другое задание просрочено и исход его загрузки ещё не виден, до уточнения состояния возвращается `UNAVAILABLE`. Право подтверждает только `ACTIVE` с запрошенной версией.
+
 ## API для приложения
 
 Все запросы отправляются через локальный Gateway на `http://127.0.0.1:8088` с Bearer-токеном действующей сессии. [Gateway OpenAPI](../../contracts/openapi/gateway-v1.yaml) · [Схемы и примеры Challenge](../../contracts/openapi/challenge-v1.yaml)

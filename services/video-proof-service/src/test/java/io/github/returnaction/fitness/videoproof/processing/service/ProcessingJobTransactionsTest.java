@@ -15,6 +15,7 @@ import io.github.returnaction.fitness.videoproof.processing.messaging.Processing
 import io.github.returnaction.fitness.videoproof.processing.scheduler.ProcessingScheduler;
 import io.github.returnaction.fitness.videoproof.processing.storage.ProcessingCredentials;
 import io.github.returnaction.fitness.videoproof.processing.workspace.ProcessingWorkspace;
+import io.github.returnaction.fitness.videoproof.review.service.ReviewOutbox;
 import io.github.returnaction.fitness.videoproof.upload.storage.S3UploadSigner;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -100,7 +101,7 @@ class ProcessingJobTransactionsTest {
 
     @BeforeEach
     void clearJobs() {
-        jdbc.execute("truncate table trusted_capture_devices cascade");
+        jdbc.execute("truncate table trusted_capture_devices, video_proof_outbox cascade");
     }
 
     @Test
@@ -298,24 +299,51 @@ class ProcessingJobTransactionsTest {
         assertOutcome(job, "SUCCEEDED", null, 2);
         assertThat(jdbc.queryForList("select object_version from video_assets", String.class))
             .containsExactly("version-2");
+        assertThat(jdbc.queryForObject("""
+            select count(*) from video_proof_outbox o
+              join video_assets a on a.submission_id = o.aggregate_id
+              join video_submissions s on s.id = o.aggregate_id
+             where o.submission_id = s.id and o.generation = 1 and o.event_type = 'video.ready'
+               and o.created_at = a.created_at and o.published_at is null
+               and o.payload = jsonb_build_object('submissionId', s.id, 'authorizationId', s.authorization_id,
+                   'taskId', s.task_id, 'assetId', a.id, 'assetGeneration', 1)
+            """, Integer.class)).isOne();
     }
 
     @Test
-    void rollsBackSuccessIfTheAssetInsertFails() {
+    void concurrentDiscoveryKeepsOneEventEvenAfterAcknowledgement(@Autowired ReviewOutbox reviewOutbox)
+            throws Exception {
+        UUID job = pendingJob(jdbc);
+        transactions.succeed(transactions.claim(job).orElseThrow(), asset(job, 1));
+        // Состояние после обновления с 031 до первого запуска обработчика 032.
+        jdbc.execute("truncate video_proof_outbox");
+        try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
+            concurrentJob.discoverBeforeCommit(worker).get(5, TimeUnit.SECONDS);
+        }
+        UUID eventId = jdbc.queryForObject("select event_id from video_proof_outbox", UUID.class);
+        reviewOutbox.acknowledge(List.of(eventId));
+        reviewOutbox.backfill();
+        assertThat(jdbc.queryForList("select event_id from video_proof_outbox", UUID.class)).containsExactly(eventId);
+        assertThat(reviewOutbox.pending(null, 10)).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"video_assets", "video_proof_outbox"})
+    void rollsBackSuccessIfTheAssetOrOutboxInsertFails(String table) {
         UUID job = pendingJob(jdbc);
         ProcessingClaim claim = transactions.claim(job).orElseThrow();
         jdbc.execute("""
             create or replace function skip_asset() returns trigger language plpgsql as
             $$ begin return null; end $$
             """);
-        jdbc.execute("create trigger skip_asset before insert on video_assets for each row execute function skip_asset()");
+        jdbc.execute("create trigger skip_asset before insert on " + table + " for each row execute function skip_asset()");
         try {
             assertThatThrownBy(() -> transactions.succeed(claim, asset(job, 1)))
                 .isInstanceOf(DataIntegrityViolationException.class);
             assertOutcome(job, "RUNNING", null, 1);
             assertThat(jdbc.queryForObject("select count(*) from video_assets", Integer.class)).isZero();
         } finally {
-            jdbc.execute("drop trigger skip_asset on video_assets");
+            jdbc.execute("drop trigger skip_asset on " + table);
             jdbc.execute("drop function skip_asset()");
         }
         transactions.succeed(claim, asset(job, 1));
@@ -419,6 +447,16 @@ class ProcessingJobTransactionsTest {
     static class ConcurrentJob {
         private final JdbcTemplate jdbc;
         private final ProcessingJobTransactions transactions;
+        private final ReviewOutbox reviewOutbox;
+
+        /** Первый INSERT не зафиксирован, когда второй сервер пытается обнаружить тот же готовый MP4. */
+        @Transactional
+        public Future<?> discoverBeforeCommit(ExecutorService worker) {
+            reviewOutbox.backfill();
+            Future<?> result = worker.submit(reviewOutbox::backfill);
+            waitForLock();
+            return result;
+        }
 
         @Transactional
         public Future<Optional<ProcessingClaim>> claimFirst(UUID locked, UUID available, ExecutorService worker)

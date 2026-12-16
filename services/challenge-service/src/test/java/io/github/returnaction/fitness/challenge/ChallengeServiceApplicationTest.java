@@ -713,7 +713,7 @@ class ChallengeServiceApplicationTest extends ChallengeHttpTestSupport {
     @BeforeEach
     void resetPublicationFixtures(@Autowired JdbcClient jdbc) {
         jdbc.sql("""
-            TRUNCATE challenge_proof_authorizations, challenge_tasks, challenge_days, challenge_participants,
+            TRUNCATE participant_task_states, challenge_proof_authorizations, challenge_tasks, challenge_days, challenge_participants,
                      challenge_join_operations, challenges, challenge_creation_operations
             """).update();
         when(clock.instant()).thenAnswer(call -> Instant.now());

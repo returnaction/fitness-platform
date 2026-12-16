@@ -23,3 +23,9 @@ databaseChangeLog:
   - include:
       file: changes/008-create-challenge-proof-authorizations.yaml
       relativeToChangelogFile: true
+  - include:
+      file: changes/009-participant-task-states.yaml
+      relativeToChangelogFile: true
+  - include:
+      file: changes/010-review-admission.yaml
+      relativeToChangelogFile: true

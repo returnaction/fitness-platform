@@ -268,6 +268,23 @@ BEGIN
     PERFORM pg_temp.reject_write('UPDATE video_assets SET duration_ms = 0');
     PERFORM pg_temp.reject_write($$UPDATE video_assets SET sha256 = repeat('a', 31)::bytea$$);
     PERFORM pg_temp.reject_write($$UPDATE video_assets SET sha256 = repeat('a', 33)::bytea$$);
+    INSERT INTO video_proof_outbox (event_id, event_type, schema_version, aggregate_id, payload,
+                                    created_at, submission_id, generation)
+    SELECT gen_random_uuid(), 'video.ready', 1, submission_id, '{"assetGeneration":1}', now(), submission_id, 1
+      FROM video_assets;
+    PERFORM pg_temp.reject_write($$UPDATE video_proof_outbox SET generation = NULL$$);
+    PERFORM pg_temp.reject_write($$UPDATE video_proof_outbox SET submission_id = NULL$$);
+    PERFORM pg_temp.reject_write($$UPDATE video_proof_outbox SET aggregate_id = gen_random_uuid()$$);
+    PERFORM pg_temp.reject_write($$UPDATE video_proof_outbox SET generation = 2$$);
+    PERFORM pg_temp.reject_write($$UPDATE video_proof_outbox SET payload = '{}'$$);
+    PERFORM pg_temp.reject_write($$UPDATE video_proof_outbox SET generation = 0, payload = '{"assetGeneration":0}'$$);
+    PERFORM pg_temp.reject_write($$UPDATE video_proof_outbox SET schema_version = 0$$);
+    PERFORM pg_temp.reject_write($$INSERT INTO video_proof_outbox
+        SELECT gen_random_uuid(), event_type, schema_version, aggregate_id, payload, created_at,
+               published_at, submission_id, generation FROM video_proof_outbox$$, '23505');
+    INSERT INTO video_proof_outbox
+        SELECT gen_random_uuid(), 'video.upload_failed', 1, submission_id, '{}', now(), NULL, submission_id, 1
+          FROM video_assets CROSS JOIN generate_series(1, 2);
 
     UPDATE video_capture_attempts SET task_id = task_a;
     FOREACH code IN ARRAY ARRAY['TASK_NOT_FOUND', 'TASK_UNAVAILABLE', 'INTEGRITY_CHECK_FAILED',

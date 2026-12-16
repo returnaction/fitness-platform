@@ -110,6 +110,26 @@ def verify(gateway, container, stack):
     def card(group, token):
         return get("/api/v1/challenges/" + group, token)
 
+    def start_day_one_uploads(challenge):
+        # 032 requires an on-time authorization for every earlier task. The read-only
+        # 028 fixture has no Video Proof, so prepare the committed pair of writes.
+        sql(f"""
+            with authorized as (
+                insert into challenge_proof_authorizations
+                    (id, operation_id, submission_id, participant_id, task_id,
+                     upload_started_at, task_deadline_at, upload_deadline_at)
+                select gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), p.id, t.id,
+                       d.opens_at, d.deadline_at, d.deadline_at + interval '1 hour'
+                from challenge_participants p
+                join challenge_days d on d.challenge_id = p.challenge_id
+                join challenge_tasks t on t.challenge_day_id = d.id
+                where p.challenge_id = '{challenge}' and d.day_number = 1
+                returning participant_id, task_id
+            )
+            update participant_task_states s set status = 'UNDER_REVIEW'
+            from authorized a where s.participant_id = a.participant_id and s.task_id = a.task_id
+            """)
+
     def catalog_reads():
         port = stack["exercise-catalog"][1]["SERVER_PORT"]
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/actuator/prometheus", timeout=5) as response:
@@ -144,6 +164,8 @@ def verify(gateway, container, stack):
         assert join(duel, boris, key) == joined
         assert personal(boris)[duel]["participationStatus"] == "ACTIVE"
         assert list(assignments(boris)) == [duel] and len(assignments(boris)[duel]["tasks"]) == 1
+        start_day_one_uploads(early)
+        start_day_one_uploads(duel)
         group = publish(program("Evening group", False), boris)
         cancelled = publish(program("Under minimum", False), boris)
         join(group, vera)
@@ -220,6 +242,7 @@ def verify(gateway, container, stack):
         finally:
             offline.unlink()
         assert assignments(boris) == groups
+        start_day_one_uploads(group)
         for instant in ["2026-12-12T07:00:00Z", "2026-12-12T16:04:59.999999Z", "2026-12-12T16:04:59.999999900Z"]:
             set_time(directory, instant, container)
             assert assignments(boris) == groups

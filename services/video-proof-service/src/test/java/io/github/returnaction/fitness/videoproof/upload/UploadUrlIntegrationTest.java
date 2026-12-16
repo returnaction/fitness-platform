@@ -174,7 +174,7 @@ class UploadUrlIntegrationTest {
     @BeforeEach
     void prepareAuthorizedUpload() throws Exception {
         when(clock.instant()).thenReturn(NOW);
-        jdbc.execute("truncate table trusted_capture_devices cascade");
+        jdbc.execute("truncate table trusted_capture_devices, video_proof_outbox cascade");
         bearer = token(user);
         KeyPairGenerator generator = KeyPairGenerator.getInstance("EC");
         generator.initialize(new ECGenParameterSpec("secp256r1"));
@@ -668,6 +668,38 @@ class UploadUrlIntegrationTest {
         clearInvocations(verifier);
         error(confirm(CONFIRM), 409, "invalid_submission_state");
         verifyNoInteractions(verifier);
+        assertDeadlineEvents(proof == Status.LATE ? 1 : 0);
+    }
+
+    /** Сверяет все передаваемые поля, включая разрешение, и отсутствие событий по другим причинам. */
+    private void assertDeadlineEvents(int expected) {
+        assertThat(jdbc.queryForObject("select count(*) from video_proof_outbox", Integer.class)).isEqualTo(expected);
+        assertThat(jdbc.queryForObject("""
+            select count(*) from video_proof_outbox o join video_submissions s on s.id = o.aggregate_id
+             where s.id = ? and o.event_type = 'video.upload_failed' and o.schema_version = 1
+               and o.created_at = s.failed_at and o.published_at is null
+               and o.payload = jsonb_build_object('submissionId', s.id, 'authorizationId', s.authorization_id,
+                   'taskId', s.task_id, 'failureCode', 'UPLOAD_DEADLINE_PASSED')
+            """, Integer.class, submission)).isEqualTo(expected);
+    }
+
+    @Test
+    void rollsBackBothFailuresWhenOutboxFails() throws Exception {
+        when(clock.instant()).thenReturn(DEADLINE.plusSeconds(5));
+        when(verification()).thenReturn(new Verification(Status.LATE));
+        jdbc.execute("alter table video_proof_outbox add constraint reject_event check (false)");
+        try {
+            error(confirm(CONFIRM), 503, "service_unavailable");
+            assertThat(jdbc.queryForObject("select state from video_submissions where id=?", String.class, submission))
+                .isEqualTo("UPLOADING");
+            assertThat(jdbc.queryForObject("select state from video_capture_attempts where id=?", String.class, attempt))
+                .isEqualTo("UPLOAD_STARTED");
+            assertDeadlineEvents(0);
+        } finally {
+            jdbc.execute("alter table video_proof_outbox drop constraint reject_event");
+        }
+        error(confirm(CONFIRM), 409, "invalid_submission_state");
+        assertDeadlineEvents(1);
     }
 
     @ParameterizedTest
@@ -815,6 +847,7 @@ class UploadUrlIntegrationTest {
         assertThat(pendingJob()).isNotNull();
         assertThat(read().get("status").asString()).isEqualTo("UPLOADED");
         assertThat(read().get("confirmedBytes").asLong()).isEqualTo(609);
+        assertDeadlineEvents(0);
         assertThat(jdbc.queryForObject("select storage_completed_to from video_parts where submission_id=? and part_number=4",
             Timestamp.class, submission).toInstant()).isEqualTo(DEADLINE.minusSeconds(2));
         assertThat(nextVerification()).isNull();
@@ -838,6 +871,7 @@ class UploadUrlIntegrationTest {
         assertThat(result.get("unconfirmedPartNumbers").toString()).isEqualTo("[-1]");
         assertThat(storedParts()).isEqualTo(5);
         assertNoJob();
+        assertDeadlineEvents(state.equals("FAILED") ? 1 : 0);
         if (state.equals("FAILED")) {
             assertThat(result.get("failureCode").asString()).isEqualTo("UPLOAD_DEADLINE_PASSED");
             assertThat(nextVerification()).isNull();

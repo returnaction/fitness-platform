@@ -2,6 +2,7 @@ package io.github.returnaction.fitness.challenge.discovery.repository;
 
 import io.github.returnaction.fitness.challenge.discovery.repository.projection.MyTaskRow;
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeEntity;
+import io.github.returnaction.fitness.challenge.progress.repository.TaskProgressRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.query.Param;
@@ -33,6 +34,8 @@ public interface MyTasksRepository extends Repository<ChallengeEntity, UUID> {
            and challenge.status = ACTIVE
            and programDay.opensAt <= :#{#now.truncatedTo(T(java.time.temporal.ChronoUnit).MICROS)}
            and :#{#now.truncatedTo(T(java.time.temporal.ChronoUnit).MICROS)} < programDay.deadlineAt
+           and not
+        """ + TaskProgressRepository.MISSED_PREVIOUS_TASK + """
          order by programDay.deadlineAt, challenge.id, task.position
         """)
     List<MyTaskRow> findCurrentTasks(@Param("playerId") UUID playerId,

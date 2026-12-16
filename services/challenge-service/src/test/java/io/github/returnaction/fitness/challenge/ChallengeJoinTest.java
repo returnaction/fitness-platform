@@ -339,6 +339,13 @@ class ChallengeJoinTest {
             Instant start = assertStarted(2);
             assertThat(taskDays()).hasSize(3).isEqualTo(program);
             assertThat(jdbc.sql("""
+                select s.status from participant_task_states s
+                join challenge_participants p on p.id=s.participant_id
+                join challenge_tasks t on t.id=s.task_id
+                join challenge_days d on d.id=t.challenge_day_id
+                where p.challenge_id=? and d.challenge_id=p.challenge_id
+                """).param(group).query(String.class).list()).hasSize(6).containsOnly("NOT_STARTED");
+            assertThat(jdbc.sql("""
                 select sum(c.stake_amount) from challenge_participants p join challenges c on c.id=p.challenge_id
                 where c.id=? and p.status='ACTIVE'
                 """).param(group).query(Long.class).single()).isEqualTo(200);

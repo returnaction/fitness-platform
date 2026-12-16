@@ -1,0 +1,10 @@
+databaseChangeLog:
+  - changeSet:
+      id: 010-review-admission
+      author: returnaction
+      dbms: postgresql
+      changes:
+        - sqlFile:
+            path: 010-review-admission.sql
+            relativeToChangelogFile: true
+            stripComments: false

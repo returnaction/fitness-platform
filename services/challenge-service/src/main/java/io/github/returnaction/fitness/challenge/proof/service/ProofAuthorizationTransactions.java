@@ -2,6 +2,7 @@ package io.github.returnaction.fitness.challenge.proof.service;
 
 import io.github.returnaction.fitness.challenge.access.dto.TaskAccessResult;
 import io.github.returnaction.fitness.challenge.access.service.ChallengeTaskAccessService;
+import io.github.returnaction.fitness.challenge.progress.repository.TaskProgressRepository;
 import io.github.returnaction.fitness.challenge.proof.dto.ProofAuthorizationResult;
 import io.github.returnaction.fitness.challenge.proof.entity.ChallengeProofAuthorizationEntity;
 import io.github.returnaction.fitness.challenge.proof.mapper.ProofAuthorizationMapper;
@@ -31,6 +32,7 @@ import static io.github.returnaction.fitness.contracts.challenge.task.access.v1.
 public class ProofAuthorizationTransactions {
 
     private final ChallengeProofAuthorizationRepository challengeProofAuthorizationRepo;
+    private final TaskProgressRepository taskProgressRepo;
     private final ProofAuthorizationMapper proofAuthorizationMapper;
     private final Clock clock;
 
@@ -58,13 +60,19 @@ public class ProofAuthorizationTransactions {
             .orElseThrow(() -> new IllegalStateException("Conflicting proof authorization not found"));
     }
 
+    /** После блокировки участия и задания сверяет время и фиксирует начало передачи вместе с разрешением. */
     private ProofAuthorizationResult issueNew(UUID operationId, UUID submissionId, ProofTaskContext task) {
+        Optional<String> status = taskProgressRepo.lockStatus(task.getParticipantId(), task.getTaskId());
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        TaskAccessResult access = ChallengeTaskAccessService.decide(task, now);
+        TaskAccessResult access = ChallengeTaskAccessService.decide(task, now, status.isEmpty());
         return switch (access.outcome()) {
             case UNAVAILABLE -> denied(TASK_UNAVAILABLE);
             case DEADLINE_PASSED -> denied(TASK_DEADLINE_PASSED);
             case ALLOWED -> {
+                if (!"NOT_STARTED".equals(status.orElseThrow())) {
+                    yield denied(TASK_UNAVAILABLE);
+                }
+                taskProgressRepo.startUpload(task.getParticipantId(), task.getTaskId());
                 ChallengeProofAuthorizationEntity authorization = new ChallengeProofAuthorizationEntity(
                     operationId, submissionId, task.getParticipantId(), task.getTaskId(), now, access.deadlineAt());
                 yield proofAuthorizationMapper.authorized(task, challengeProofAuthorizationRepo.save(authorization));

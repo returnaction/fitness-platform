@@ -70,3 +70,5 @@ challenge:
     batch-size: ${CHALLENGE_REFUND_BATCH_SIZE}
   start:
     cron: ${CHALLENGE_START_CRON}
+  task-deadline:
+    cron: ${CHALLENGE_TASK_DEADLINE_CRON}

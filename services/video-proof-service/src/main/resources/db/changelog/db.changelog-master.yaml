@@ -5,3 +5,6 @@ databaseChangeLog:
   - include:
       file: changes/002-video-processing.yaml
       relativeToChangelogFile: true
+  - include:
+      file: changes/003-video-proof-outbox.yaml
+      relativeToChangelogFile: true

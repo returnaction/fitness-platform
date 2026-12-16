@@ -102,3 +102,12 @@ video_assets.size_bytes bigint
 video_assets.sha256 bytea
 video_assets.duration_ms bigint
 video_assets.created_at timestamp with time zone
+video_proof_outbox.event_id uuid
+video_proof_outbox.event_type character varying(128)
+video_proof_outbox.schema_version integer
+video_proof_outbox.aggregate_id uuid
+video_proof_outbox.payload jsonb
+video_proof_outbox.created_at timestamp with time zone
+video_proof_outbox.published_at timestamp with time zone?
+video_proof_outbox.submission_id uuid?
+video_proof_outbox.generation integer?

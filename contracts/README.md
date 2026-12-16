@@ -33,7 +33,7 @@ Gateway только при наличии отдельного клиентск
 ### Проверка видео (032)
 
 [Спецификация](../specs/032-video-review/spec.md#api-и-контракты) и T002 фиксируют интерфейсы.
-Обработчики и маршрутизация появятся в T003–T005.
+[T003](../specs/032-video-review/tasks.md#реализация) подключает передачу из Video Proof в Challenge и проверку допуска. Анализ, доставка в Moderation и HTTP-маршруты остаются в T004–T005.
 
 - [Gateway](openapi/gateway-v1.yaml) ссылается на три операции [Moderation](openapi/moderation-v1.yaml)
   и [просмотр MP4](openapi/video-proof-v1.yaml). Примеры встроены в OpenAPI.

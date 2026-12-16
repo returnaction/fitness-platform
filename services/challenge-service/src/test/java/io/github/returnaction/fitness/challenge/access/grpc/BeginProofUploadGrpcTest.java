@@ -4,6 +4,7 @@ import com.google.protobuf.Timestamp;
 import io.github.returnaction.fitness.challenge.access.service.ChallengeTaskAccessService;
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeParticipantStatus;
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeStatus;
+import io.github.returnaction.fitness.challenge.progress.repository.TaskProgressRepository;
 import io.github.returnaction.fitness.challenge.proof.entity.ChallengeProofAuthorizationEntity;
 import io.github.returnaction.fitness.challenge.proof.mapper.ProofAuthorizationMapper;
 import io.github.returnaction.fitness.challenge.proof.repository.ChallengeProofAuthorizationRepository;
@@ -92,6 +93,7 @@ class BeginProofUploadGrpcTest {
     @MockitoBean Clock clock;
     @MockitoBean ChallengeTaskAccessService challengeTaskAccessService;
     @MockitoBean ChallengeProofAuthorizationRepository challengeProofAuthorizationRepo;
+    @MockitoBean TaskProgressRepository taskProgressRepo;
     @MockitoBean PlatformTransactionManager platformTransactionManager;
     @Mock ProofTaskContext task;
     @Mock StreamObserver<BeginProofUploadResponse> observer;
@@ -247,6 +249,7 @@ class BeginProofUploadGrpcTest {
 
     /** Имитирует назначение UUID при persist, остальные поля формирует настоящий сервис. */
     private void prepareInsert() {
+        when(taskProgressRepo.lockStatus(participantId, taskId)).thenReturn(Optional.of("NOT_STARTED"));
         when(task.getChallengeId()).thenReturn(challengeId);
         when(task.getExerciseSnapshot()).thenReturn("""
             {"schemaVersion":3,"exerciseId":1,"variationId":4,"exerciseName":"Push-ups",
@@ -281,9 +284,11 @@ class BeginProofUploadGrpcTest {
                     .setDescription("Description").setInstructions("Instructions")
                     .setTarget(ProofTaskTarget.newBuilder().setMetric("REPETITIONS").setValue(15).setUnit("REP"))))
             .build();
-        InOrder order = inOrder(challengeProofAuthorizationRepo, clock, platformTransactionManager, observer);
+        InOrder order = inOrder(challengeProofAuthorizationRepo, taskProgressRepo, clock, platformTransactionManager, observer);
         order.verify(challengeProofAuthorizationRepo).findMatches(operationId, submissionId, participantId, taskId);
+        order.verify(taskProgressRepo).lockStatus(participantId, taskId);
         order.verify(clock).instant();
+        order.verify(taskProgressRepo).startUpload(participantId, taskId);
         order.verify(challengeProofAuthorizationRepo).save(any());
         order.verify(platformTransactionManager).commit(any());
         order.verify(observer).onNext(expected);

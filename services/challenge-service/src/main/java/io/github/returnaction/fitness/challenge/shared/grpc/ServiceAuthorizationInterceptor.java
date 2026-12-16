@@ -18,12 +18,12 @@ import javax.net.ssl.SSLSession;
 /** Проверяет право сервиса из клиентского сертификата на конкретный RPC. */
 final class ServiceAuthorizationInterceptor implements ServerInterceptor {
 
-    private final String allowedIdentity;
+    private final Set<String> allowedIdentities;
     private final Set<String> allowedMethods;
 
     /** Фиксирует список разрешённых методов при запуске сервера. */
-    ServiceAuthorizationInterceptor(String allowedIdentity, Set<String> allowedMethods) {
-        this.allowedIdentity = allowedIdentity;
+    ServiceAuthorizationInterceptor(Set<String> allowedIdentities, Set<String> allowedMethods) {
+        this.allowedIdentities = Set.copyOf(allowedIdentities);
         this.allowedMethods = Set.copyOf(allowedMethods);
     }
 
@@ -54,7 +54,7 @@ final class ServiceAuthorizationInterceptor implements ServerInterceptor {
             Collection<List<?>> names = certificate.getSubjectAlternativeNames();
             return names != null && names.stream()
                 .anyMatch(name -> name.size() >= 2 && Integer.valueOf(6).equals(name.get(0))
-                    && allowedIdentity.equals(name.get(1)));
+                    && name.get(1) instanceof String uri && allowedIdentities.contains(uri));
         } catch (SSLPeerUnverifiedException | CertificateParsingException exception) {
             return false;
         }

@@ -78,10 +78,36 @@ class VideoProofSchemaTest {
             List<String> before = rows(sql, snapshot);
             assertEquals(2, before.size());
             migrate("upgrade", MASTER);
-            assertEquals(List.of("001-create-video-proof", "002-video-processing"),
+            assertEquals(List.of("001-create-video-proof", "002-video-processing", "003-video-proof-outbox"),
                     rows(sql, "SELECT id FROM databasechangelog ORDER BY orderexecuted"));
             assertEquals(before, rows(sql, snapshot));
             assertEquals(List.of(), rows(sql, "SELECT id FROM video_processing_jobs UNION ALL SELECT id FROM video_assets"));
+        }
+    }
+
+    @Test
+    void backfillsOnlyConfirmedLateUploadOnce() throws Exception {
+        try (Connection connection = POSTGRES.createConnection(""); Statement sql = connection.createStatement()) {
+            sql.execute("CREATE SCHEMA late_upload");
+            connection.setSchema("late_upload");
+            migrate("late_upload", "db/changelog/changes/001-create-video-proof.yaml");
+            migrate("late_upload", "db/changelog/changes/002-video-processing.yaml");
+            for (int i = 0; i < 2; i++) {
+                insertAttempt(connection, registerDevice(connection), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+            }
+            sql.execute(resource("failed-submissions.sql"));
+            migrate("late_upload", MASTER);
+            List<String> ids = rows(sql, "select event_id from video_proof_outbox");
+            assertEquals(1, ids.size());
+            assertEquals(List.of("UPLOAD_DEADLINE_PASSED"), rows(sql, """
+                select o.payload ->> 'failureCode' from video_proof_outbox o
+                  join video_submissions s on s.id = o.aggregate_id
+                 where o.event_type = 'video.upload_failed' and o.published_at is null and o.created_at = s.failed_at
+                   and o.payload ->> 'authorizationId' = s.authorization_id::text
+                   and o.payload ->> 'taskId' = s.task_id::text and o.payload ->> 'submissionId' = s.id::text
+                """));
+            migrate("late_upload", MASTER);
+            assertEquals(ids, rows(sql, "select event_id from video_proof_outbox"));
         }
     }
 
@@ -129,8 +155,8 @@ class VideoProofSchemaTest {
                       AND (coalesce(obj_description(c.oid, 'pg_class'), '') !~ '[А-Яа-яЁё]'
                         OR coalesce(col_description(c.oid, a.attnum), '') !~ '[А-Яа-яЁё]')
                     """));
-            // Девять таблиц. Для задач и видео добавились только PK и UNIQUE по передаче.
-            assertEquals(List.of("23|9|13|1|0"), rows(sql, """
+            // Outbox добавляет PK, частичную уникальность готовности и индекс неподтверждённых событий.
+            assertEquals(List.of("26|10|13|2|1"), rows(sql, """
                     SELECT concat_ws('|', count(*), count(*) FILTER (WHERE i.indisprimary),
                            count(*) FILTER (WHERE k.contype = 'u'),
                            count(*) FILTER (WHERE i.indisunique AND i.indpred IS NOT NULL),

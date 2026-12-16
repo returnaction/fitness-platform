@@ -12,6 +12,14 @@ import io.github.returnaction.fitness.contracts.challenge.task.access.v1.Challen
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.CheckTaskAccessRequest;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.CheckTaskAccessResponse;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.TaskAccessDecision;
+import io.github.returnaction.fitness.contracts.video.review.events.v1.DeliverBatchRequest;
+import io.github.returnaction.fitness.contracts.video.review.events.v1.DeliverBatchResponse;
+import io.github.returnaction.fitness.contracts.video.review.events.v1.DeliveryResult;
+import io.github.returnaction.fitness.contracts.video.review.events.v1.DeliveryStatus;
+import io.github.returnaction.fitness.contracts.video.review.events.v1.ReviewEvent;
+import io.github.returnaction.fitness.contracts.video.review.events.v1.ReviewEventData;
+import io.github.returnaction.fitness.contracts.video.review.events.v1.VideoReady;
+import io.github.returnaction.fitness.contracts.video.review.events.v1.VideoReviewEventsGrpc;
 import io.github.returnaction.fitness.videoproof.preparation.exception.TaskNotFoundException;
 import io.grpc.Context;
 import io.grpc.Server;
@@ -71,6 +79,7 @@ class ChallengeAccessClientIntegrationTest {
         .build();
 
     private final ChallengeStub challenge = new ChallengeStub();
+    private final ReviewStub review = new ReviewStub();
     private final Clock clock = Clock.systemUTC();
     private Server server;
     private ChallengeAccessClient client;
@@ -99,6 +108,7 @@ class ChallengeAccessClientIntegrationTest {
                 .clientAuth(ClientAuth.REQUIRE)
                 .build())
             .addService(challenge)
+            .addService(review)
             .build().start();
         client = clientFor("localhost");
     }
@@ -130,6 +140,57 @@ class ChallengeAccessClientIntegrationTest {
         }
         if (server != null) {
             assertThat(server.shutdownNow().awaitTermination(5, TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
+    @Test
+    void retriesSameReadyEventAfterLostResponseAcrossMutualTls() {
+        String submission = UUID.randomUUID().toString();
+        VideoReady ready = VideoReady.newBuilder()
+            .setSubmissionId(submission)
+            .setAuthorizationId(UUID.randomUUID().toString())
+            .setTaskId(TASK.toString())
+            .setAssetId(UUID.randomUUID().toString())
+            .setAssetGeneration(1)
+            .build();
+        ReviewEvent event = ReviewEvent.newBuilder()
+            .setEventId(UUID.randomUUID().toString())
+            .setProducer("video-proof")
+            .setEventType("video.ready")
+            .setSchemaVersion(1)
+            .setCorrelationId(submission)
+            .setOccurredAt(Timestamps.fromMillis(clock.millis()))
+            .setData(ReviewEventData.newBuilder().setVideoReady(ready))
+            .build();
+        DeliverBatchRequest request = DeliverBatchRequest.newBuilder().addEvents(event).build();
+        assertThatThrownBy(() -> client.deliverBatch(request))
+            .isInstanceOfSatisfying(StatusRuntimeException.class, failure ->
+                assertThat(failure.getStatus().getCode()).isEqualTo(Status.Code.UNAVAILABLE));
+        assertThat(review.first).isEqualTo(request);
+        assertThat(review.repeat).isNull();
+        assertThat(client.deliverBatch(request).getResultsList()).containsExactly(DeliveryResult.newBuilder()
+            .setEventId(event.getEventId()).setStatus(DeliveryStatus.ACCEPTED).build());
+        assertThat(review.repeat).isEqualTo(request);
+    }
+
+    /** Имитирует потерю ответа после приёма пачки и подтверждение повтора с тем же идентификатором. */
+    private static final class ReviewStub extends VideoReviewEventsGrpc.VideoReviewEventsImplBase {
+        private volatile DeliverBatchRequest first;
+        private volatile DeliverBatchRequest repeat;
+
+        @Override
+        public void deliverBatch(DeliverBatchRequest request, StreamObserver<DeliverBatchResponse> observer) {
+            if (first == null) {
+                first = request;
+                observer.onError(Status.UNAVAILABLE.asRuntimeException());
+                return;
+            }
+            repeat = request;
+            observer.onNext(DeliverBatchResponse.newBuilder()
+                .addResults(DeliveryResult.newBuilder().setEventId(request.getEvents(0).getEventId())
+                    .setStatus(DeliveryStatus.ACCEPTED))
+                .build());
+            observer.onCompleted();
         }
     }
 

@@ -81,7 +81,9 @@ For every new or revised specification, describe each new database table and eac
 and [tasks](specs/032-video-review/tasks.md). [T001](specs/032-video-review/T001-verification.md)
 confirmed local analysis on four Samsung recordings. Exact counts are not
 an acceptance gate. [T002](specs/032-video-review/T002-verification.md)
-defines the HTTP and gRPC contracts. Service integration remains in T003–T005.
+defines the HTTP and gRPC contracts. [T003](specs/032-video-review/T003-verification.md)
+delivers Video Proof events to Challenge and records admissions and revocations
+in its Outbox. Analysis and Moderation integration remain in T004–T005.
 AI is optional. Only the moderator decides whether the participant completed the task.
 
 ### Previous specifications
