@@ -19,6 +19,25 @@ services:
       timeout: 10s
       retries: 3
 
+  ai:
+    profiles: [ai]
+    build: ./ai
+    image: fitness-local-ai:032-t001
+    init: true
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    cpus: 2
+    mem_limit: 1g
+    pids_limit: 96
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m
+    ulimits:
+      core: 0
+    logging:
+      driver: none
+
   media:
     build: ./media
     image: fitness-local-media:8.0.1-r1-031

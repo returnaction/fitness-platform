@@ -1,0 +1,8 @@
+*
+!Dockerfile
+!requirements.txt
+!counter.json
+!counter.py
+!analyze.py
+!test_counter.py
+!test_video.py
