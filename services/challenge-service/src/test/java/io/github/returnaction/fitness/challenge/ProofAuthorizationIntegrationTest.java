@@ -102,9 +102,10 @@ class ProofAuthorizationIntegrationTest {
             return startRequest.get();
         }
 
+        /** INSERT ждёт проверки внешнего ключа задания. Отзыв допусков других игроков остаётся доступен. */
         @Transactional
-        public <T> T blockInserts(Supplier<T> startRequests) {
-            jdbc.execute("lock table challenge_proof_authorizations in share mode");
+        public <T> T blockInserts(UUID taskId, Supplier<T> startRequests) {
+            jdbc.queryForObject("select id from challenge_tasks where id = ? for update", UUID.class, taskId);
             return startRequests.get();
         }
     }
@@ -160,8 +161,8 @@ class ProofAuthorizationIntegrationTest {
         jdbc.update("""
             insert into challenge_tasks(id, challenge_day_id, position, exercise_id, variation_id, target_value,
                                         exercise_snapshot, target_snapshot)
-            values (?, ?, 1, 5, 6, 10,
-              '{"schemaVersion":1,"exerciseId":5,"variationId":6,"exerciseName":"Push-ups",
+            values (?, ?, 1, 2, 2, 10,
+              '{"schemaVersion":1,"exerciseId":2,"variationId":2,"exerciseName":"Push-ups",
                 "variationName":"Standard","description":"Published","instructions":"Keep your body straight",
                 "target":{"metric":"REPETITIONS","value":10,"unit":"REP"}}',
               '{"metric":"REPETITIONS","value":10,"unit":"REP"}')
@@ -332,6 +333,28 @@ class ProofAuthorizationIntegrationTest {
     }
 
     @Test
+    void previousMissBlocksUploadBeforeEliminationRuns() {
+        UUID previousDay = randomUUID();
+        UUID previousTask = randomUUID();
+        jdbc.update("""
+            insert into challenge_days(id, challenge_id, day_number, opens_at, deadline_at)
+            select ?, challenge_id, 1, opens_at - interval '1 day', opens_at
+            from challenge_days where challenge_id = ? and day_number = 2
+            """, previousDay, challenge);
+        jdbc.update("""
+            insert into challenge_tasks(id, challenge_day_id, position, exercise_id, variation_id, target_value,
+                                        exercise_snapshot, target_snapshot)
+            select ?, ?, 1, exercise_id, variation_id, target_value, exercise_snapshot, target_snapshot
+            from challenge_tasks where id = ?
+            """, previousTask, previousDay, task);
+        initializeProgress(previousTask);
+
+        assertThat(call(one, operation, submission, task, player).outcome()).isEqualTo(TASK_UNAVAILABLE);
+        assertThat(progress(player)).isEqualTo("NOT_STARTED/ACTIVE");
+        assertThat(rows()).isZero();
+    }
+
+    @Test
     void expiresAtDeadlineAndRollsBackBothChangesWhenEliminationFails() {
         now.set(DEADLINE.minusNanos(1));
         deadlines.expireMissedTasks();
@@ -356,7 +379,7 @@ class ProofAuthorizationIntegrationTest {
     @Test
     void deadlineOnAnotherInstanceSkipsIssuingParticipantAndDoesNotFailDelayedVerification() throws Exception {
         try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
-            Future<ProofAuthorizationResult> request = locks.blockInserts(() -> {
+            Future<ProofAuthorizationResult> request = locks.blockInserts(task, () -> {
                 Future<ProofAuthorizationResult> pending = executor.submit(() -> insert(one, operation, submission, player));
                 awaitBlockedQueries(1);
                 now.set(DEADLINE);
@@ -387,7 +410,7 @@ class ProofAuthorizationIntegrationTest {
         UUID otherOperation = shared.equals("operation") ? operation : randomUUID();
         UUID otherSubmission = shared.equals("submission") ? submission : randomUUID();
         try (var executor = Executors.newFixedThreadPool(2)) {
-            var requests = locks.blockInserts(() -> {
+            var requests = locks.blockInserts(task, () -> {
                 var a = executor.submit(() -> insert(one, operation, submission, player));
                 var b = executor.submit(() -> insert(two, otherOperation, otherSubmission, other));
                 awaitBlockedQueries(2);
@@ -414,7 +437,7 @@ class ProofAuthorizationIntegrationTest {
         UUID nextOperation = sameCommand ? operation : randomUUID();
         UUID nextSubmission = sameCommand ? submission : randomUUID();
         try (var executor = Executors.newFixedThreadPool(2)) {
-            var requests = locks.blockInserts(() -> {
+            var requests = locks.blockInserts(task, () -> {
                 var a = executor.submit(() -> insert(one, operation, submission, player));
                 awaitBlockedQueries(1);
                 var b = executor.submit(() -> call(two, nextOperation, nextSubmission, task, player));

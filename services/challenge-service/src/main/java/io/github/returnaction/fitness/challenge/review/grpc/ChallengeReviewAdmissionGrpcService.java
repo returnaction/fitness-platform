@@ -1,6 +1,5 @@
 package io.github.returnaction.fitness.challenge.review.grpc;
 
-import io.github.returnaction.fitness.challenge.review.dto.VideoFact;
 import io.github.returnaction.fitness.challenge.review.service.ReviewAdmissionService;
 import io.github.returnaction.fitness.contracts.challenge.review.admission.v1.ChallengeReviewAdmissionGrpc;
 import io.github.returnaction.fitness.contracts.challenge.review.admission.v1.CheckReviewAdmissionRequest;
@@ -29,10 +28,10 @@ public class ChallengeReviewAdmissionGrpcService extends ChallengeReviewAdmissio
         UUID submissionId;
         UUID taskId;
         try {
-            VideoFact.uuid(request.getRequestId());
-            admissionId = VideoFact.uuid(request.getAdmissionId());
-            submissionId = VideoFact.uuid(request.getSubmissionId());
-            taskId = VideoFact.uuid(request.getTaskId());
+            UUID.fromString(request.getRequestId());
+            admissionId = UUID.fromString(request.getAdmissionId());
+            submissionId = UUID.fromString(request.getSubmissionId());
+            taskId = UUID.fromString(request.getTaskId());
         } catch (IllegalArgumentException invalidId) {
             observer.onError(Status.INVALID_ARGUMENT.asRuntimeException());
             return;

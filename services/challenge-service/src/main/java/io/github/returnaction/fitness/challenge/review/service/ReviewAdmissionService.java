@@ -3,7 +3,7 @@ package io.github.returnaction.fitness.challenge.review.service;
 import static io.github.returnaction.fitness.challenge.program.entity.ChallengeParticipantStatus.ACTIVE;
 import static io.github.returnaction.fitness.challenge.program.entity.ChallengeParticipantStatus.AWAITING_DECISION;
 
-import io.github.returnaction.fitness.challenge.program.snapshot.TaskSnapshot;
+import io.github.returnaction.fitness.challenge.program.snapshot.TaskSnapshotReader;
 import io.github.returnaction.fitness.challenge.review.repository.ReviewAdmissionRepository;
 import io.github.returnaction.fitness.challenge.review.repository.projection.ReviewCandidate;
 import io.github.returnaction.fitness.contracts.challenge.review.admission.v1.CheckReviewAdmissionResponse;
@@ -25,6 +25,7 @@ import tools.jackson.databind.ObjectMapper;
 public class ReviewAdmissionService {
 
     private final ReviewAdmissionRepository reviewAdmissionRepo;
+    private final TaskSnapshotReader taskSnapshotReader;
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
@@ -72,7 +73,8 @@ public class ReviewAdmissionService {
             String payload = objectMapper.writeValueAsString(Map.of(
                 "submissionId", row.getSubmissionId(), "taskId", row.getTaskId(),
                 "admissionId", admissionId, "admissionVersion", version,
-                "assetId", assetId, "assetGeneration", 1, "taskSnapshot", snapshot(row)));
+                "assetId", assetId, "assetGeneration", 1, "taskSnapshot",
+                taskSnapshotReader.read(row.getExerciseSnapshot(), row.getTargetSnapshot())));
             reviewAdmissionRepo.enqueue("proof.review_admitted", row.getSubmissionId(), payload, now);
         } else if ("ADMITTED".equals(row.getAdmissionState()) || (!first && "REVOKED".equals(state))) {
             String payload = objectMapper.writeValueAsString(Map.of(
@@ -97,21 +99,5 @@ public class ReviewAdmissionService {
             return "REVOKED";
         }
         return row.getEarlierAppeal() ? "WAITING" : "ADMITTED";
-    }
-
-    /** Берёт опубликованные условия Challenge и отдельную числовую цель без сведений об игроке. */
-    private TaskSnapshot snapshot(ReviewCandidate row) {
-        TaskSnapshot exercise = objectMapper.readValue(row.getExerciseSnapshot(), TaskSnapshot.class);
-        TaskSnapshot.Target target = objectMapper.readValue(row.getTargetSnapshot(), TaskSnapshot.Target.class);
-        return new TaskSnapshot(
-            1,
-            exercise.exerciseId(),
-            exercise.variationId(),
-            exercise.exerciseName(),
-            exercise.variationName(),
-            exercise.description(),
-            exercise.instructions(),
-            target
-        );
     }
 }

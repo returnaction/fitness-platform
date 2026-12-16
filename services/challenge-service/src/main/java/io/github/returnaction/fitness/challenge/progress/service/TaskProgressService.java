@@ -1,7 +1,7 @@
 package io.github.returnaction.fitness.challenge.progress.service;
 
 import io.github.returnaction.fitness.challenge.progress.repository.TaskProgressRepository;
-import io.github.returnaction.fitness.challenge.review.service.ReviewAdmissionService;
+import io.github.returnaction.fitness.challenge.review.repository.ReviewAdmissionRepository;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -21,7 +21,7 @@ public class TaskProgressService {
     private static final int BATCH_SIZE = 20;
 
     private final TaskProgressRepository taskProgressRepo;
-    private final ReviewAdmissionService reviewAdmissionService;
+    private final ReviewAdmissionRepository reviewAdmissionRepo;
     private final Clock clock;
 
     /** Применяет подтверждение Video Proof в транзакции Inbox с заблокированным участником и заданием. */
@@ -46,8 +46,9 @@ public class TaskProgressService {
 
     /** Сверяет допуски лишь для тех, у кого изменился итог участия. */
     private void eliminate(List<UUID> participants, Instant now) {
-        for (UUID participantId : taskProgressRepo.eliminate(participants, now)) {
-            reviewAdmissionService.reconcile(participantId);
+        List<UUID> eliminated = taskProgressRepo.eliminate(participants, now);
+        if (!eliminated.isEmpty()) {
+            reviewAdmissionRepo.revokeForEliminated(eliminated, now);
         }
     }
 

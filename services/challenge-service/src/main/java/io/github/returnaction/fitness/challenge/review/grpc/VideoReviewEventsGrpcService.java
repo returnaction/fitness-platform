@@ -1,6 +1,5 @@
 package io.github.returnaction.fitness.challenge.review.grpc;
 
-import io.github.returnaction.fitness.challenge.review.dto.VideoFact;
 import io.github.returnaction.fitness.challenge.review.service.VideoEventService;
 import io.github.returnaction.fitness.contracts.video.review.events.v1.DeliverBatchRequest;
 import io.github.returnaction.fitness.contracts.video.review.events.v1.DeliverBatchResponse;
@@ -54,7 +53,7 @@ public class VideoReviewEventsGrpcService extends VideoReviewEventsGrpc.VideoRev
         Set<UUID> ids = new HashSet<>();
         try {
             for (ReviewEvent event : request.getEventsList()) {
-                if (!ids.add(VideoFact.uuid(event.getEventId()))) {
+                if (!ids.add(UUID.fromString(event.getEventId()))) {
                     return false;
                 }
             }

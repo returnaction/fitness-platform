@@ -16,9 +16,9 @@ SELECT gen_random_uuid(), id, 1, started_at, started_at + interval '1 day' FROM 
 
 INSERT INTO challenge_tasks (id, challenge_day_id, position, exercise_id, variation_id, target_value,
                              target_snapshot, exercise_snapshot)
-SELECT '22222222-2222-4222-8222-222222222222', id, 1, 1, 2, 10,
+SELECT '22222222-2222-4222-8222-222222222222', id, 1, 2, 2, 10,
        '{"metric":"REPETITIONS","value":10,"unit":"REP"}',
-       '{"schemaVersion":1,"exerciseId":1,"variationId":2,"exerciseName":"Push-ups",
+       '{"schemaVersion":1,"exerciseId":2,"variationId":2,"exerciseName":"Push-ups",
          "variationName":"Standard","description":"Standard push-ups.","instructions":"Keep your body straight.",
          "target":{"metric":"REPETITIONS","value":10,"unit":"REP"}}'
 FROM challenge_days;

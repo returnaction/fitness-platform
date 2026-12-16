@@ -3,6 +3,7 @@ package io.github.returnaction.fitness.challenge.proof.service;
 import io.github.returnaction.fitness.challenge.access.dto.TaskAccessResult;
 import io.github.returnaction.fitness.challenge.access.service.ChallengeTaskAccessService;
 import io.github.returnaction.fitness.challenge.progress.repository.TaskProgressRepository;
+import io.github.returnaction.fitness.challenge.progress.repository.projection.UploadProgress;
 import io.github.returnaction.fitness.challenge.proof.dto.ProofAuthorizationResult;
 import io.github.returnaction.fitness.challenge.proof.entity.ChallengeProofAuthorizationEntity;
 import io.github.returnaction.fitness.challenge.proof.mapper.ProofAuthorizationMapper;
@@ -62,14 +63,15 @@ public class ProofAuthorizationTransactions {
 
     /** После блокировки участия и задания сверяет время и фиксирует начало передачи вместе с разрешением. */
     private ProofAuthorizationResult issueNew(UUID operationId, UUID submissionId, ProofTaskContext task) {
-        Optional<String> status = taskProgressRepo.lockStatus(task.getParticipantId(), task.getTaskId());
+        UploadProgress progress = taskProgressRepo.lockForUpload(task.getParticipantId(), task.getTaskId());
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        TaskAccessResult access = ChallengeTaskAccessService.decide(task, now, status.isEmpty());
+        boolean missedPreviousTask = progress != null && progress.missedPreviousTask();
+        TaskAccessResult access = ChallengeTaskAccessService.decide(task, now, missedPreviousTask);
         return switch (access.outcome()) {
             case UNAVAILABLE -> denied(TASK_UNAVAILABLE);
             case DEADLINE_PASSED -> denied(TASK_DEADLINE_PASSED);
             case ALLOWED -> {
-                if (!"NOT_STARTED".equals(status.orElseThrow())) {
+                if (progress == null || !"NOT_STARTED".equals(progress.status())) {
                     yield denied(TASK_UNAVAILABLE);
                 }
                 taskProgressRepo.startUpload(task.getParticipantId(), task.getTaskId());

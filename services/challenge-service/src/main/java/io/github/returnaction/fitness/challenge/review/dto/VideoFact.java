@@ -18,25 +18,25 @@ public record VideoFact(UUID submissionId, UUID authorizationId, UUID taskId, UU
             return Optional.empty();
         }
         try {
-            UUID submission = uuid(event.getCorrelationId());
+            UUID submission = UUID.fromString(event.getCorrelationId());
             if ("video.ready".equals(event.getEventType()) && event.getData().hasVideoReady()) {
                 VideoReady ready = event.getData().getVideoReady();
-                if (ready.getAssetGeneration() == 1 && submission.equals(uuid(ready.getSubmissionId()))) {
+                if (ready.getAssetGeneration() == 1 && submission.equals(UUID.fromString(ready.getSubmissionId()))) {
                     return Optional.of(new VideoFact(
                         submission,
-                        uuid(ready.getAuthorizationId()),
-                        uuid(ready.getTaskId()),
-                        uuid(ready.getAssetId())
+                        UUID.fromString(ready.getAuthorizationId()),
+                        UUID.fromString(ready.getTaskId()),
+                        UUID.fromString(ready.getAssetId())
                     ));
                 }
             } else if ("video.upload_failed".equals(event.getEventType()) && event.getData().hasVideoUploadFailed()) {
                 VideoUploadFailed failure = event.getData().getVideoUploadFailed();
                 if (failure.getFailureCode() == UploadFailureCode.UPLOAD_DEADLINE_PASSED
-                    && submission.equals(uuid(failure.getSubmissionId()))) {
+                    && submission.equals(UUID.fromString(failure.getSubmissionId()))) {
                     return Optional.of(new VideoFact(
                         submission,
-                        uuid(failure.getAuthorizationId()),
-                        uuid(failure.getTaskId()),
+                        UUID.fromString(failure.getAuthorizationId()),
+                        UUID.fromString(failure.getTaskId()),
                         null
                     ));
                 }
@@ -45,14 +45,5 @@ public record VideoFact(UUID submissionId, UUID authorizationId, UUID taskId, UU
             return Optional.empty();
         }
         return Optional.empty();
-    }
-
-    /** Исключает сокращённые формы UUID, которые JDK может дополнить нулями до чужого ID. */
-    public static UUID uuid(String value) {
-        UUID id = UUID.fromString(value);
-        if (!id.toString().equalsIgnoreCase(value)) {
-            throw new IllegalArgumentException("Invalid UUID");
-        }
-        return id;
     }
 }

@@ -119,7 +119,10 @@ def verify(container):
     wait_for(lambda: challenge("SELECT count(*) FROM challenge_inbox") == "2")
     wait_for(lambda: video("SELECT is_called FROM ack_attempt") == "t")
     assert video("SELECT count(*) FROM video_proof_outbox WHERE published_at IS NULL") == "2"
-    assert challenge("SELECT count(*) FROM challenge_outbox WHERE event_type='proof.review_admitted'") == "1"
+    assert challenge("""
+        SELECT payload #>> '{taskSnapshot,exerciseId}', payload #>> '{taskSnapshot,variationId}'
+          FROM challenge_outbox WHERE event_type='proof.review_admitted'
+    """) == "2|2"
     assert challenge("""
         SELECT s.status || '/' || p.status FROM participant_task_states s
         JOIN challenge_participants p ON p.id=s.participant_id WHERE p.join_sequence < 3 ORDER BY 1

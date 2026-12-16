@@ -2,6 +2,7 @@ package io.github.returnaction.fitness.challenge.proof.mapper;
 
 import com.google.protobuf.Timestamp;
 import io.github.returnaction.fitness.challenge.program.snapshot.TaskSnapshot;
+import io.github.returnaction.fitness.challenge.program.snapshot.TaskSnapshotReader;
 import io.github.returnaction.fitness.challenge.proof.dto.ProofAuthorizationResult;
 import io.github.returnaction.fitness.challenge.proof.entity.ChallengeProofAuthorizationEntity;
 import io.github.returnaction.fitness.challenge.proof.repository.projection.ProofTaskContext;
@@ -11,14 +12,13 @@ import io.github.returnaction.fitness.contracts.challenge.task.access.v1.ProofUp
 import java.time.Instant;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
-import tools.jackson.databind.ObjectMapper;
 
 /** Восстанавливает ответ v1 из сохранённых сроков и условий публикации. */
 @Component
 @RequiredArgsConstructor
 public class ProofAuthorizationMapper {
 
-    private final ObjectMapper objectMapper;
+    private final TaskSnapshotReader taskSnapshotReader;
 
     /** Использует один формат при первой выдаче и повторе, независимо от версии JSON упражнения. */
     public ProofAuthorizationResult authorized(ProofTaskContext task, ChallengeProofAuthorizationEntity authorization) {
@@ -39,8 +39,8 @@ public class ProofAuthorizationMapper {
 
     /** Берёт цель из отдельного снимка, как при чтении личных заданий. */
     private ProofTaskSnapshot snapshot(ProofTaskContext task) {
-        TaskSnapshot exercise = objectMapper.readValue(task.getExerciseSnapshot(), TaskSnapshot.class);
-        TaskSnapshot.Target target = objectMapper.readValue(task.getTargetSnapshot(), TaskSnapshot.Target.class);
+        TaskSnapshot exercise = taskSnapshotReader.read(task.getExerciseSnapshot(), task.getTargetSnapshot());
+        TaskSnapshot.Target target = exercise.target();
         return ProofTaskSnapshot.newBuilder()
             .setDayNumber(task.getDayNumber())
             .setExerciseId(exercise.exerciseId())

@@ -21,6 +21,7 @@ import io.github.returnaction.fitness.contracts.challenge.task.access.v1.ProofUp
 import io.github.returnaction.fitness.contracts.video.review.events.v1.DeliverBatchRequest;
 import io.github.returnaction.fitness.contracts.video.review.events.v1.DeliveryResult;
 import io.github.returnaction.fitness.contracts.video.review.events.v1.DeliveryStatus;
+import io.github.returnaction.fitness.contracts.video.review.events.v1.ProofReviewAdmissionRevoked;
 import io.github.returnaction.fitness.contracts.video.review.events.v1.ProofReviewAdmitted;
 import io.github.returnaction.fitness.contracts.video.review.events.v1.ReviewEvent;
 import io.github.returnaction.fitness.contracts.video.review.events.v1.ReviewEventData;
@@ -211,7 +212,7 @@ class MutualTlsIntegrationTest {
         assertThat(admission.getAssetGeneration()).isOne();
         assertThat(admission.getAdmissionVersion()).isOne();
         assertThat(admission.getTaskSnapshot()).isEqualTo(ReviewTaskSnapshot.newBuilder()
-            .setSchemaVersion(1).setExerciseId(1).setVariationId(2)
+            .setSchemaVersion(1).setExerciseId(2).setVariationId(2)
             .setExerciseName("Push-ups").setVariationName("Standard")
             .setDescription("Standard push-ups.").setInstructions("Keep your body straight.")
             .setTarget(ReviewTaskTarget.newBuilder().setMetric(ReviewTaskTarget.Metric.REPETITIONS)
@@ -231,7 +232,7 @@ class MutualTlsIntegrationTest {
         assertThatThrownBy(() -> check(check.toBuilder().setAdmissionId(id()).build()))
             .isInstanceOfSatisfying(StatusRuntimeException.class, error ->
                 assertThat(error.getStatus().getCode()).isEqualTo(Status.Code.UNAVAILABLE));
-        assertThatThrownBy(() -> check(check.toBuilder().setRequestId("1-1-1-1-1").build()))
+        assertThatThrownBy(() -> check(check.toBuilder().setRequestId("invalid").build()))
             .isInstanceOfSatisfying(StatusRuntimeException.class, error ->
                 assertThat(error.getStatus().getCode()).isEqualTo(Status.Code.INVALID_ARGUMENT));
 
@@ -344,6 +345,49 @@ class MutualTlsIntegrationTest {
     }
 
     @Test
+    void skipsPlayersEliminatedYesterdayAndRevokesWaitingAdmissionForMissedTaskToday() throws Exception {
+        ChallengeTaskAccessServiceBlockingStub client = connect("localhost", ca, VIDEO_PROOF);
+        appealFixture.previousDay();
+        jdbc.sql("""
+            UPDATE participant_task_states SET status = 'FAILED'
+             WHERE status = 'AWAITING_APPEAL' AND participant_id IN (
+                 SELECT id FROM challenge_participants WHERE join_sequence = 2)
+            """).update();
+        jdbc.sql("""
+            UPDATE challenge_participants SET status = 'ELIMINATED',
+                   eliminated_day_id = (SELECT id FROM challenge_days WHERE day_number = 1)
+             WHERE join_sequence = 2
+            """).update();
+
+        ProofUploadAuthorization proof = client.beginProofUpload(upload).getAuthorization();
+        anotherTask();
+        assertThat(deliver(ready(proof))).containsExactly(DeliveryStatus.ACCEPTED);
+        CheckReviewAdmissionRequest waiting = checkRequest(proof);
+        assertThat(count("challenge_outbox")).isZero();
+        when(clock.instant()).thenReturn(deadline(proof));
+        taskProgressService.expireMissedTasks();
+        taskProgressService.expireMissedTasks();
+
+        assertThat(jdbc.sql("""
+            SELECT p.join_sequence || '/' || s.status FROM participant_task_states s
+            JOIN challenge_participants p ON p.id = s.participant_id
+            JOIN challenge_tasks t ON t.id = s.task_id
+            JOIN challenge_days d ON d.id = t.challenge_day_id
+            WHERE d.day_number = 2 AND p.status = 'ELIMINATED' ORDER BY p.join_sequence, t.position
+            """).query(String.class).list()).containsExactly(
+                "1/UNDER_REVIEW", "1/FAILED", "2/NOT_STARTED", "2/NOT_STARTED");
+        ProofReviewAdmissionRevoked.Builder revoked = ProofReviewAdmissionRevoked.newBuilder();
+        JsonFormat.parser().merge(jdbc.sql("SELECT payload::text FROM challenge_outbox")
+            .query(String.class).single(), revoked);
+        assertThat(revoked.getAdmissionId()).isEqualTo(waiting.getAdmissionId());
+        assertThat(revoked.getSubmissionId()).isEqualTo(proof.getSubmissionId());
+        assertThat(revoked.getTaskId()).isEqualTo(proof.getTaskId());
+        assertThat(revoked.getAdmissionVersion()).isEqualTo(2);
+        assertThat(revoked.getRevokedAt()).isEqualTo(proof.getTaskDeadlineAt());
+        assertThat(revoked.getReasonCode()).isEqualTo("PARTICIPATION_ENDED");
+    }
+
+    @Test
     void waitsForEarlierAppealAndReusesAdmissionIdOnRelease() throws Exception {
         ChallengeTaskAccessServiceBlockingStub client = connect("localhost", ca, VIDEO_PROOF);
         appealFixture.previousDay();
@@ -415,8 +459,8 @@ class MutualTlsIntegrationTest {
             INSERT INTO challenge_tasks (id, challenge_day_id, position, exercise_id, variation_id, target_value,
                                          target_snapshot, exercise_snapshot)
             SELECT gen_random_uuid(), challenge_day_id, 2, exercise_id, variation_id, target_value,
-                   target_snapshot, exercise_snapshot FROM challenge_tasks RETURNING id
-            """).query(UUID.class).single();
+                   target_snapshot, exercise_snapshot FROM challenge_tasks WHERE id = ? RETURNING id
+            """).param(UUID.fromString(task.getTaskId())).query(UUID.class).single();
         jdbc.sql("INSERT INTO participant_task_states SELECT id, ? FROM challenge_participants").param(other).update();
         return upload.toBuilder().setTaskId(other.toString()).setOperationId(id()).setSubmissionId(id()).build();
     }

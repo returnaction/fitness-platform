@@ -4,7 +4,9 @@ import com.google.protobuf.Timestamp;
 import io.github.returnaction.fitness.challenge.access.service.ChallengeTaskAccessService;
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeParticipantStatus;
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeStatus;
+import io.github.returnaction.fitness.challenge.program.snapshot.TaskSnapshotReader;
 import io.github.returnaction.fitness.challenge.progress.repository.TaskProgressRepository;
+import io.github.returnaction.fitness.challenge.progress.repository.projection.UploadProgress;
 import io.github.returnaction.fitness.challenge.proof.entity.ChallengeProofAuthorizationEntity;
 import io.github.returnaction.fitness.challenge.proof.mapper.ProofAuthorizationMapper;
 import io.github.returnaction.fitness.challenge.proof.repository.ChallengeProofAuthorizationRepository;
@@ -72,7 +74,7 @@ class BeginProofUploadGrpcTest {
     static class Config {
         @Bean
         ProofAuthorizationMapper proofAuthorizationMapper() {
-            return new ProofAuthorizationMapper(JsonMapper.builder().build());
+            return new ProofAuthorizationMapper(new TaskSnapshotReader(JsonMapper.builder().build()));
         }
     }
 
@@ -243,17 +245,17 @@ class BeginProofUploadGrpcTest {
 
     private void openDay(Instant now, ChallengeStatus challenge, ChallengeParticipantStatus participant) {
         scheduledDay(now);
+        when(taskProgressRepo.lockForUpload(participantId, taskId)).thenReturn(new UploadProgress("NOT_STARTED", false));
         when(task.getChallengeStatus()).thenReturn(challenge);
         when(task.getParticipantStatus()).thenReturn(participant);
     }
 
     /** Имитирует назначение UUID при persist, остальные поля формирует настоящий сервис. */
     private void prepareInsert() {
-        when(taskProgressRepo.lockStatus(participantId, taskId)).thenReturn(Optional.of("NOT_STARTED"));
         when(task.getChallengeId()).thenReturn(challengeId);
         when(task.getExerciseSnapshot()).thenReturn("""
-            {"schemaVersion":3,"exerciseId":1,"variationId":4,"exerciseName":"Push-ups",
-             "variationName":"Narrow","description":"Description","instructions":"Instructions",
+            {"schemaVersion":3,"exerciseId":2,"variationId":4,"exerciseName":"Push-ups",
+             "variationName":"Narrow Grip","description":"Description","instructions":"Instructions",
              "target":{"metric":"REPETITIONS","value":2,"unit":"REP"}}
             """);
         when(task.getTargetSnapshot()).thenReturn("""
@@ -280,13 +282,13 @@ class BeginProofUploadGrpcTest {
                 .setTaskDeadlineAt(timestamp(DEADLINE)).setUploadDeadlineAt(timestamp(DEADLINE.plusSeconds(3600)))
                 .setTaskSnapshotVersion(1)
                 .setTaskSnapshot(ProofTaskSnapshot.newBuilder().setDayNumber(2)
-                    .setExerciseId(1).setVariationId(4).setExerciseName("Push-ups").setVariationName("Narrow")
+                    .setExerciseId(2).setVariationId(4).setExerciseName("Push-ups").setVariationName("Narrow Grip")
                     .setDescription("Description").setInstructions("Instructions")
                     .setTarget(ProofTaskTarget.newBuilder().setMetric("REPETITIONS").setValue(15).setUnit("REP"))))
             .build();
         InOrder order = inOrder(challengeProofAuthorizationRepo, taskProgressRepo, clock, platformTransactionManager, observer);
         order.verify(challengeProofAuthorizationRepo).findMatches(operationId, submissionId, participantId, taskId);
-        order.verify(taskProgressRepo).lockStatus(participantId, taskId);
+        order.verify(taskProgressRepo).lockForUpload(participantId, taskId);
         order.verify(clock).instant();
         order.verify(taskProgressRepo).startUpload(participantId, taskId);
         order.verify(challengeProofAuthorizationRepo).save(any());

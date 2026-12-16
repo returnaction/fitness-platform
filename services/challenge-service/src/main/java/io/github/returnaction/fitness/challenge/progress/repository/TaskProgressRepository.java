@@ -1,9 +1,9 @@
 package io.github.returnaction.fitness.challenge.progress.repository;
 
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeParticipantEntity;
+import io.github.returnaction.fitness.challenge.progress.repository.projection.UploadProgress;
 import java.time.Instant;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -36,22 +36,22 @@ public interface TaskProgressRepository extends Repository<ChallengeParticipantE
         """, nativeQuery = true)
     void initialize(UUID challengeId);
 
-    /** После блокировки участника видит и загрузки, начатые другой подой до смены дня. */
+    /** Блокирует задание и отдельно сообщает о пропуске предыдущего дня до прохода планировщика. */
     @Query(value = """
-        SELECT s.status FROM participant_task_states s
+        SELECT s.status, EXISTS (
+            SELECT 1 FROM participant_task_states earlier
+            JOIN challenge_tasks et ON et.id = earlier.task_id
+            JOIN challenge_days ed ON ed.id = et.challenge_day_id
+            WHERE earlier.participant_id = s.participant_id AND earlier.status = 'NOT_STARTED'
+              AND ed.deadline_at <= d.opens_at
+        ) AS "missedPreviousTask"
+        FROM participant_task_states s
         JOIN challenge_tasks t ON t.id = s.task_id
         JOIN challenge_days d ON d.id = t.challenge_day_id
         WHERE s.participant_id = :participantId AND s.task_id = :taskId
-          AND NOT EXISTS (
-              SELECT 1 FROM participant_task_states earlier
-              JOIN challenge_tasks et ON et.id = earlier.task_id
-              JOIN challenge_days ed ON ed.id = et.challenge_day_id
-              WHERE earlier.participant_id = s.participant_id AND earlier.status = 'NOT_STARTED'
-                AND ed.deadline_at <= d.opens_at
-          )
         FOR UPDATE OF s
         """, nativeQuery = true)
-    Optional<String> lockStatus(UUID participantId, UUID taskId);
+    UploadProgress lockForUpload(UUID participantId, UUID taskId);
 
     /** Фиксирует начало передачи в уже заблокированной строке задания. */
     @Modifying
@@ -75,6 +75,7 @@ public interface TaskProgressRepository extends Repository<ChallengeParticipantE
         FROM challenge_participants p
         JOIN challenges c ON c.id = p.challenge_id
         WHERE c.status IN ('ACTIVE', 'AWAITING_RESULTS')
+          AND p.status IN ('ACTIVE', 'AWAITING_DECISION')
           AND EXISTS (
               SELECT 1 FROM participant_task_states s
               JOIN challenge_tasks t ON t.id = s.task_id

@@ -57,6 +57,26 @@ public interface ReviewAdmissionRepository extends Repository<ChallengeProofAuth
         """, nativeQuery = true)
     List<ReviewCandidate> pending(UUID participantId);
 
+    /** У выбывших игроков отзываем все открытые допуски и публикуем только изменившиеся версии. */
+    @Modifying
+    @Query(value = """
+        WITH revoked AS (
+            UPDATE challenge_proof_authorizations
+               SET admission_state = 'REVOKED', admission_version = admission_version + 1
+             WHERE participant_id IN (:participants) AND decision_id IS NULL
+               AND admission_state IN ('ADMITTED', 'WAITING')
+            RETURNING submission_id, task_id, admission_id, admission_version
+        )
+        INSERT INTO challenge_outbox (event_id, event_type, schema_version, aggregate_id, payload, created_at)
+        SELECT gen_random_uuid(), 'proof.review_admission_revoked', 1, submission_id,
+               jsonb_build_object('submissionId', submission_id, 'taskId', task_id,
+                                  'admissionId', admission_id, 'admissionVersion', admission_version,
+                                  'revokedAt', CAST(:now AS timestamptz), 'reasonCode', 'PARTICIPATION_ENDED'),
+               :now
+        FROM revoked
+        """, nativeQuery = true)
+    void revokeForEliminated(List<UUID> participants, Instant now);
+
     /** Возвращает текущую версию и все привязки одним снимком для проверки по gRPC. */
     @Query(value = CANDIDATES + " WHERE a.admission_id = :admissionId", nativeQuery = true)
     Optional<ReviewCandidate> findAdmission(UUID admissionId);
