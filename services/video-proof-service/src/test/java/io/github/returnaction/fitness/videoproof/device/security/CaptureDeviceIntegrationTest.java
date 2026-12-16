@@ -31,6 +31,7 @@ import io.github.returnaction.fitness.videoproof.device.DeviceRegistrationIntegr
 import io.github.returnaction.fitness.videoproof.device.dto.RegisterDeviceRequest;
 import io.github.returnaction.fitness.videoproof.device.dto.RegistrationChallengeResponse;
 import io.github.returnaction.fitness.videoproof.device.service.RegistrationChallengeService;
+import io.github.returnaction.fitness.videoproof.playback.client.PlaybackAccessClient;
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeAccessClient;
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -69,6 +70,7 @@ import tools.jackson.databind.ObjectMapper;
 
 /** Проверяет HTTP, реальную аттестацию тестовой цепочки и SQL одной команды без транзакции теста. */
 @Testcontainers
+@MockitoBean(types = PlaybackAccessClient.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
 @MockitoBean(types = TaskScheduler.class)

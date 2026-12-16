@@ -62,6 +62,8 @@ gateway:
         base-url: ${CHALLENGE_HTTP_BASE_URL}
       VIDEO_PROOF:
         base-url: ${VIDEO_PROOF_HTTP_BASE_URL}
+      MODERATION:
+        base-url: ${MODERATION_HTTP_BASE_URL}
       EXERCISE_CATALOG:
         base-url: ${EXERCISE_CATALOG_HTTP_BASE_URL}
   security:

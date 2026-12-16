@@ -1,5 +1,12 @@
-"""032 T003. Два JAR и две изолированные БД. Синтетические события без медиафайлов."""
+"""032 T003 и T005. Три JAR и три изолированные БД. Синтетические события без медиафайлов."""
+import base64
+import hmac
+import json
 import os
+import ssl
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from urllib.parse import parse_qs, urlsplit
 import runpy
 import subprocess
 import tempfile
@@ -13,7 +20,7 @@ run = fixture["run"]
 root = fixture["ROOT"]
 
 
-def start_service(name, database_port, password, grpc_port, directory):
+def start_service(name, database_port, password, ports, directory):
     service = name + "-service"
     settings = directory / (service + ".yaml")
     with ZipFile(fixture["service_jar"](service)) as jar:
@@ -24,7 +31,7 @@ def start_service(name, database_port, password, grpc_port, directory):
     properties = root / "services" / service / "src/test/resources/test-environment.properties"
     env.update(line.split("=", 1) for line in properties.read_text(encoding="utf-8").splitlines()
                if line and not line.startswith("#"))
-    port = fixture["free_port"]()
+    port = ports[name + "-http"]
     database = name.replace("-", "_")
     env.update(SPRING_CONFIG_LOCATION=settings.as_uri(), SPRING_PROFILES_ACTIVE="local",
                SERVER_PORT=str(port), SERVER_ADDRESS="127.0.0.1",
@@ -38,18 +45,39 @@ def start_service(name, database_port, password, grpc_port, directory):
 
     if name == "challenge":
         tls("CHALLENGE_GRPC", "server")
-        env.update(CHALLENGE_GRPC_PORT=str(grpc_port), CHALLENGE_RESUME_PENDING_OPERATIONS_CRON="-",
+        env.update(CHALLENGE_GRPC_PORT=str(ports["challenge"]), CHALLENGE_RESUME_PENDING_OPERATIONS_CRON="-",
                    CHALLENGE_TASK_DEADLINE_CRON="*/1 * * * * *")
+        tls("CHALLENGE_MODERATION_GRPC", "challenge")
+        env.update(CHALLENGE_MODERATION_GRPC_PORT=str(ports["moderation"]),
+                   CHALLENGE_REVIEW_DELIVERY_FIXED_DELAY="1s")
         for peer in ("ACCOUNTS", "COINS"):
             prefix = f"CHALLENGE_{peer}_GRPC"
             tls(prefix, "challenge")
             env[prefix + "_HOST"] = "localhost"
             env[prefix + "_PORT"] = "1"
+    elif name == "moderation":
+        tls("MODERATION_GRPC", "server")
+        tls("MODERATION_CLIENT", "moderation")
+        env.update(MODERATION_GRPC_PORT=str(ports["moderation"]),
+                   MODERATION_CHALLENGE_GRPC_PORT=str(ports["challenge"]),
+                   MODERATION_VIDEO_PROOF_GRPC_PORT=str(ports["video-proof"]),
+                   MODERATION_CATALOG_BASE_URL="http://127.0.0.1:1",
+                   MODERATION_REVIEW_DELIVERY_FIXED_DELAY="1s")
     else:
+        tls("VIDEO_PROOF_MODERATION_GRPC", "video-proof")
+        for kind in ("access", "secret"):
+            (directory / kind).write_text(uuid.uuid4().hex, encoding="ascii")
+        env.update(VIDEO_PROOF_PROCESSING_ACCESS_KEY_FILE=str(directory / "access"),
+                   VIDEO_PROOF_PROCESSING_SECRET_KEY_FILE=str(directory / "secret"),
+                   JAVA_TOOL_OPTIONS=f'-Djavax.net.ssl.trustStore="{directory / "trust.jks"}"',
+                   VIDEO_PROOF_MODERATION_GRPC_PORT=str(ports["moderation"]),
+                   VIDEO_PROOF_S3_ENDPOINT=f"https://127.0.0.1:{ports['storage']}",
+                   VIDEO_PROOF_S3_PRESIGN_ENDPOINT=f"https://127.0.0.1:{ports['storage']}",
+                   VIDEO_PROOF_AI_ANALYSIS_ENABLED="false")
         tls("VIDEO_PROOF_GRPC", "server")
-        env["VIDEO_PROOF_GRPC_PORT"] = str(fixture["free_port"]())
+        env["VIDEO_PROOF_GRPC_PORT"] = str(ports["video-proof"])
         tls("VIDEO_PROOF_CHALLENGE_GRPC", "video-proof")
-        env.update(VIDEO_PROOF_CHALLENGE_GRPC_PORT=str(grpc_port),
+        env.update(VIDEO_PROOF_CHALLENGE_GRPC_PORT=str(ports["challenge"]),
                    VIDEO_PROOF_PROCESSING_WORK_DIR=str(directory / "processing"),
                    VIDEO_PROOF_REVIEW_DELIVERY_FIXED_DELAY="1s",
                    VIDEO_PROOF_ATTESTATION_MODE="LOCAL", VIDEO_PROOF_ATTESTATION_ISOLATED="true",
@@ -67,7 +95,77 @@ def wait_for(check):
     raise AssertionError("Стенд не достиг ожидаемого состояния")
 
 
-def verify(container):
+class Storage(BaseHTTPRequestHandler):
+    """Только HEAD версии синтетического объекта, без содержимого файла."""
+    submission = None
+
+    def log_message(self, *args):
+        pass
+
+    def do_HEAD(self):
+        if parse_qs(urlsplit(self.path).query).get("versionId") != ["test-version"]:
+            self.send_error(404)
+            return
+        self.send_response(200)
+        for key, value in {
+            "Content-Type": "video/mp4", "Content-Length": "10",
+            "x-amz-version-id": "test-version", "x-amz-server-side-encryption": "AES256",
+            "x-amz-meta-submission-id": str(self.submission), "x-amz-meta-sha256": "61" * 32,
+        }.items():
+            self.send_header(key, value)
+        self.end_headers()
+
+
+def test_identity(role):
+    # На внутреннем HTTP входе имитируем уже проверенный Gateway токен. Только одноразовый стенд.
+    def encode(data):
+        return base64.urlsafe_b64encode(data).rstrip(b"=")
+    claims = {"sub": str(uuid.uuid4()), "sid": str(uuid.uuid4()), "roles": [role]}
+    data = encode(b'{"alg":"HS256"}') + b"." + encode(json.dumps(claims).encode())
+    return (data + b"." + encode(hmac.digest(os.urandom(32), data, "sha256"))).decode()
+
+
+def accept_review(container, challenge, ports):
+    def moderation(sql):
+        return fixture["sql"](container, "moderation", sql)
+
+    wait_for(lambda: challenge("SELECT count(*) FROM challenge_outbox WHERE published_at IS NOT NULL") == "1")
+    assert moderation("SELECT state,ai_status FROM moderation_review_cases") == "OPEN|DISABLED"
+    request = fixture["request_json"]
+    cases = f"http://127.0.0.1:{ports['moderation-http']}/api/v1/moderation/review-cases"
+    moderator, player = test_identity("MODERATOR"), test_identity("USER")
+    assert request(cases, token=player)[0] == 403
+    item, = request(cases, token=moderator)[2]["items"]
+    case = cases + "/" + item["caseId"]
+    detail = request(case, token=moderator)[2]
+    assert item["aiStatus"] == detail["aiStatus"] == "DISABLED" and detail["ai"] is None
+    assert item["target"]["value"] == detail["task"]["target"]["value"] == 10
+    assert request(cases, token=moderator)[2]["items"] == [item]
+    video = f"http://127.0.0.1:{ports['video-proof-http']}/api/v1/video-proof/assets/"
+    playback = video + detail["asset"]["id"] + "/playback?caseId=" + item["caseId"]
+    assert request(playback, token=player)[0] == 403
+    assert request(playback.replace(detail["asset"]["id"], str(uuid.uuid4())), token=moderator)[0] == 404
+    status, _, grant = request(playback, token=moderator)
+    assert status == 200, status
+    query = parse_qs(urlsplit(grant["url"]).query)
+    assert query["versionId"] == ["test-version"] and int(query["X-Amz-Expires"][0]) <= 300
+    command = {"caseVersion": 1, "verdict": "APPROVE", "reason": None, "observed": None}
+    key = str(uuid.uuid4())
+    status, _, receipt = request(case + "/decisions", "POST", command, moderator, key)
+    assert status == 201 and receipt["decisionStatus"] == "RECORDED", status
+    assert request(playback, token=moderator)[0] == 404
+    wait_for(lambda: moderation("SELECT count(*) FROM moderation_outbox WHERE published_at IS NOT NULL") == "1")
+    assert challenge("SELECT decision_id FROM challenge_proof_authorizations WHERE verdict='APPROVE'") == receipt["decisionId"]
+    assert challenge("""
+        SELECT s.status,p.status FROM participant_task_states s JOIN challenge_participants p ON p.id=s.participant_id
+        WHERE s.status='COMPLETED'
+    """) == "COMPLETED|ACTIVE"
+    assert request(case + "/decisions", "POST", command, moderator, key)[2] == receipt
+    assert moderation("SELECT count(*) FROM moderation_review_decisions") == "1"
+    print("PASS: mTLS admission, disabled analysis, playback authorization, decision, replay and application")
+
+
+def verify(container, ports):
     def challenge(sql):
         return fixture["sql"](container, "challenge", sql)
 
@@ -108,7 +206,33 @@ def verify(container):
         event_id = uuid.uuid4()
         event_ids.append(str(event_id))
         ready = kind == "video.ready"
-        detail = ("'assetId',gen_random_uuid(),'assetGeneration',1" if ready
+        if ready:
+            asset = uuid.uuid4()
+            Storage.submission = submission
+            video(f"""
+                INSERT INTO trusted_capture_devices
+                    (id,user_id,public_key,key_fingerprint,status,attestation_mode,created_at)
+                VALUES (gen_random_uuid(),gen_random_uuid(),'fixture',repeat('a',32)::bytea,'ACTIVE','LOCAL',now());
+                INSERT INTO video_capture_attempts
+                    (id,user_id,challenge_id,task_id,device_id,start_operation_id,state,max_duration_seconds,
+                     fragment_duration_seconds,capture_settings,task_deadline_at,last_activity_at,version,created_at,
+                     updated_at,started_at,sealed_at,finished_at,finish_operation_id,signed_manifest,
+                     pending_submission_id,begin_operation_id)
+                SELECT gen_random_uuid(),user_id,gen_random_uuid(),'{task}',id,gen_random_uuid(),'COMPLETED',600,
+                       10,'{{}}',now(),now(),1,now(),now(),now(),now(),now(),gen_random_uuid(),'fixture',
+                       '{submission}',gen_random_uuid() FROM trusted_capture_devices;
+                INSERT INTO video_submissions
+                    (id,capture_attempt_id,authorization_id,user_id,challenge_id,participant_id,task_id,task_snapshot,
+                     task_snapshot_version,state,task_deadline_at,upload_started_at,upload_deadline_at,
+                     uploaded_at,version,created_at,updated_at)
+                SELECT pending_submission_id,id,'{authorization}',user_id,challenge_id,gen_random_uuid(),task_id,
+                       '{{"exerciseId":2,"variationId":2}}',1,'UPLOADED',now(),now()-interval '1 minute',
+                       now()+interval '1 hour',now(),1,now(),now() FROM video_capture_attempts;
+                INSERT INTO video_assets
+                    (id,submission_id,object_key,object_version,size_bytes,sha256,duration_ms,created_at)
+                VALUES ('{asset}','{submission}','synthetic.mp4','test-version',10,repeat('a',32)::bytea,1000,now())
+            """)
+        detail = (f"'assetId','{asset}','assetGeneration',1" if ready
                   else "'failureCode','UPLOAD_DEADLINE_PASSED'")
         video(f"""
             INSERT INTO video_proof_outbox (event_id,event_type,schema_version,aggregate_id,payload,
@@ -138,6 +262,7 @@ def verify(container):
         SELECT s.status || '/' || p.status FROM participant_task_states s
         JOIN challenge_participants p ON p.id=s.participant_id WHERE p.join_sequence=3
     """) == "FAILED/ELIMINATED")
+    accept_review(container, challenge, ports)
     print("PASS: mTLS, two committed events, one admission, one late upload, lost ACK and scheduled deadline")
 
 
@@ -146,7 +271,7 @@ def main():
         raise RuntimeError("Run without -O")
     with tempfile.TemporaryDirectory(prefix="fitness-review-") as tmp:
         directory = Path(tmp)
-        fixture["certificates"](directory, ("challenge", "video-proof"))
+        fixture["certificates"](directory, ("challenge", "video-proof", "moderation"))
         password = uuid.uuid4().hex
         container = run("docker", "run", "--rm", "-d", "-e", "POSTGRES_PASSWORD=" + password,
                         "-p", "127.0.0.1::5432", "postgres:17-alpine")
@@ -154,12 +279,24 @@ def main():
             wait_for(lambda: subprocess.run(["docker", "exec", container, "pg_isready", "-h", "127.0.0.1",
                                              "-U", "postgres"], capture_output=True).returncode == 0)
             database_port = run("docker", "port", container, "5432/tcp").rsplit(":", 1)[1]
-            grpc_port = fixture["free_port"]()
-            for service in ("challenge", "video-proof"):
+            services = ("challenge", "video-proof", "moderation")
+            ports = {key: fixture["free_port"]() for name in services for key in (name, name + "-http")}
+            run("keytool", "-importcert", "-noprompt", "-file", str(directory / "ca.crt"),
+                "-keystore", str(directory / "trust.jks"), "-storetype", "JKS", "-storepass", uuid.uuid4().hex)
+            tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            tls.load_cert_chain(directory / "server.crt", directory / "server.key")
+            storage = HTTPServer(("127.0.0.1", 0), Storage)
+            storage.socket = tls.wrap_socket(storage.socket, server_side=True)
+            ports["storage"] = storage.server_port
+            threading.Thread(target=storage.serve_forever, daemon=True).start()
+            for service in services:
                 run("docker", "exec", container, "createdb", "-U", "postgres", service.replace("-", "_"))
-                start_service(service, database_port, password, grpc_port, directory)
-            verify(container)
+                start_service(service, database_port, password, ports, directory)
+            verify(container, ports)
         finally:
+            if "storage" in locals():
+                storage.shutdown()
+                storage.server_close()
             for process, log in reversed(fixture["PROCESSES"]):
                 process.terminate()
                 try:

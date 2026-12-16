@@ -105,6 +105,7 @@ def start_services(container, directory, ports, environment, gateway_env, *, cat
                CHALLENGE_REFUND_CRON="*/5 * * * * *",
                CHALLENGE_START_CRON="-",
                CHALLENGE_TASK_DEADLINE_CRON="-",
+               CHALLENGE_REVIEWDELIVERY_ENABLED="false",
                CHALLENGE_REFUND_BATCH_SIZE="5",
                CHALLENGE_ACCOUNTS_GRPC_HOST="localhost", CHALLENGE_ACCOUNTS_GRPC_PORT=str(ports["accounts_grpc"]),
                CHALLENGE_ACCOUNTS_GRPC_CERTIFICATE=str(directory / "profile-client.crt"),

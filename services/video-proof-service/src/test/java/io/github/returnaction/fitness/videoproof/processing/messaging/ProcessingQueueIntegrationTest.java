@@ -9,6 +9,7 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.when;
 import static org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive;
 
+import io.github.returnaction.fitness.videoproof.playback.client.PlaybackAccessClient;
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeAccessClient;
 import io.github.returnaction.fitness.videoproof.processing.scheduler.ProcessingScheduler;
 import io.github.returnaction.fitness.videoproof.processing.service.ProcessingClaim;
@@ -53,6 +54,7 @@ import org.testcontainers.utility.MountableFile;
 @ActiveProfiles("test")
 @MockitoBean(types = {TaskScheduler.class, ChallengeAccessClient.class})
 @Import(ProcessingQueueIntegrationTest.Worker.class)
+@MockitoBean(types = PlaybackAccessClient.class)
 @SpringBootTest
 class ProcessingQueueIntegrationTest {
     private static final String PASSWORD = UUID.randomUUID().toString();

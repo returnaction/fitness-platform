@@ -6,6 +6,7 @@ import io.github.returnaction.fitness.challenge.discovery.dto.MyTasksResponse.Cu
 import io.github.returnaction.fitness.challenge.discovery.dto.PublishedTask;
 import io.github.returnaction.fitness.challenge.discovery.repository.MyTasksRepository;
 import io.github.returnaction.fitness.challenge.discovery.repository.projection.MyTaskRow;
+import io.github.returnaction.fitness.challenge.progress.service.TaskProgressService;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -31,7 +32,7 @@ public class MyTasksService {
     @Transactional(readOnly = true)
     public MyTasksResponse getMyTasks(UUID playerId) {
         Instant now = clock.instant();
-        List<MyTaskRow> tasks = myTasksRepo.findCurrentTasks(playerId, now);
+        List<MyTaskRow> tasks = myTasksRepo.findCurrentTasks(playerId, now, TaskProgressService.appealCutoff(now));
         List<ChallengeTasks> challenges = groupByChallenge(tasks);
 
         return new MyTasksResponse(now, challenges);

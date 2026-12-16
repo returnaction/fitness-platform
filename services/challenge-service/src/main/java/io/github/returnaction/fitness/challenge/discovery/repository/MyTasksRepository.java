@@ -36,8 +36,12 @@ public interface MyTasksRepository extends Repository<ChallengeEntity, UUID> {
            and :#{#now.truncatedTo(T(java.time.temporal.ChronoUnit).MICROS)} < programDay.deadlineAt
            and not
         """ + TaskProgressRepository.MISSED_PREVIOUS_TASK + """
+           and not exists (select 1
+        """ + TaskProgressRepository.OPEN_APPEALS + """
+               and proof.decidedAt <= :appealCutoff)
          order by programDay.deadlineAt, challenge.id, task.position
         """)
     List<MyTaskRow> findCurrentTasks(@Param("playerId") UUID playerId,
-                                     @Param("now") Instant now);
+                                     @Param("now") Instant now,
+                                     @Param("appealCutoff") Instant appealCutoff);
 }

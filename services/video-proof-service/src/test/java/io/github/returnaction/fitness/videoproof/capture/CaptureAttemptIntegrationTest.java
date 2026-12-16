@@ -37,6 +37,7 @@ import io.github.returnaction.fitness.videoproof.capture.dto.FinishCaptureReques
 import io.github.returnaction.fitness.videoproof.capture.repository.CaptureCommitmentRepository;
 import io.github.returnaction.fitness.videoproof.capture.repository.projection.CommitmentPartRow;
 import io.github.returnaction.fitness.videoproof.capture.scheduler.CaptureAttemptCleanupJob;
+import io.github.returnaction.fitness.videoproof.playback.client.PlaybackAccessClient;
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeAccessClient;
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeUnavailableException;
 import io.github.returnaction.fitness.videoproof.submission.scheduler.UploadAuthorizationRecoveryJob;
@@ -109,6 +110,7 @@ import tools.jackson.databind.node.ObjectNode;
 @ActiveProfiles("test")
 @MockitoBean(types = TaskScheduler.class)
 @Import(CaptureAttemptIntegrationTest.DeviceLock.class)
+@MockitoBean(types = PlaybackAccessClient.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = {"video-proof.capture.initial-prompt-timeout-seconds=12", "video-proof.capture.countdown-seconds=5"})
 class CaptureAttemptIntegrationTest {

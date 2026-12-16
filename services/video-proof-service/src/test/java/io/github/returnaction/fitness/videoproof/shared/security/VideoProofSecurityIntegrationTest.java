@@ -2,11 +2,16 @@ package io.github.returnaction.fitness.videoproof.shared.security;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.google.protobuf.Timestamp;
+import com.google.protobuf.util.Timestamps;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.crypto.ECDSASigner;
@@ -16,7 +21,17 @@ import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.CheckTaskAccessResponse;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.TaskAccessDecision;
+import io.github.returnaction.fitness.contracts.moderation.playback.access.v1.CheckPlaybackAccessRequest;
+import io.github.returnaction.fitness.contracts.moderation.playback.access.v1.CheckPlaybackAccessResponse;
+import io.github.returnaction.fitness.contracts.moderation.playback.access.v1.PlaybackDenialCode;
+import io.github.returnaction.fitness.contracts.moderation.playback.access.v1.PlaybackGrant;
 import io.github.returnaction.fitness.videoproof.analysis.repository.AnalysisAssetRepository;
+import io.github.returnaction.fitness.videoproof.playback.client.PlaybackAccessClient;
+import io.github.returnaction.fitness.videoproof.playback.dto.PlaybackResponse;
+import io.github.returnaction.fitness.videoproof.playback.repository.PlaybackAssetRepository;
+import io.github.returnaction.fitness.videoproof.processing.service.PlaybackAsset;
+import io.github.returnaction.fitness.videoproof.processing.storage.PlaybackStorage;
+import io.grpc.Status;
 import io.github.returnaction.fitness.videoproof.device.dto.RegisterDeviceRequest;
 import io.github.returnaction.fitness.videoproof.device.dto.RegistrationChallengeResponse;
 import io.github.returnaction.fitness.videoproof.device.exception.RegistrationChallengeConsumedException;
@@ -50,6 +65,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.apache.coyote.AbstractProtocol;
 import org.junit.jupiter.api.AfterAll;
@@ -119,6 +135,12 @@ class VideoProofSecurityIntegrationTest {
     @MockitoBean
     private ChallengeAccessClient challengeAccessClient;
     @MockitoBean
+    private PlaybackAccessClient playbackAccessClient;
+    @MockitoBean
+    private PlaybackAssetRepository playbackAssetRepo;
+    @MockitoBean
+    private PlaybackStorage playbackStorage;
+    @MockitoBean
     private DeviceRegistrationService deviceRegistrationService;
     @MockitoBean
     private RegistrationChallengeService registrationChallengeService;
@@ -143,6 +165,58 @@ class VideoProofSecurityIntegrationTest {
     @AfterAll
     void closeClient() {
         client.close();
+    }
+
+    @Test
+    void playbackRequiresExactModeratorRoleNotHeadersOrParticipantPrivileges() throws Exception {
+        String path = API + "/assets/" + UUID.randomUUID() + "/playback?caseId=" + UUID.randomUUID();
+        assertError(send("GET", path, EMPTY, false), 401, "invalid_access_token");
+        for (String role : List.of("USER", "ADMIN", "MODERATOR_ASSISTANT")) {
+            String jwt = token(PLAYER, UUID.randomUUID().toString(), List.of(role));
+            assertError(send(request(path).GET().header("Authorization", jwt)
+                    .setHeader("X-Roles", "MODERATOR")), 403, "forbidden");
+        }
+        assertError(send("GET", path, EMPTY, false, bearer), 403, "forbidden");
+        assertError(send("GET", path, EMPTY, false, token(PLAYER, null, List.of("MODERATOR"))),
+                401, "invalid_access_token");
+        verifyNoInteractions(playbackAccessClient, playbackAssetRepo, playbackStorage);
+    }
+
+    @Test
+    void playbackChecksJwtSessionAndFileAgainOnEveryRequest() throws Exception {
+        UUID assetId = UUID.randomUUID();
+        UUID caseId = UUID.randomUUID();
+        UUID submissionId = UUID.randomUUID();
+        String path = API + "/assets/" + assetId + "/playback?caseId=" + caseId;
+        String session = UUID.randomUUID().toString();
+        String moderator = token(PLAYER, session, List.of("MODERATOR"));
+        CheckPlaybackAccessRequest expected = CheckPlaybackAccessRequest.newBuilder()
+                .setSubjectUserId(PLAYER).setSessionId(session).setRequestId(REQUEST_ID)
+                .setCaseId(caseId.toString()).setAssetId(assetId.toString()).setAssetGeneration(1).build();
+        when(playbackAccessClient.check(eq(expected), anyLong()))
+                .thenAnswer(call -> {
+                    assertThat(call.<Long>getArgument(1)).isBetween(1L, 5000L);
+                    return CheckPlaybackAccessResponse.newBuilder().setAllow(PlaybackGrant.newBuilder()
+                            .setCaseId(caseId.toString()).setAssetId(assetId.toString()).setAssetGeneration(1)
+                            .setSubmissionId(submissionId.toString()).setAdmissionId(UUID.randomUUID().toString())
+                            .setAdmissionVersion(1).setCheckedAt(Timestamps.now())).build();
+                })
+                .thenReturn(CheckPlaybackAccessResponse.newBuilder().setDeny(PlaybackDenialCode.ADMISSION_INACTIVE).build())
+                .thenThrow(Status.UNAVAILABLE.asRuntimeException());
+        PlaybackAsset asset = new PlaybackAsset("key", "version", 33, "ab".repeat(32), 3000);
+        when(playbackAssetRepo.findAccepted(assetId, submissionId)).thenReturn(Optional.of(asset));
+        when(playbackStorage.issueLink(eq(submissionId), eq(asset), any()))
+                .thenReturn(new PlaybackResponse("https://media.example.invalid/preview", Instant.now().plusSeconds(120)));
+        HttpResponse<byte[]> playback = send("GET", path, EMPTY, false, moderator);
+        assertThat(playback.statusCode()).isEqualTo(200);
+        JsonNode body = objectMapper.readTree(playback.body());
+        assertThat(body.size()).isEqualTo(2);
+        assertThat(body.has("url") && body.has("expiresAt")).isTrue();
+        assertError(send("GET", path, EMPTY, false, moderator), 404, "not_found");
+        assertError(send("GET", path, EMPTY, false, moderator), 503, "service_unavailable");
+        verify(playbackAccessClient, times(3)).check(eq(expected), anyLong());
+        verify(playbackAssetRepo).findAccepted(assetId, submissionId);
+        verify(playbackStorage).issueLink(eq(submissionId), eq(asset), any());
     }
 
     @Test
@@ -422,9 +496,13 @@ class VideoProofSecurityIntegrationTest {
 
     /** Подпись тестового ключа служит для формата JWT. Доверенный ключ и срок проверяет Gateway. */
     private String token(String subject) throws Exception {
+        return token(subject, null, null);
+    }
+
+    private String token(String subject, String sessionId, List<String> roles) throws Exception {
         SignedJWT jwt = new SignedJWT(
                 new JWSHeader(JWSAlgorithm.ES256),
-                new JWTClaimsSet.Builder().subject(subject).build());
+                new JWTClaimsSet.Builder().subject(subject).claim("sid", sessionId).claim("roles", roles).build());
         jwt.sign(new ECDSASigner(new ECKeyGenerator(Curve.P_256).generate()));
         return "Bearer " + jwt.serialize();
     }

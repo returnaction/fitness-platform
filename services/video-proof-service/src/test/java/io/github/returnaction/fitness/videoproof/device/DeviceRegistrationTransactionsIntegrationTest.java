@@ -20,6 +20,7 @@ import io.github.returnaction.fitness.videoproof.device.security.VerifiedDeviceK
 import io.github.returnaction.fitness.videoproof.device.service.DeviceRegistrationResult;
 import io.github.returnaction.fitness.videoproof.device.service.RegistrationChallengeService;
 import io.github.returnaction.fitness.videoproof.device.service.DeviceRegistrationTransactions;
+import io.github.returnaction.fitness.videoproof.playback.client.PlaybackAccessClient;
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeAccessClient;
 import java.security.GeneralSecurityException;
 import java.security.KeyPairGenerator;
@@ -54,6 +55,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /** Проверяет сохранение после аттестации на отдельных соединениях с реальными блокировками и commit. */
 @Testcontainers
+@MockitoBean(types = PlaybackAccessClient.class)
 @SpringBootTest
 @ActiveProfiles("test")
 @MockitoBean(types = {TaskScheduler.class, ChallengeAccessClient.class})

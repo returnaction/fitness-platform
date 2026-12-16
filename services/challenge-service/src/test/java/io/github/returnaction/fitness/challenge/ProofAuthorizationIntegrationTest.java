@@ -16,7 +16,10 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.google.protobuf.Timestamp;
+import io.github.returnaction.fitness.challenge.access.dto.TaskAccessResult;
+import io.github.returnaction.fitness.challenge.access.service.ChallengeTaskAccessService;
 import io.github.returnaction.fitness.challenge.discovery.client.AccountsProfileClient;
+import io.github.returnaction.fitness.challenge.discovery.service.MyTasksService;
 import io.github.returnaction.fitness.challenge.progress.service.TaskProgressService;
 import io.github.returnaction.fitness.challenge.proof.dto.ProofAuthorizationResult;
 import io.github.returnaction.fitness.challenge.proof.entity.ChallengeProofAuthorizationEntity;
@@ -107,6 +110,16 @@ class ProofAuthorizationIntegrationTest {
         public <T> T blockInserts(UUID taskId, Supplier<T> startRequests) {
             jdbc.queryForObject("select id from challenge_tasks where id = ? for update", UUID.class, taskId);
             return startRequests.get();
+        }
+
+        /** Удерживает конкретную пару до пересечения срока апелляции по другому заданию. */
+        @Transactional
+        public <T> T holdTask(UUID taskId, UUID player, Supplier<T> request) {
+            jdbc.queryForObject("""
+                select s.task_id from participant_task_states s join challenge_participants p on p.id=s.participant_id
+                where p.user_id=? and s.task_id=? for update of s
+                """, UUID.class, player, taskId);
+            return request.get();
         }
     }
 
@@ -334,6 +347,53 @@ class ProofAuthorizationIntegrationTest {
 
     @Test
     void previousMissBlocksUploadBeforeEliminationRuns() {
+        previousTask();
+        assertThat(call(one, operation, submission, task, player).outcome()).isEqualTo(TASK_UNAVAILABLE);
+        assertThat(progress(player)).isEqualTo("NOT_STARTED/ACTIVE");
+        assertThat(rows()).isZero();
+    }
+
+    @Test
+    void expiredAppealBlocksNewDayAfterLockWaitBeforeCronButKeepsOriginalAuthorization() throws Exception {
+        MyTasksService myTasks = first.getApplicationContext().getBean(MyTasksService.class);
+        ChallengeTaskAccessService access = first.getApplicationContext().getBean(ChallengeTaskAccessService.class);
+        UUID previous = previousTask();
+        Instant expires = DEADLINE.minusSeconds(30);
+        Instant decisionTime = expires.minus(1, ChronoUnit.DAYS);
+        now.set(decisionTime.minusSeconds(10));
+        ProofAuthorizationResult issued = one.beginProofUpload(operation, submission, previous, player);
+        assertThat(issued.outcome()).isEqualTo(AUTHORIZED);
+        jdbc.update("""
+            update challenge_proof_authorizations set admission_id=gen_random_uuid(), admission_version=1,
+                   asset_id=gen_random_uuid(), admission_state='ADMITTED', decision_id=gen_random_uuid(),
+                   verdict='DISAPPROVE_TECHNIQUE', reason='Нарушена техника', decided_at=cast(? as timestamptz)
+             where submission_id=?
+            """, decisionTime.toString(), submission);
+        jdbc.update("update challenge_participants set status='AWAITING_DECISION' where user_id=?", player);
+        jdbc.update("update participant_task_states set status='AWAITING_APPEAL' where task_id=? and status='UNDER_REVIEW'",
+            previous);
+        now.set(expires.minusNanos(1));
+        assertThat(myTasks.getMyTasks(player).items()).hasSize(1);
+        assertThat(access.checkTaskAccess(player, task).orElseThrow().outcome()).isEqualTo(TaskAccessResult.Outcome.ALLOWED);
+        try (ExecutorService pool = Executors.newSingleThreadExecutor()) {
+            Future<ProofAuthorizationResult> result = locks.holdTask(task, player, () -> {
+                Future<ProofAuthorizationResult> pending =
+                    pool.submit(() -> call(two, randomUUID(), randomUUID(), task, player));
+                awaitBlockedQueries(1);
+                now.set(expires);
+                return pending;
+            });
+            assertThat(result.get(10, SECONDS).outcome()).isEqualTo(TASK_UNAVAILABLE);
+        }
+        assertThat(myTasks.getMyTasks(player).items()).isEmpty();
+        assertThat(access.checkTaskAccess(player, task).orElseThrow().outcome())
+            .isEqualTo(TaskAccessResult.Outcome.UNAVAILABLE);
+        assertThat(progress(player)).isEqualTo("NOT_STARTED/AWAITING_DECISION");
+        assertThat(one.beginProofUpload(operation, submission, previous, player)).isEqualTo(issued);
+        assertThat(rows()).isOne();
+    }
+
+    private UUID previousTask() {
         UUID previousDay = randomUUID();
         UUID previousTask = randomUUID();
         jdbc.update("""
@@ -348,10 +408,7 @@ class ProofAuthorizationIntegrationTest {
             from challenge_tasks where id = ?
             """, previousTask, previousDay, task);
         initializeProgress(previousTask);
-
-        assertThat(call(one, operation, submission, task, player).outcome()).isEqualTo(TASK_UNAVAILABLE);
-        assertThat(progress(player)).isEqualTo("NOT_STARTED/ACTIVE");
-        assertThat(rows()).isZero();
+        return previousTask;
     }
 
     @Test

@@ -29,7 +29,7 @@ class MyTasksServiceTest {
 
         assertThat(result.serverTime()).isEqualTo(now);
         verify(clock).instant();
-        verify(repository).findCurrentTasks(player, now);
+        verify(repository).findCurrentTasks(player, now, Instant.parse("2026-12-11T16:04:59.999999Z"));
         verifyNoMoreInteractions(clock, repository);
     }
 }

@@ -17,6 +17,7 @@ import io.github.returnaction.fitness.videoproof.device.exception.RegistrationRa
 import io.github.returnaction.fitness.videoproof.device.security.RegistrationChallengeGenerator;
 import io.github.returnaction.fitness.videoproof.device.service.RegistrationChallengeService;
 import io.github.returnaction.fitness.videoproof.device.service.RegistrationChallengeResult;
+import io.github.returnaction.fitness.videoproof.playback.client.PlaybackAccessClient;
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeAccessClient;
 import jakarta.persistence.EntityManager;
 import java.nio.charset.StandardCharsets;
@@ -54,6 +55,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /** Проверяет выдачу, квоту и ожидание блокировок на независимых соединениях PostgreSQL. */
 @Testcontainers
+@MockitoBean(types = PlaybackAccessClient.class)
 @SpringBootTest
 @ActiveProfiles("test")
 @MockitoBean(types = TaskScheduler.class)

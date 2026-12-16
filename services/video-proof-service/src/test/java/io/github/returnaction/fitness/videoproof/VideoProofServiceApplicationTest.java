@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.returnaction.fitness.videoproof.playback.client.PlaybackAccessClient;
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeAccessClient;
 import java.io.InputStream;
 import java.net.URI;
@@ -32,6 +33,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 /** Проверяет запуск сервиса и доступ к служебным маршрутам после миграции чистой базы. */
 @Testcontainers
 @ActiveProfiles("test")
+@MockitoBean(types = PlaybackAccessClient.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class VideoProofServiceApplicationTest {
 

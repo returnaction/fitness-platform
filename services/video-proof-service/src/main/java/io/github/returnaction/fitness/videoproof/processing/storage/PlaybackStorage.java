@@ -4,6 +4,8 @@ import static io.github.returnaction.fitness.videoproof.processing.service.Proce
 import static io.github.returnaction.fitness.videoproof.processing.service.ProcessingError.S3_UNAVAILABLE;
 import static io.github.returnaction.fitness.videoproof.processing.service.ProcessingError.TIMEOUT;
 
+import io.github.returnaction.fitness.videoproof.playback.dto.PlaybackResponse;
+import io.github.returnaction.fitness.videoproof.playback.exception.PlaybackNotFoundException;
 import io.github.returnaction.fitness.videoproof.processing.service.PlaybackAsset;
 import io.github.returnaction.fitness.videoproof.processing.service.ProcessingClaim;
 import io.github.returnaction.fitness.videoproof.processing.service.ProcessingFailure;
@@ -45,6 +47,27 @@ public class PlaybackStorage {
     private static final String SIZE = "x-amz-meta-size-bytes";
     private static final String HASH = "x-amz-meta-sha256";
     private final ProcessingS3Client processingS3Client;
+
+    /** Проверяет доступность версии через HEAD без чтения и дополнительной копии видео. */
+    public PlaybackResponse issueLink(UUID submissionId, PlaybackAsset asset, Instant deadline) {
+        SdkHttpRequest head = processingS3Client.request(SdkHttpMethod.HEAD, asset.objectKey())
+            .putRawQueryParameter("versionId", asset.objectVersion()).build();
+        HttpResponse<byte[]> response = processingS3Client.send(head, HttpRequest.BodyPublishers.noBody(),
+            HttpResponse.BodyHandlers.replacing(new byte[0]), deadline);
+        HttpHeaders headers = response.headers();
+        if (response.statusCode() == 404) {
+            throw new PlaybackNotFoundException();
+        }
+        if (!asset.objectVersion().equals(headers.firstValue(VERSION).orElse(""))
+            || !ENCRYPTION.contains(headers.firstValue("x-amz-server-side-encryption").orElse(""))
+            || !"video/mp4".equals(headers.firstValue("Content-Type").orElse(""))
+            || !submissionId.toString().equals(headers.firstValue(SUBMISSION).orElse(""))
+            || !Long.toString(asset.sizeBytes()).equals(headers.firstValue("Content-Length").orElse(""))
+            || !asset.sha256().equals(headers.firstValue(HASH).orElse(""))) {
+            throw new ProcessingFailure(INTEGRITY_FAILED);
+        }
+        return processingS3Client.signPlayback(asset, deadline);
+    }
 
     /** Скачивает только принятую версию MP4, сверяя размер и SHA-256 с записью Video Proof. */
     public void download(PlaybackAsset asset, Path target, Instant deadline) {

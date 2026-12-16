@@ -103,6 +103,22 @@ class RouteValidationTest {
     }
 
     @Test
+    void validatesPlaybackBindingAndQueuePaginationSeparatelyFromChallenges() throws Exception {
+        String playback = "/api/v1/video-proof/assets/" + UUID.randomUUID() + "/playback";
+        String binding = "?caseId=" + UUID.randomUUID();
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            for (String query : List.of("", "?caseId=", "?caseId=broken", "?caseId=1-2-3-4-5",
+                    binding + "&caseId=" + UUID.randomUUID(), binding + "&userId=1", "?cursor=abc")) {
+                assertError(client, "GET", playback + query, "", 400, "invalid_request");
+            }
+            for (String query : List.of("limit=0", "limit=101", "limit=1&limit=2", "cursor=",
+                    "cursor=a&cursor=b", "caseId=" + UUID.randomUUID())) {
+                assertError(client, "GET", "/api/v1/moderation/review-cases?" + query, "", 400, "invalid_request");
+            }
+        }
+    }
+
+    @Test
     void rejectsEmptyQuerySentWithoutClientUriNormalization() throws Exception {
         for (var route : GatewayRouteCatalog.routes()) {
             try (var socket = new Socket("127.0.0.1", port)) {
@@ -147,10 +163,17 @@ class RouteValidationTest {
 
     @Test
     void policyMatchesOnlyCatalogOperationsAndProtectedRouteStaysClosed() throws Exception {
-        assertThat(GatewayRouteCatalog.routes()).hasSize(32);
+        assertThat(GatewayRouteCatalog.routes()).hasSize(36);
         try (var client = HttpClient.newHttpClient()) {
             for (var route : GatewayRouteCatalog.routes()) {
                 var request = new MockHttpServletRequest(route.method().name(), examplePath(route));
+                String query = "";
+                if (route.path().endsWith("/playback")) {
+                    String caseId = UUID.randomUUID().toString();
+                    request.setParameter("caseId", caseId);
+                    request.setQueryString("caseId=" + caseId);
+                    query = "?" + request.getQueryString();
+                }
                 boolean protectedRoute = route.access() == RouteAccess.AUTHENTICATED;
                 var invoked = new AtomicBoolean();
                 validation.doFilter(request, new MockHttpServletResponse(), (incoming, outgoing) -> {
@@ -162,7 +185,7 @@ class RouteValidationTest {
                 assertThat(invoked).isTrue();
                 assertThat(policy.currentRoute(request)).isNull();
                 if (protectedRoute) {
-                    assertError(client, route.method().name(), examplePath(route), "", 401, "invalid_access_token");
+                    assertError(client, route.method().name(), examplePath(route) + query, "", 401, "invalid_access_token");
                 }
             }
         }
@@ -209,6 +232,8 @@ class RouteValidationTest {
                     : path.split("\\?", 2)[0].equals("/api/v1/challenges") ? "GET, POST"
                     : path.startsWith("/api/v1/coins/me")
                     || path.split("\\?", 2)[0].matches("/api/v1/video-proof/(tasks/[^/]+/preparation|capture-attempts/[^/]+|submissions/[^/]+)")
+                    || path.split("\\?", 2)[0].matches("/api/v1/moderation/review-cases(/[^/]+)?")
+                    || path.startsWith("/api/v1/video-proof/assets/")
                     || path.startsWith("/api/v1/coins/daily-reward/status")
                     || path.startsWith("/api/v1/challenge-operations/")
                     || path.split("\\?", 2)[0].equals("/api/v1/challenges/me/tasks")

@@ -12,6 +12,7 @@ $certificates = @{
     'coins-server' = 'DNS:localhost,IP:127.0.0.1'
     'challenge-server' = 'DNS:localhost,IP:127.0.0.1'
     'video-proof-server' = 'DNS:localhost,IP:127.0.0.1'
+    'moderation-server' = 'DNS:localhost,IP:127.0.0.1'
     'moderation-client' = 'URI:spiffe://fitness.local/moderation-service'
     'identity-server' = 'DNS:localhost,IP:127.0.0.1'
     'identity-client' = 'URI:spiffe://fitness.local/identity-service'

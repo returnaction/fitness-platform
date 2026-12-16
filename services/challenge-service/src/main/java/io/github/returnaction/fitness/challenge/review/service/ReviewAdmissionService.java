@@ -4,6 +4,7 @@ import static io.github.returnaction.fitness.challenge.program.entity.ChallengeP
 import static io.github.returnaction.fitness.challenge.program.entity.ChallengeParticipantStatus.AWAITING_DECISION;
 
 import io.github.returnaction.fitness.challenge.program.snapshot.TaskSnapshotReader;
+import io.github.returnaction.fitness.challenge.progress.service.TaskProgressService;
 import io.github.returnaction.fitness.challenge.review.repository.ReviewAdmissionRepository;
 import io.github.returnaction.fitness.challenge.review.repository.projection.ReviewCandidate;
 import io.github.returnaction.fitness.contracts.challenge.review.admission.v1.CheckReviewAdmissionResponse;
@@ -33,11 +34,11 @@ public class ReviewAdmissionService {
     @Transactional(readOnly = true)
     public Optional<CheckReviewAdmissionResponse> check(UUID admissionId, long version, UUID submissionId, UUID taskId) {
         return reviewAdmissionRepo.findAdmission(admissionId).flatMap(row -> {
+            Instant now = clock.instant();
             boolean active = row.getSubmissionId().equals(submissionId) && row.getTaskId().equals(taskId)
-                && row.getAdmissionVersion() == version && "ADMITTED".equals(row.getAdmissionState())
-                && "ADMITTED".equals(eligibility(row));
+                && current(row, version, now);
             // Снимок чтения ещё может не видеть своевременный BeginProofUpload до его commit.
-            if (active && hasExpiredTask(row, clock.instant())) {
+            if (active && hasExpiredTask(row, now)) {
                 return Optional.empty();
             }
             return Optional.of(CheckReviewAdmissionResponse.newBuilder()
@@ -59,7 +60,7 @@ public class ReviewAdmissionService {
     void update(ReviewCandidate row, UUID assetId) {
         Instant now = clock.instant();
         // Здесь участник уже заблокирован, исход предыдущей выдачи окончателен.
-        String state = hasExpiredTask(row, now) ? "REVOKED" : eligibility(row);
+        String state = hasExpiredTask(row, now) ? "REVOKED" : eligibility(row, now);
         if (state.equals(row.getAdmissionState())) {
             return;
         }
@@ -86,16 +87,23 @@ public class ReviewAdmissionService {
     }
 
     /** Учитывает пропуск срока до фоновой фиксации выбытия, исключая начатые передачи. */
-    private static boolean hasExpiredTask(ReviewCandidate row, Instant now) {
+    static boolean hasExpiredTask(ReviewCandidate row, Instant now) {
         Instant deadline = row.getFirstUnstartedDeadline();
         return deadline != null && !now.isBefore(deadline);
     }
 
+    /** Для gRPC и записи решения требуется та же версия допуска без препятствий к проверке. */
+    static boolean current(ReviewCandidate row, long version, Instant now) {
+        return row.getAdmissionVersion() == version && "ADMITTED".equals(row.getAdmissionState())
+            && "ADMITTED".equals(eligibility(row, now));
+    }
+
     /** Апелляция задерживает только последующие дни. Выбытие отменяет проверку остальных записей. */
-    private static String eligibility(ReviewCandidate row) {
+    private static String eligibility(ReviewCandidate row, Instant now) {
         if ((row.getParticipantStatus() != ACTIVE && row.getParticipantStatus() != AWAITING_DECISION)
             || !("ACTIVE".equals(row.getChallengeStatus()) || "AWAITING_RESULTS".equals(row.getChallengeStatus()))
-            || !"UNDER_REVIEW".equals(row.getTaskStatus())) {
+            || !"UNDER_REVIEW".equals(row.getTaskStatus())
+            || TaskProgressService.appealExpired(row.getFirstAppealDecisionAt(), now)) {
             return "REVOKED";
         }
         return row.getEarlierAppeal() ? "WAITING" : "ADMITTED";

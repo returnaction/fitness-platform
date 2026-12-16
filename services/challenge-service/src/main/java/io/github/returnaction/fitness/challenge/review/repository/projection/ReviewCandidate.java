@@ -17,6 +17,7 @@ public interface ReviewCandidate {
     String getChallengeStatus();
     String getTaskStatus();
     boolean getEarlierAppeal();
+    Instant getFirstAppealDecisionAt();
     Instant getFirstUnstartedDeadline();
     String getExerciseSnapshot();
     String getTargetSnapshot();

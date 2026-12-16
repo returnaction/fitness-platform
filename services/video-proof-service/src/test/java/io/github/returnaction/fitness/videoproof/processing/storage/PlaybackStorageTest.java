@@ -5,6 +5,7 @@ import static io.github.returnaction.fitness.videoproof.processing.service.Proce
 import static io.github.returnaction.fitness.videoproof.processing.service.ProcessingError.S3_UNAVAILABLE;
 import static io.github.returnaction.fitness.videoproof.processing.service.ProcessingError.TIMEOUT;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.spy;
@@ -12,6 +13,8 @@ import static org.mockito.Mockito.spy;
 import com.sun.net.httpserver.Headers;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import io.github.returnaction.fitness.videoproof.playback.dto.PlaybackResponse;
+import io.github.returnaction.fitness.videoproof.playback.exception.PlaybackNotFoundException;
 import io.github.returnaction.fitness.videoproof.processing.configuration.ProcessingProperties;
 import io.github.returnaction.fitness.videoproof.processing.service.PlaybackAsset;
 import io.github.returnaction.fitness.videoproof.processing.service.ProcessingClaim;
@@ -110,7 +113,7 @@ class PlaybackStorageTest {
         MockEnvironment environment = new MockEnvironment();
         environment.setActiveProfiles(profiles);
         S3Properties s3 = spy(new S3Properties(endpoint, 100L, 3000, URI.create("https://phone.test"),
-            "us-east-1", "video-test", pathStyle, 300, "", ""));
+            "us-east-1", "video-test", pathStyle, 900, "", ""));
         // После проверки конфигурации перенаправляем тестовые обращения на случайный порт.
         doReturn("http://127.0.0.1:" + server.getAddress().getPort() + "/video-test")
             .when(s3).bucketUrl(endpoint);
@@ -124,6 +127,36 @@ class PlaybackStorageTest {
         unblock.countDown();
         client.shutdown();
         server.stop(0);
+    }
+
+    @Test
+    void signsOnlyExactPlaybackGetAfterHeadWithoutCopyingVideo() {
+        PlaybackAsset asset = new PlaybackAsset(SECOND, VERSION, VIDEO.length, sha256, 1000);
+        PlaybackResponse response = storage.issueLink(SUBMISSION, asset, DEADLINE);
+        assertThat(requests).containsExactly("HEAD " + SECOND);
+        URI url = URI.create(response.url());
+        assertThat(url.getHost()).isEqualTo("phone.test");
+        assertThat(url.getPath()).isEqualTo("/video-test/" + SECOND);
+        List<String> parameters = List.of(url.getQuery().split("&"));
+        assertThat(parameters.containsAll(List.of("versionId=" + VERSION, "X-Amz-Expires=300",
+            "X-Amz-SignedHeaders=host"))).isTrue();
+        assertThat(parameters.stream().anyMatch(value -> value.startsWith("X-Amz-Signature="))).isTrue();
+        assertThat(response.expiresAt()).isEqualTo(NOW.plusSeconds(300));
+        assertThat(response.toString()).doesNotContain("phone.test", "X-Amz");
+    }
+
+    @Test
+    void neverSignsMissingOrMismatchedObject() {
+        PlaybackAsset asset = new PlaybackAsset(SECOND, VERSION, VIDEO.length, sha256, 1000);
+        failure(() -> storage.issueLink(UUID.randomUUID(), asset, DEADLINE), INTEGRITY_FAILED, false);
+        responseVersion = "latest";
+        failure(() -> storage.issueLink(SUBMISSION, asset, DEADLINE), INTEGRITY_FAILED, false);
+        readStatus = 404;
+        assertThatThrownBy(() -> storage.issueLink(SUBMISSION, asset, DEADLINE))
+            .isInstanceOf(PlaybackNotFoundException.class);
+        readStatus = 503;
+        failure(() -> storage.issueLink(SUBMISSION, asset, DEADLINE), S3_UNAVAILABLE, false);
+        assertThat(requests).hasSize(4).containsOnly("HEAD " + SECOND);
     }
 
     @Test
@@ -335,7 +368,7 @@ class PlaybackStorageTest {
                 String error = putStatus == 501 ? "<Error><Code>XMinioStorageFull</Code></Error>" : "";
                 reply(exchange, putStatus, error);
             } else if ("versionId=a+/b".equals(uri.getQuery())) {
-                requests.add("GET " + key);
+                requests.add(exchange.getRequestMethod() + " " + key);
                 read(exchange);
             } else {
                 exchange.sendResponseHeaders(404, -1);
@@ -365,6 +398,11 @@ class PlaybackStorageTest {
         headers.set("x-amz-meta-sha256", sha256);
         if (changedHeader != null) {
             headers.set(changedHeader, "invalid");
+        }
+        if (exchange.getRequestMethod().equals("HEAD")) {
+            headers.set("Content-Length", Integer.toString(VIDEO.length));
+            exchange.sendResponseHeaders(readStatus, -1);
+            return;
         }
         exchange.sendResponseHeaders(readStatus, VIDEO.length);
         if (stalled) {

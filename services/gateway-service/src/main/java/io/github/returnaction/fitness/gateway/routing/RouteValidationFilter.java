@@ -65,7 +65,7 @@ public final class RouteValidationFilter extends OncePerRequestFilter {
                     RequestIdResolver.getOrCreate(request));
             return;
         }
-        if (request.getQueryString() != null && !hasPageParameters(request, route)) {
+        if (!validQuery(request, route)) {
             errorWriter.write(response, HttpServletResponse.SC_BAD_REQUEST, GatewayErrorCode.INVALID_REQUEST,
                     RequestIdResolver.getOrCreate(request));
             return;
@@ -78,25 +78,48 @@ public final class RouteValidationFilter extends OncePerRequestFilter {
         }
     }
 
-    /** Разрешает одиночные параметры страницы на двух маршрутах списка челленджей. */
-    private boolean hasPageParameters(HttpServletRequest request, GatewayRoute route) {
-        if (!route.options().contains(RouteOption.PAGINATION) || request.getQueryString().isEmpty()) {
+    /** Для просмотра обязателен один caseId. Только списки принимают параметры страницы. */
+    private static boolean validQuery(HttpServletRequest request, GatewayRoute route) {
+        boolean playback = route.options().contains(RouteOption.PLAYBACK_CASE);
+        if (request.getQueryString() == null) {
+            return !playback;
+        }
+        if (request.getQueryString().isEmpty()) {
             return false;
         }
-        var parameters = request.getParameterMap();
+        if (playback) {
+            Map<String, String[]> parameters = request.getParameterMap();
+            String[] ids = parameters.get("caseId");
+            return parameters.size() == 1 && ids != null && ids.length == 1 && validUuid(ids[0]);
+        }
+        if (!route.options().contains(RouteOption.PAGINATION)) {
+            return false;
+        }
+        Map<String, String[]> parameters = request.getParameterMap();
         return !parameters.isEmpty() && parameters.entrySet().stream()
                 .allMatch(entry -> entry.getValue().length == 1
-                        && validPageValue(entry.getKey(), entry.getValue()[0]));
+                        && validPageValue(route.upstream(), entry.getKey(), entry.getValue()[0]));
     }
 
-    private static boolean validPageValue(String name, String value) {
-        try {
-            if (name.equals("limit")) {
+    /** Moderation разбирает непрозрачный курсор сама, в Challenge курсор является UUID. */
+    private static boolean validPageValue(UpstreamId upstream, String name, String value) {
+        boolean review = upstream == UpstreamId.MODERATION;
+        if (name.equals("limit")) {
+            try {
                 int limit = Integer.parseInt(value);
-                return limit >= 20 && limit <= 100;
+                return limit >= (review ? 1 : 20) && limit <= 100;
+            } catch (NumberFormatException invalid) {
+                return false;
             }
-            return name.equals("cursor") && UUID.fromString(value).toString().equalsIgnoreCase(value);
-        } catch (IllegalArgumentException ex) {
+        }
+        return name.equals("cursor") && (review ? !value.isEmpty() : validUuid(value));
+    }
+
+    /** Не принимает сокращённые UUID. */
+    private static boolean validUuid(String value) {
+        try {
+            return UUID.fromString(value).toString().equalsIgnoreCase(value);
+        } catch (IllegalArgumentException invalid) {
             return false;
         }
     }

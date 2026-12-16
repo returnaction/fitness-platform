@@ -1,6 +1,7 @@
 package io.github.returnaction.fitness.challenge.review.repository;
 
 import io.github.returnaction.fitness.challenge.proof.entity.ChallengeProofAuthorizationEntity;
+import io.github.returnaction.fitness.challenge.progress.repository.TaskProgressRepository;
 import io.github.returnaction.fitness.challenge.review.repository.projection.ReviewCandidate;
 import java.time.Instant;
 import java.util.List;
@@ -29,7 +30,8 @@ public interface ReviewAdmissionRepository extends Repository<ChallengeProofAuth
                          JOIN challenge_tasks ot ON ot.id = other.task_id
                          JOIN challenge_days od ON od.id = ot.challenge_day_id
                         WHERE other.participant_id = p.id AND other.status = 'AWAITING_APPEAL'
-                          AND od.day_number < d.day_number) AS "earlierAppeal"
+                          AND od.day_number < d.day_number) AS "earlierAppeal",
+        """ + TaskProgressRepository.FIRST_APPEAL + """
           FROM challenge_proof_authorizations a
           JOIN challenge_participants p ON p.id = a.participant_id
           JOIN participant_task_states s ON s.participant_id = p.id AND s.task_id = a.task_id
@@ -45,6 +47,24 @@ public interface ReviewAdmissionRepository extends Repository<ChallengeProofAuth
          WHERE a.id = :authorizationId FOR UPDATE OF p
         """, nativeQuery = true)
     Optional<UUID> lockParticipant(UUID authorizationId);
+
+    /** Сериализует решения и дедлайны одного игрока до чтения текущей версии допуска. */
+    @Query(value = """
+        SELECT p.id FROM challenge_proof_authorizations a
+          JOIN challenge_participants p ON p.id = a.participant_id
+         WHERE a.admission_id = :admissionId FOR UPDATE OF p
+        """, nativeQuery = true)
+    Optional<UUID> lockParticipantByAdmission(UUID admissionId);
+
+    /** Привязывает вердикт к допуску под блокировкой участника. Чужой decisionId требует разбора. */
+    @Modifying
+    @Query(value = """
+        UPDATE challenge_proof_authorizations SET decision_id = :decisionId, verdict = :verdict,
+               reason = :reason, decided_at = :decidedAt
+         WHERE id = :id AND NOT EXISTS (
+               SELECT 1 FROM challenge_proof_authorizations WHERE decision_id = :decisionId)
+        """, nativeQuery = true)
+    int recordDecision(UUID id, UUID decisionId, String verdict, String reason, Instant decidedAt);
 
     /** Читает актуальную пару и разрешение отдельным запросом после ожидания участника. */
     @Query(value = CANDIDATES + " WHERE a.id = :authorizationId FOR UPDATE OF s, a", nativeQuery = true)

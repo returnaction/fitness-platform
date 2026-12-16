@@ -4,6 +4,7 @@ import io.github.returnaction.fitness.challenge.access.dto.TaskAccessResult;
 import io.github.returnaction.fitness.challenge.access.service.ChallengeTaskAccessService;
 import io.github.returnaction.fitness.challenge.progress.repository.TaskProgressRepository;
 import io.github.returnaction.fitness.challenge.progress.repository.projection.UploadProgress;
+import io.github.returnaction.fitness.challenge.progress.service.TaskProgressService;
 import io.github.returnaction.fitness.challenge.proof.dto.ProofAuthorizationResult;
 import io.github.returnaction.fitness.challenge.proof.entity.ChallengeProofAuthorizationEntity;
 import io.github.returnaction.fitness.challenge.proof.mapper.ProofAuthorizationMapper;
@@ -65,13 +66,14 @@ public class ProofAuthorizationTransactions {
     private ProofAuthorizationResult issueNew(UUID operationId, UUID submissionId, ProofTaskContext task) {
         UploadProgress progress = taskProgressRepo.lockForUpload(task.getParticipantId(), task.getTaskId());
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        boolean missedPreviousTask = progress != null && progress.missedPreviousTask();
-        TaskAccessResult access = ChallengeTaskAccessService.decide(task, now, missedPreviousTask);
+        boolean blocked = progress != null && (progress.getMissedPreviousTask()
+            || TaskProgressService.appealExpired(progress.getFirstAppealDecisionAt(), now));
+        TaskAccessResult access = ChallengeTaskAccessService.decide(task, now, blocked);
         return switch (access.outcome()) {
             case UNAVAILABLE -> denied(TASK_UNAVAILABLE);
             case DEADLINE_PASSED -> denied(TASK_DEADLINE_PASSED);
             case ALLOWED -> {
-                if (progress == null || !"NOT_STARTED".equals(progress.status())) {
+                if (progress == null || !"NOT_STARTED".equals(progress.getStatus())) {
                     yield denied(TASK_UNAVAILABLE);
                 }
                 taskProgressRepo.startUpload(task.getParticipantId(), task.getTaskId());

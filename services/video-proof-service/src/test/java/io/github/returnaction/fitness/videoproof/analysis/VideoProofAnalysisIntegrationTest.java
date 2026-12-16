@@ -23,6 +23,8 @@ import io.github.returnaction.fitness.contracts.video.proof.analysis.v1.CountPus
 import io.github.returnaction.fitness.contracts.video.proof.analysis.v1.PushUpEstimate;
 import io.github.returnaction.fitness.videoproof.analysis.grpc.VideoProofAnalysisGrpcService;
 import io.github.returnaction.fitness.videoproof.analysis.workspace.AnalysisWorkspace;
+import io.github.returnaction.fitness.videoproof.playback.client.PlaybackAccessClient;
+import io.github.returnaction.fitness.videoproof.playback.repository.PlaybackAssetRepository;
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeAccessClient;
 import io.github.returnaction.fitness.videoproof.processing.service.PlaybackAsset;
 import io.github.returnaction.fitness.videoproof.processing.service.ProcessingJobTransactions;
@@ -49,6 +51,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @Testcontainers
 @ActiveProfiles("test")
 @MockitoBean(types = TaskScheduler.class)
+@MockitoBean(types = PlaybackAccessClient.class)
 @SpringBootTest(properties = "video-proof.ai-analysis.enabled=true")
 class VideoProofAnalysisIntegrationTest {
     @Container
@@ -71,6 +74,17 @@ class VideoProofAnalysisIntegrationTest {
     @MockitoBean private AnalysisWorkspace analysisWorkspace;
 
     private final PlaybackAsset playback = new PlaybackAsset("key", "accepted-version", 1000, "ab".repeat(32), 3000);
+
+    @Test
+    void playbackUsesAcceptedVersionForAnyExerciseOnlyWithinGrant(@Autowired PlaybackAssetRepository playbackAssetRepo)
+            throws InvalidProtocolBufferException {
+        CountPushUpsRequest request = ready(6, 12);
+        UUID assetId = UUID.fromString(request.getAssetId());
+        UUID submissionId = UUID.fromString(request.getSubmissionId());
+        assertThat(playbackAssetRepo.findAccepted(assetId, submissionId)).contains(playback);
+        assertThat(playbackAssetRepo.findAccepted(assetId, UUID.randomUUID())).isEmpty();
+        assertThat(playbackAssetRepo.findAccepted(UUID.randomUUID(), submissionId)).isEmpty();
+    }
 
     @Test
     void retryAfterBusyRechecksAdmissionAndUsesExactAcceptedVersion() throws InvalidProtocolBufferException {

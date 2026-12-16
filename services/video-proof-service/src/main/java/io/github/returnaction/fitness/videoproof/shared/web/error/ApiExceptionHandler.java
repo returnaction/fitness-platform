@@ -8,6 +8,8 @@ import io.github.returnaction.fitness.videoproof.device.exception.RegistrationCh
 import io.github.returnaction.fitness.videoproof.device.exception.RegistrationChallengeNotFoundException;
 import io.github.returnaction.fitness.videoproof.device.exception.RegistrationRateLimitExceededException;
 import io.github.returnaction.fitness.videoproof.device.security.DeviceVerificationException;
+import io.github.returnaction.fitness.videoproof.playback.exception.PlaybackNotFoundException;
+import io.github.returnaction.fitness.videoproof.playback.exception.PlaybackUnavailableException;
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeUnavailableException;
 import io.github.returnaction.fitness.videoproof.preparation.exception.TaskNotFoundException;
 import io.github.returnaction.fitness.videoproof.preparation.exception.TaskPreparationConflictException;
@@ -132,8 +134,15 @@ public class ApiExceptionHandler {
                 "Превышен лимит запросов регистрации устройства.", List.of(), request));
     }
 
+    /** Причину отказа Moderation не передаём клиенту. */
+    @ExceptionHandler(PlaybackNotFoundException.class)
+    ResponseEntity<ApiErrorResponse> handlePlaybackNotFound(HttpServletRequest request) {
+        return response(HttpStatus.NOT_FOUND, "not_found", "Запись недоступна.", List.of(), request);
+    }
+
     /** При сбое доступа к данным или проверки допуска скрывает детали БД и gRPC. */
-    @ExceptionHandler({DataAccessException.class, TransactionException.class, ChallengeUnavailableException.class})
+    @ExceptionHandler({DataAccessException.class, TransactionException.class, ChallengeUnavailableException.class,
+        PlaybackUnavailableException.class})
     ResponseEntity<ApiErrorResponse> handleUnavailable(HttpServletRequest request) {
         return response(HttpStatus.SERVICE_UNAVAILABLE, "service_unavailable", "Service unavailable.", List.of(), request);
     }

@@ -11,6 +11,7 @@ import io.github.returnaction.fitness.videoproof.device.configuration.DeviceRegi
 import io.github.returnaction.fitness.videoproof.device.repository.DeviceRegistrationChallengeRepository;
 import io.github.returnaction.fitness.videoproof.device.service.DeviceRegistrationRateLimiter;
 import io.github.returnaction.fitness.videoproof.device.service.RegistrationChallengeService;
+import io.github.returnaction.fitness.videoproof.playback.client.PlaybackAccessClient;
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeAccessClient;
 import java.time.Clock;
 import java.time.Duration;
@@ -41,6 +42,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @Testcontainers
 @ActiveProfiles("test")
 @MockitoBean(types = TaskScheduler.class)
+@MockitoBean(types = PlaybackAccessClient.class)
 @SpringBootTest(properties = {
     "video-proof.device-registration.cleanup-batch-size=2",
     "video-proof.device-registration.cleanup-interval=17m",

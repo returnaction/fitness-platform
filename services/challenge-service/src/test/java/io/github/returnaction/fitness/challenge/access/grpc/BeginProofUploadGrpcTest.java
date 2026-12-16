@@ -99,6 +99,7 @@ class BeginProofUploadGrpcTest {
     @MockitoBean PlatformTransactionManager platformTransactionManager;
     @Mock ProofTaskContext task;
     @Mock StreamObserver<BeginProofUploadResponse> observer;
+    @Mock UploadProgress uploadProgress;
     @Autowired ChallengeTaskAccessGrpcService grpc;
     @Autowired ProofAuthorizationTransactions transactions;
 
@@ -245,7 +246,11 @@ class BeginProofUploadGrpcTest {
 
     private void openDay(Instant now, ChallengeStatus challenge, ChallengeParticipantStatus participant) {
         scheduledDay(now);
-        when(taskProgressRepo.lockForUpload(participantId, taskId)).thenReturn(new UploadProgress("NOT_STARTED", false));
+        when(taskProgressRepo.lockForUpload(participantId, taskId)).thenReturn(uploadProgress);
+        if (challenge == ChallengeStatus.ACTIVE && (participant == ChallengeParticipantStatus.ACTIVE
+            || participant == ChallengeParticipantStatus.AWAITING_DECISION)) {
+            when(uploadProgress.getStatus()).thenReturn("NOT_STARTED");
+        }
         when(task.getChallengeStatus()).thenReturn(challenge);
         when(task.getParticipantStatus()).thenReturn(participant);
     }

@@ -28,7 +28,8 @@ docker compose -p fitness-s3 -f local/minio/compose.yaml start minio
 | 4 | `ExerciseCatalogServiceApplication` | 8086 | — |
 | 5 | `ChallengeServiceApplication` | 8083 | 9093 |
 | 6 | `VideoProofServiceApplication` | 8084 | 9094 |
-| 7 | `GatewayApplication` | 8088 | — |
+| 7 | `ModerationServiceApplication` | 8085 | 9095 |
+| 8 | `GatewayApplication` | 8088 | — |
 
 [Запуск через PowerShell без IDEA](services/README.md#запуск-через-powershell). После запуска [Video Proof](http://127.0.0.1:8084/actuator/health) и [Gateway](http://127.0.0.1:8088/actuator/health) должны вернуть `UP`.
 
@@ -84,9 +85,9 @@ cd fitness-platform
 
 ### Базы и адреса Gateway
 
-В DBeaver выполните [шаги 1–5](docs/database-setup.md) для Accounts, Coins, Identity, Exercise Catalog, Challenge и Video Proof. Каждому сервису нужны своя роль с правами и отдельная база в PostgreSQL. В файле `.env` каждого сервиса задайте пароль его роли в `DATABASE_PASSWORD`.
+В DBeaver выполните [шаги 1–5](docs/database-setup.md) для Accounts, Coins, Identity, Exercise Catalog, Challenge, Video Proof и Moderation. Каждому сервису нужны своя роль с правами и отдельная база в PostgreSQL. В файле `.env` каждого сервиса задайте пароль его роли в `DATABASE_PASSWORD`.
 
-Gateway работает без своей базы. В `services/gateway-service/.env` сверьте шесть HTTP-адресов с [шаблоном](services/gateway-service/.env.example).
+Gateway работает без своей базы. В `services/gateway-service/.env` сверьте семь HTTP-адресов с [шаблоном](services/gateway-service/.env.example).
 
 ```dotenv
 IDENTITY_HTTP_BASE_URL=http://127.0.0.1:8080
@@ -94,15 +95,16 @@ ACCOUNT_HTTP_BASE_URL=http://127.0.0.1:8081
 COINS_HTTP_BASE_URL=http://127.0.0.1:8082
 CHALLENGE_HTTP_BASE_URL=http://127.0.0.1:8083
 VIDEO_PROOF_HTTP_BASE_URL=http://127.0.0.1:8084
+MODERATION_HTTP_BASE_URL=http://127.0.0.1:8085
 EXERCISE_CATALOG_HTTP_BASE_URL=http://127.0.0.1:8086
 ```
 
-[Moderation](services/moderation-service/README.md) и [Notifications](services/notifications-service/README.md) пока заготовки. Базы и адреса Gateway для них не нужны.
+Права и настройки очереди описаны в [Moderation](services/moderation-service/README.md). Для [Notifications](services/notifications-service/README.md) база и адрес Gateway пока не нужны.
 
 ### Сборка и камера
 
 ```powershell
-.\mvnw.cmd -pl services/accounts-service,services/coins-service,services/identity-service,services/exercise-catalog-service,services/challenge-service,services/video-proof-service,services/gateway-service -am -DskipTests package
+.\mvnw.cmd -pl services/accounts-service,services/coins-service,services/identity-service,services/exercise-catalog-service,services/challenge-service,services/video-proof-service,services/moderation-service,services/gateway-service -am -DskipTests package
 ```
 
 Дождитесь `BUILD SUCCESS`. Сборка пропускает тесты. На изолированном ПК с тестовыми аккаунтами один раз выполните следующие шаги.

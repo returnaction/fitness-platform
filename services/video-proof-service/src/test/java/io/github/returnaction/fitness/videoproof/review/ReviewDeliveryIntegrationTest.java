@@ -14,6 +14,7 @@ import io.github.returnaction.fitness.contracts.video.review.events.v1.DeliveryR
 import io.github.returnaction.fitness.contracts.video.review.events.v1.DeliveryStatus;
 import io.github.returnaction.fitness.contracts.video.review.events.v1.ReviewEvent;
 import io.github.returnaction.fitness.contracts.video.review.events.v1.UploadFailureCode;
+import io.github.returnaction.fitness.videoproof.playback.client.PlaybackAccessClient;
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeAccessClient;
 import io.github.returnaction.fitness.videoproof.processing.service.PlaybackAsset;
 import io.github.returnaction.fitness.videoproof.processing.service.ProcessingJobTransactions;
@@ -49,6 +50,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @Testcontainers
 @ActiveProfiles("test")
 @MockitoBean(types = TaskScheduler.class)
+@MockitoBean(types = PlaybackAccessClient.class)
 @SpringBootTest(properties = "video-proof.challenge.review-delivery.batch-size=3")
 class ReviewDeliveryIntegrationTest {
     @Container

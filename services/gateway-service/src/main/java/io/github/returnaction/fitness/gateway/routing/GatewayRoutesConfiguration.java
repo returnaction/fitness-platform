@@ -35,7 +35,7 @@ public class GatewayRoutesConfiguration {
                 .before(uri(upstreams.baseUrl(definition.upstream()).toString()))
                 .after((request, response) -> {
                     response.headers().set("X-Request-Id", RequestIdResolver.getOrCreate(request.servletRequest()));
-                    if (definition.upstream() == UpstreamId.VIDEO_PROOF) {
+                    if (definition.upstream() == UpstreamId.VIDEO_PROOF || definition.upstream() == UpstreamId.MODERATION) {
                         response.headers().setCacheControl("no-store");
                     }
                     return response;

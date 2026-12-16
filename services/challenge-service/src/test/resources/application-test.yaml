@@ -7,5 +7,7 @@ server:
   port: 0
 
 challenge:
+  review-delivery:
+    enabled: false
   resume-pending-operations:
     cron: "-"

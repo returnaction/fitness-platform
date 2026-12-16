@@ -6,6 +6,7 @@ import io.github.returnaction.fitness.challenge.access.repository.ChallengeTaskA
 import io.github.returnaction.fitness.challenge.access.repository.projection.TaskAccessRow;
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeParticipantStatus;
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeStatus;
+import io.github.returnaction.fitness.challenge.progress.service.TaskProgressService;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Optional;
@@ -27,11 +28,12 @@ public class ChallengeTaskAccessService {
     public Optional<TaskAccessResult> checkTaskAccess(UUID userId, UUID taskId) {
         Instant now = clock.instant();
         return challengeTaskAccessRepo.findTaskAccess(userId, taskId)
-            .map(task -> decide(task, now, task.getMissedPreviousTask()));
+            .map(task -> decide(task, now, task.getMissedPreviousTask()
+                || TaskProgressService.appealExpired(task.getFirstAppealDecisionAt(), now)));
     }
 
     /** Сравнивает время без округления. Истечение срока имеет приоритет над статусами. */
-    public static TaskAccessResult decide(TaskAccessRow task, Instant now, boolean missedPreviousTask) {
+    public static TaskAccessResult decide(TaskAccessRow task, Instant now, boolean participationBlocked) {
         Instant opensAt = task.getOpensAt();
         Instant deadlineAt = task.getDeadlineAt();
         if (opensAt == null || deadlineAt == null || now.isBefore(opensAt)) {
@@ -44,7 +46,7 @@ public class ChallengeTaskAccessService {
         ChallengeParticipantStatus status = task.getParticipantStatus();
         boolean eligible = status == ChallengeParticipantStatus.ACTIVE
             || status == ChallengeParticipantStatus.AWAITING_DECISION;
-        if (task.getChallengeStatus() != ChallengeStatus.ACTIVE || !eligible || missedPreviousTask) {
+        if (task.getChallengeStatus() != ChallengeStatus.ACTIVE || !eligible || participationBlocked) {
             return new TaskAccessResult(Outcome.UNAVAILABLE, now, null, null);
         }
         return new TaskAccessResult(Outcome.ALLOWED, now, deadlineAt, task.getChallengeId());

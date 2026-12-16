@@ -8,6 +8,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
+import io.github.returnaction.fitness.videoproof.playback.client.PlaybackAccessClient;
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeAccessClient;
 import io.github.returnaction.fitness.videoproof.processing.configuration.ProcessingProperties;
 import io.github.returnaction.fitness.videoproof.processing.messaging.ProcessingListener;
@@ -63,6 +64,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @ActiveProfiles("test")
 @MockitoBean(types = {TaskScheduler.class, ChallengeAccessClient.class})
 @Import(ProcessingJobTransactionsTest.ConcurrentJob.class)
+@MockitoBean(types = PlaybackAccessClient.class)
 @SpringBootTest
 class ProcessingJobTransactionsTest {
     @Container

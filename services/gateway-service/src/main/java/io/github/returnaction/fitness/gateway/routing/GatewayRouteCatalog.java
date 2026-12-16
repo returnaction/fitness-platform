@@ -5,11 +5,13 @@ import static io.github.returnaction.fitness.gateway.routing.RouteAccess.PUBLIC;
 import static io.github.returnaction.fitness.gateway.routing.RouteOption.DEVICE_HEADERS;
 import static io.github.returnaction.fitness.gateway.routing.RouteOption.FORWARD_DEADLINE;
 import static io.github.returnaction.fitness.gateway.routing.RouteOption.PAGINATION;
+import static io.github.returnaction.fitness.gateway.routing.RouteOption.PLAYBACK_CASE;
 import static io.github.returnaction.fitness.gateway.routing.UpstreamId.ACCOUNT;
 import static io.github.returnaction.fitness.gateway.routing.UpstreamId.CHALLENGE;
 import static io.github.returnaction.fitness.gateway.routing.UpstreamId.COINS;
 import static io.github.returnaction.fitness.gateway.routing.UpstreamId.EXERCISE_CATALOG;
 import static io.github.returnaction.fitness.gateway.routing.UpstreamId.IDENTITY;
+import static io.github.returnaction.fitness.gateway.routing.UpstreamId.MODERATION;
 import static io.github.returnaction.fitness.gateway.routing.UpstreamId.VIDEO_PROOF;
 import static org.springframework.http.HttpMethod.GET;
 import static org.springframework.http.HttpMethod.POST;
@@ -66,7 +68,13 @@ public final class GatewayRouteCatalog {
             new GatewayRoute(POST, "/api/v1/video-proof/submissions/{submissionId}/confirm-parts",
                     VIDEO_PROOF, AUTHENTICATED, DEVICE_HEADERS),
             new GatewayRoute(GET, "/api/v1/video-proof/submissions/{submissionId}",
-                    VIDEO_PROOF, AUTHENTICATED, DEVICE_HEADERS));
+                    VIDEO_PROOF, AUTHENTICATED, DEVICE_HEADERS),
+            new GatewayRoute(GET, "/api/v1/video-proof/assets/{assetId}/playback",
+                    VIDEO_PROOF, AUTHENTICATED, PLAYBACK_CASE, FORWARD_DEADLINE),
+
+            new GatewayRoute(GET, "/api/v1/moderation/review-cases", MODERATION, AUTHENTICATED, PAGINATION),
+            new GatewayRoute(GET, "/api/v1/moderation/review-cases/{id}", MODERATION, AUTHENTICATED),
+            new GatewayRoute(POST, "/api/v1/moderation/review-cases/{id}/decisions", MODERATION, AUTHENTICATED));
 
     private GatewayRouteCatalog() {
     }

@@ -28,7 +28,7 @@ def main():
         shutil.copyfile(repository / "services" / video.name / template.name, template)
         env = video / ".env"
 
-        for service_name in ("identity-service", "gateway-service"):
+        for service_name in ("identity-service", "gateway-service", "moderation-service"):
             target = root / "services" / service_name
             target.mkdir()
             shutil.copyfile(repository / "services" / service_name / template.name, target / template.name)
@@ -107,7 +107,7 @@ def main():
         assert migrated == [path.read_bytes() for path in old]
         assert env.read_bytes() == updated
         assert hashes() == initial
-        pair = [name + suffix for name in ("video-proof-client", "video-proof-server", "moderation-client")
+        pair = [name + suffix for name in ("video-proof-client", "video-proof-server", "moderation-client", "moderation-server")
                 for suffix in (".crt", "-pkcs8.key")]
         for name in pair:
             (secrets / name).unlink()
@@ -129,6 +129,9 @@ def main():
                            check=True, capture_output=True)
         subprocess.run([openssl, "verify", "-CAfile", str(secrets / "ca.crt"), "-purpose", "sslserver",
                         "-verify_ip", "127.0.0.1", str(secrets / "video-proof-server.crt")],
+                       check=True, capture_output=True)
+        subprocess.run([openssl, "verify", "-CAfile", str(secrets / "ca.crt"), "-purpose", "sslserver",
+                        "-verify_hostname", "localhost", str(secrets / "moderation-server.crt")],
                        check=True, capture_output=True)
         for name in ("challenge", "video-proof", "moderation"):
             cert = secrets / f"{name}-client.crt"

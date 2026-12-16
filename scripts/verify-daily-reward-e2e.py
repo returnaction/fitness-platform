@@ -291,6 +291,7 @@ def main(challenge_suite=None):
                 "COINS_HTTP_BASE_URL": f"http://127.0.0.1:{ports['coins']}",
                 "CHALLENGE_HTTP_BASE_URL": "http://127.0.0.1:1",
                 "VIDEO_PROOF_HTTP_BASE_URL": "http://127.0.0.1:1",
+                "MODERATION_HTTP_BASE_URL": "http://127.0.0.1:1",
                 "EXERCISE_CATALOG_HTTP_BASE_URL": "http://127.0.0.1:1",
                 "GATEWAY_JWKS_URL": f"http://127.0.0.1:{ports['identity']}/.well-known/jwks.json",
                 "GATEWAY_JWT_ISSUER": issuer,

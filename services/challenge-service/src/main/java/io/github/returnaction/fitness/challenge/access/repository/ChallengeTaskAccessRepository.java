@@ -3,6 +3,7 @@ package io.github.returnaction.fitness.challenge.access.repository;
 import io.github.returnaction.fitness.challenge.access.repository.projection.TaskAccessRow;
 import io.github.returnaction.fitness.challenge.program.entity.ChallengeEntity;
 import io.github.returnaction.fitness.challenge.progress.repository.TaskProgressRepository;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.Query;
@@ -15,6 +16,7 @@ public interface ChallengeTaskAccessRepository extends Repository<ChallengeEntit
     /** Учитывает пропуск срока ещё до фиксации выбытия фоновым обработчиком. */
     interface CameraAccess extends TaskAccessRow {
         boolean getMissedPreviousTask();
+        Instant getFirstAppealDecisionAt();
     }
 
     /** Возвращает пустой результат и для отсутствующего задания, и для чужого турнира. */
@@ -25,7 +27,10 @@ public interface ChallengeTaskAccessRepository extends Repository<ChallengeEntit
                programDay.opensAt    as opensAt,
                programDay.deadlineAt as deadlineAt,
         """ + TaskProgressRepository.MISSED_PREVIOUS_TASK + """
-               as missedPreviousTask
+               as missedPreviousTask,
+               (select min(proof.decidedAt)
+        """ + TaskProgressRepository.OPEN_APPEALS + """
+               ) as firstAppealDecisionAt
           from ChallengeParticipantEntity participant
           join participant.challenge challenge
           join challenge.days programDay

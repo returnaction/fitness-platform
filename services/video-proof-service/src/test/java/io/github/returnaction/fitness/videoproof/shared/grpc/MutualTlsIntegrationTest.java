@@ -10,6 +10,10 @@ import static org.mockito.Mockito.when;
 
 import io.github.returnaction.fitness.contracts.challenge.review.admission.v1.CheckReviewAdmissionResponse;
 import io.github.returnaction.fitness.contracts.challenge.review.admission.v1.ReviewAdmissionStatus;
+import io.github.returnaction.fitness.contracts.moderation.playback.access.v1.CheckPlaybackAccessRequest;
+import io.github.returnaction.fitness.contracts.moderation.playback.access.v1.CheckPlaybackAccessResponse;
+import io.github.returnaction.fitness.contracts.moderation.playback.access.v1.ModerationPlaybackAccessGrpc;
+import io.github.returnaction.fitness.contracts.moderation.playback.access.v1.PlaybackDenialCode;
 import io.github.returnaction.fitness.contracts.video.proof.analysis.v1.CountPushUpsRequest;
 import io.github.returnaction.fitness.contracts.video.proof.analysis.v1.CountPushUpsResponse;
 import io.github.returnaction.fitness.contracts.video.proof.analysis.v1.VideoProofAnalysisGrpc;
@@ -17,14 +21,22 @@ import io.github.returnaction.fitness.videoproof.analysis.grpc.VideoProofAnalysi
 import io.github.returnaction.fitness.videoproof.analysis.repository.AnalysisAssetRepository;
 import io.github.returnaction.fitness.videoproof.analysis.repository.projection.AnalysisAssetRow;
 import io.github.returnaction.fitness.videoproof.analysis.workspace.AnalysisWorkspace;
+import io.github.returnaction.fitness.videoproof.playback.client.PlaybackAccessClient;
+import io.github.returnaction.fitness.videoproof.playback.configuration.ModerationGrpcProperties;
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeAccessClient;
+import io.grpc.Context;
 import io.grpc.ManagedChannel;
+import io.grpc.Server;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import io.grpc.netty.shaded.io.grpc.netty.GrpcSslContexts;
 import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder;
+import io.grpc.netty.shaded.io.grpc.netty.NettyServerBuilder;
+import io.grpc.netty.shaded.io.netty.handler.ssl.ClientAuth;
 import io.grpc.netty.shaded.io.netty.handler.ssl.SslContextBuilder;
+import io.grpc.stub.StreamObserver;
 import java.math.BigInteger;
+import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -58,6 +70,77 @@ class MutualTlsIntegrationTest {
 
     private int port;
     private X509Certificate root;
+
+    /** Проверяет обратное направление по mTLS с проверкой имени сервера и ограничением времени. */
+    @Test
+    void checksPlaybackWithVideoProofClientCertificate(@TempDir Path directory) throws Exception {
+        KeyPair ca = keyPair();
+        root = certificate(ca, ca, "CA", null);
+        pem(directory.resolve("ca.pem"), root);
+        KeyPair serverKeys = keyPair();
+        KeyPair clientKeys = keyPair();
+        pem(directory.resolve("client.pem"), certificate(ca, clientKeys, "Video Proof",
+            new GeneralName(GeneralName.uniformResourceIdentifier, "spiffe://fitness.local/video-proof-service")));
+        pem(directory.resolve("client.key"), clientKeys.getPrivate());
+        pem(directory.resolve("server.pem"), certificate(ca, serverKeys, "Moderation",
+            new GeneralName(GeneralName.dNSName, "localhost")));
+        pem(directory.resolve("server.key"), serverKeys.getPrivate());
+        PlaybackStub playback = new PlaybackStub();
+        Server server = NettyServerBuilder.forAddress(new InetSocketAddress("127.0.0.1", 0))
+            .sslContext(GrpcSslContexts.forServer(directory.resolve("server.pem").toFile(),
+                directory.resolve("server.key").toFile()).trustManager(root)
+                .clientAuth(ClientAuth.REQUIRE).build())
+            .addService(playback)
+            .build().start();
+        try {
+            CheckPlaybackAccessRequest request = CheckPlaybackAccessRequest.newBuilder()
+                .setRequestId(UUID.randomUUID().toString()).setSubjectUserId(UUID.randomUUID().toString())
+                .setSessionId(UUID.randomUUID().toString()).setCaseId(UUID.randomUUID().toString())
+                .setAssetId(UUID.randomUUID().toString()).setAssetGeneration(1).build();
+            PlaybackAccessClient wrongHost = client(directory, server.getPort(), "127.0.0.1");
+            try {
+                assertThatThrownBy(() -> wrongHost.check(request, 5000)).isInstanceOf(StatusRuntimeException.class);
+                assertThat(playback.request).isNull();
+            } finally {
+                wrongHost.close();
+            }
+            PlaybackAccessClient client = client(directory, server.getPort(), "localhost");
+            try {
+                assertThat(client.check(request, 5000).getDeny()).isEqualTo(PlaybackDenialCode.CASE_CLOSED);
+                assertThat(playback.request).isEqualTo(request);
+                assertThat(playback.remainingMillis).isBetween(1L, 5000L);
+            } finally {
+                client.close();
+            }
+        } finally {
+            server.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
+        }
+    }
+
+    private static PlaybackAccessClient client(Path directory, int port, String host) throws Exception {
+        return new PlaybackAccessClient(new ModerationGrpcProperties(
+            host,
+            port,
+            directory.resolve("client.pem").toString(),
+            directory.resolve("client.key").toString(),
+            directory.resolve("ca.pem").toString(),
+            5
+        ));
+    }
+
+    private static class PlaybackStub extends ModerationPlaybackAccessGrpc.ModerationPlaybackAccessImplBase {
+        private volatile CheckPlaybackAccessRequest request;
+        private volatile long remainingMillis;
+
+        @Override
+        public void checkPlaybackAccess(CheckPlaybackAccessRequest input,
+                                        StreamObserver<CheckPlaybackAccessResponse> observer) {
+            request = input;
+            remainingMillis = Context.current().getDeadline().timeRemaining(TimeUnit.MILLISECONDS);
+            observer.onNext(CheckPlaybackAccessResponse.newBuilder().setDeny(PlaybackDenialCode.CASE_CLOSED).build());
+            observer.onCompleted();
+        }
+    }
 
     /** Только доверенная Moderation доходит до обработчика, даже если у всех клиентов один CN. */
     @Test

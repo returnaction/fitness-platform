@@ -4,6 +4,7 @@ import static io.github.returnaction.fitness.contracts.challenge.task.access.v1.
 import static io.github.returnaction.fitness.contracts.challenge.task.access.v1.TaskAccessDecision.ALLOWED;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -11,6 +12,8 @@ import com.google.protobuf.util.JsonFormat;
 import com.google.protobuf.util.Timestamps;
 import io.github.returnaction.fitness.challenge.discovery.client.AccountsProfileClient;
 import io.github.returnaction.fitness.challenge.progress.service.TaskProgressService;
+import io.github.returnaction.fitness.challenge.review.client.ModerationDeliveryClient;
+import io.github.returnaction.fitness.challenge.review.scheduler.ReviewDeliveryJob;
 import io.github.returnaction.fitness.challenge.review.service.ReviewAdmissionService;
 import io.github.returnaction.fitness.contracts.challenge.review.admission.v1.ChallengeReviewAdmissionGrpc;
 import io.github.returnaction.fitness.contracts.challenge.review.admission.v1.CheckReviewAdmissionRequest;
@@ -19,14 +22,17 @@ import io.github.returnaction.fitness.contracts.challenge.review.admission.v1.Re
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.BeginProofUploadResponse;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.ProofUploadAuthorization;
 import io.github.returnaction.fitness.contracts.video.review.events.v1.DeliverBatchRequest;
+import io.github.returnaction.fitness.contracts.video.review.events.v1.DeliverBatchResponse;
 import io.github.returnaction.fitness.contracts.video.review.events.v1.DeliveryResult;
 import io.github.returnaction.fitness.contracts.video.review.events.v1.DeliveryStatus;
+import io.github.returnaction.fitness.contracts.video.review.events.v1.ModerationReviewDecided;
 import io.github.returnaction.fitness.contracts.video.review.events.v1.ProofReviewAdmissionRevoked;
 import io.github.returnaction.fitness.contracts.video.review.events.v1.ProofReviewAdmitted;
 import io.github.returnaction.fitness.contracts.video.review.events.v1.ReviewEvent;
 import io.github.returnaction.fitness.contracts.video.review.events.v1.ReviewEventData;
 import io.github.returnaction.fitness.contracts.video.review.events.v1.ReviewTaskSnapshot;
 import io.github.returnaction.fitness.contracts.video.review.events.v1.ReviewTaskTarget;
+import io.github.returnaction.fitness.contracts.video.review.events.v1.ReviewVerdict;
 import io.github.returnaction.fitness.contracts.video.review.events.v1.UploadFailureCode;
 import io.github.returnaction.fitness.contracts.video.review.events.v1.VideoReady;
 import io.github.returnaction.fitness.contracts.video.review.events.v1.VideoReviewEventsGrpc;
@@ -53,10 +59,17 @@ import java.security.KeyPairGenerator;
 import java.security.SecureRandom;
 import java.security.cert.X509Certificate;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.bouncycastle.asn1.x500.X500Name;
 import org.bouncycastle.asn1.x509.BasicConstraints;
@@ -72,10 +85,15 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.scheduling.config.FixedDelayTask;
+import org.springframework.scheduling.config.ScheduledTaskHolder;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
@@ -89,7 +107,10 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /** Проверяет права на реальном gRPC-сервере Challenge с одноразовыми сертификатами. */
 @Testcontainers
-@SpringBootTest
+@SpringBootTest(properties = {
+    "challenge.review-delivery.enabled=true",
+    "challenge.review-delivery.fixed-delay=1h"
+})
 @ActiveProfiles("test")
 @DirtiesContext
 @Sql("/migration/proof-task.sql")
@@ -101,6 +122,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 class MutualTlsIntegrationTest {
 
     private static final String VIDEO_PROOF = "spiffe://fitness.local/video-proof-service";
+    private static final String MODERATION = "spiffe://fitness.local/moderation-service";
 
     @Container
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
@@ -108,6 +130,8 @@ class MutualTlsIntegrationTest {
     @Autowired JdbcClient jdbc;
     @Autowired AppealFixture appealFixture;
     @Autowired TaskProgressService taskProgressService;
+    @Autowired ReviewDeliveryJob reviewDeliveryJob;
+    @MockitoBean ModerationDeliveryClient moderationDeliveryClient;
     @MockitoBean Clock clock;
     @MockitoBean AccountsProfileClient accounts;
     @MockitoBean CoinReservationClient coins;
@@ -403,6 +427,219 @@ class MutualTlsIntegrationTest {
         assertThat(check(waiting.toBuilder().setAdmissionVersion(2).build()).getStatus())
             .isEqualTo(ReviewAdmissionStatus.ACTIVE);
         assertThat(count("challenge_outbox")).isOne();
+    }
+
+    @Test
+    void acceptsDecisionOnlyFromModerationAndSeparatesFailuresInTheSameBatch() throws Exception {
+        ProofUploadAuthorization proof = admitted();
+        ReviewEvent approved = decision(proof, ReviewVerdict.APPROVE);
+        assertThatThrownBy(() -> deliver(ready(proof), approved))
+            .isInstanceOfSatisfying(StatusRuntimeException.class, failure ->
+                assertThat(failure.getStatus().getCode()).isEqualTo(Status.Code.PERMISSION_DENIED));
+        assertThat(count("challenge_inbox")).isOne();
+        asModeratorService();
+        ModerationReviewDecided.Builder decision = approved.getData().getModerationReviewDecided().toBuilder();
+        ReviewEvent unknown = withDecision(approved, decision.clone().setAdmissionId(id()));
+        ReviewEvent stale = withDecision(approved, decision.clone().setAdmissionVersion(2));
+        ReviewEvent wrong = withDecision(approved, decision.clone().setTaskId(id()));
+        ReviewEvent bad = withDecision(approved, decision.clone().setReason("Нарушена техника"));
+        assertThat(deliver(unknown, stale, wrong, bad)).containsExactly(DeliveryStatus.RETRY, DeliveryStatus.ACCEPTED,
+            DeliveryStatus.ACCEPTED, DeliveryStatus.ACCEPTED);
+        assertThat(progress(proof)).isEqualTo("UNDER_REVIEW/ACTIVE");
+        assertThat(deliver(unknown, approved)).containsExactly(DeliveryStatus.RETRY, DeliveryStatus.ACCEPTED);
+        assertThat(deliver(approved, approved.toBuilder().setEventId(id()).build())).containsOnly(DeliveryStatus.ACCEPTED);
+        assertThat(progress(proof)).isEqualTo("COMPLETED/ACTIVE");
+        assertThat(check(checkRequest(proof)).getStatus()).isEqualTo(ReviewAdmissionStatus.INACTIVE);
+        assertThat(jdbc.sql("SELECT decision_id::text FROM challenge_proof_authorizations")
+            .query(String.class).single()).isEqualTo(decision.getDecisionId());
+        assertThat(jdbc.sql("SELECT count(*) FROM challenge_inbox WHERE consumer LIKE 'quarantine:%'")
+            .query(Integer.class).single()).isEqualTo(2);
+    }
+
+    @Test
+    void expiresExactlyAtTwentyFourHoursFromDecisionEvenAfterLostReplyAndDelayedRedelivery() throws Exception {
+        ProofUploadAuthorization proof = admitted();
+        asModeratorService();
+        Instant decidedAt = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        ReviewEvent technique = decision(proof, ReviewVerdict.DISAPPROVE_TECHNIQUE);
+        Instant expires = decidedAt.plus(Duration.ofHours(24));
+        when(clock.instant()).thenReturn(expires.minusNanos(1));
+        assertThat(deliver(technique)).containsExactly(DeliveryStatus.ACCEPTED);
+        assertThat(deliver(technique, technique.toBuilder().setEventId(id()).build()))
+            .containsOnly(DeliveryStatus.ACCEPTED);
+        taskProgressService.expireMissedTasks();
+        assertThat(progress(proof)).isEqualTo("AWAITING_APPEAL/AWAITING_DECISION");
+        when(clock.instant()).thenReturn(expires);
+        taskProgressService.expireMissedTasks();
+        assertThat(deliver(technique)).containsExactly(DeliveryStatus.ACCEPTED);
+        assertThat(progress(proof)).isEqualTo("FAILED/ELIMINATED");
+    }
+
+    @Test
+    void expiredAppealClosesSameDayAdmissionEvenBeforeScheduledElimination() throws Exception {
+        ChallengeTaskAccessServiceBlockingStub client = connect("localhost", ca, VIDEO_PROOF);
+        ProofUploadAuthorization first = client.beginProofUpload(upload).getAuthorization();
+        ProofUploadAuthorization second = client.beginProofUpload(anotherTask()).getAuthorization();
+        assertThat(deliver(ready(first), ready(second))).containsOnly(DeliveryStatus.ACCEPTED);
+        asModeratorService();
+        Instant expires = clock.instant().truncatedTo(ChronoUnit.MICROS).plus(Duration.ofHours(24));
+        assertThat(deliver(decision(first, ReviewVerdict.DISAPPROVE_TECHNIQUE))).containsExactly(DeliveryStatus.ACCEPTED);
+        CheckReviewAdmissionRequest request = checkRequest(second);
+        when(clock.instant()).thenReturn(expires.minusNanos(1));
+        assertThat(check(request).getStatus()).isEqualTo(ReviewAdmissionStatus.ACTIVE);
+        ReviewEvent approve = decision(second, ReviewVerdict.APPROVE);
+        when(clock.instant()).thenReturn(expires);
+        assertThat(check(request).getStatus()).isEqualTo(ReviewAdmissionStatus.INACTIVE);
+        assertThat(deliver(approve)).containsExactly(DeliveryStatus.ACCEPTED);
+        assertThat(progress(second)).isEqualTo("UNDER_REVIEW/AWAITING_DECISION");
+        assertThat(jdbc.sql("SELECT count(decision_id) FROM challenge_proof_authorizations")
+            .query(Integer.class).single()).isOne();
+        taskProgressService.expireMissedTasks();
+        assertThat(progress(first)).isEqualTo("FAILED/ELIMINATED");
+        assertThat(check(request).getAdmissionVersion()).isEqualTo(2);
+    }
+
+    @Test
+    void neverGrantsAppealOnFirstDeliveryAtTheDeadline() throws Exception {
+        ProofUploadAuthorization proof = admitted();
+        asModeratorService();
+        ReviewEvent technique = decision(proof, ReviewVerdict.DISAPPROVE_TECHNIQUE);
+        Instant expires = clock.instant().truncatedTo(ChronoUnit.MICROS).plus(Duration.ofHours(24));
+        when(clock.instant()).thenReturn(expires);
+        assertThat(deliver(technique)).containsExactly(DeliveryStatus.ACCEPTED);
+        assertThat(progress(proof)).isEqualTo("FAILED/ELIMINATED");
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ReviewVerdict.class, names = {
+        "DISAPPROVE_WRONG_EXERCISE_OR_REPS", "REJECT_UNSUITABLE_CONTENT"
+    })
+    void finalFailureCancelsAnotherAppealInTheSameDayAndRollsBackOnFailure(ReviewVerdict verdict) throws Exception {
+        ChallengeTaskAccessServiceBlockingStub client = connect("localhost", ca, VIDEO_PROOF);
+        ProofUploadAuthorization first = client.beginProofUpload(upload).getAuthorization();
+        ProofUploadAuthorization second = client.beginProofUpload(anotherTask()).getAuthorization();
+        assertThat(deliver(ready(first), ready(second))).containsOnly(DeliveryStatus.ACCEPTED);
+        asModeratorService();
+        assertThat(deliver(decision(first, ReviewVerdict.DISAPPROVE_TECHNIQUE))).containsExactly(DeliveryStatus.ACCEPTED);
+        assertThat(progress(first)).isEqualTo("AWAITING_APPEAL/AWAITING_DECISION");
+        assertThat(progress(second)).isEqualTo("UNDER_REVIEW/AWAITING_DECISION");
+        ReviewEvent failure = decision(second, verdict);
+        jdbc.sql("ALTER TABLE challenge_participants ADD CONSTRAINT test_active CHECK (status <> 'ELIMINATED')").update();
+        try {
+            assertThat(deliver(failure)).containsExactly(DeliveryStatus.RETRY);
+            assertThat(progress(first)).isEqualTo("AWAITING_APPEAL/AWAITING_DECISION");
+            assertThat(progress(second)).isEqualTo("UNDER_REVIEW/AWAITING_DECISION");
+            assertThat(count("challenge_inbox")).isEqualTo(3);
+            assertThat(jdbc.sql("SELECT count(decision_id) FROM challenge_proof_authorizations")
+                .query(Integer.class).single()).isOne();
+        } finally {
+            jdbc.sql("ALTER TABLE challenge_participants DROP CONSTRAINT test_active").update();
+        }
+        assertThat(deliver(failure)).containsExactly(DeliveryStatus.ACCEPTED);
+        assertThat(progress(first)).isEqualTo("FAILED/ELIMINATED");
+        assertThat(progress(second)).isEqualTo("FAILED/ELIMINATED");
+        assertThat(jdbc.sql("SELECT reason FROM challenge_proof_authorizations WHERE verdict = ?")
+            .param(verdict.name()).query(String.class).single())
+            .isEqualTo(failure.getData().getModerationReviewDecided().getReason());
+    }
+
+    @Test
+    void concurrentSuccessCannotUndoFinalFailureAndRevocation() throws Exception {
+        ChallengeTaskAccessServiceBlockingStub client = connect("localhost", ca, VIDEO_PROOF);
+        ProofUploadAuthorization first = client.beginProofUpload(upload).getAuthorization();
+        ProofUploadAuthorization second = client.beginProofUpload(anotherTask()).getAuthorization();
+        assertThat(deliver(ready(first), ready(second))).containsOnly(DeliveryStatus.ACCEPTED);
+        asModeratorService();
+        ReviewEvent approve = decision(first, ReviewVerdict.APPROVE);
+        ReviewEvent reject = decision(second, ReviewVerdict.REJECT_UNSUITABLE_CONTENT);
+        CyclicBarrier start = new CyclicBarrier(2);
+        try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            Future<List<DeliveryStatus>> result = pool.submit(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                return deliver(approve);
+            });
+            start.await(5, TimeUnit.SECONDS);
+            assertThat(deliver(reject)).containsExactly(DeliveryStatus.ACCEPTED);
+            assertThat(result.get(10, TimeUnit.SECONDS)).containsExactly(DeliveryStatus.ACCEPTED);
+        }
+        assertThat(progress(second)).isEqualTo("FAILED/ELIMINATED");
+        assertThat(progress(first)).isIn("UNDER_REVIEW/ELIMINATED", "COMPLETED/ELIMINATED");
+        assertThat(deliver(approve.toBuilder().setEventId(id()).build())).containsExactly(DeliveryStatus.ACCEPTED);
+        assertThat(progress(second)).isEqualTo("FAILED/ELIMINATED");
+    }
+
+    @Test
+    void deliversOneAtATimeSkipsRetryAndResendsOnlyUnacknowledged(@Autowired ScheduledTaskHolder tasks)
+        throws Exception {
+        String method = ReviewDeliveryJob.class.getName() + ".deliver";
+        assertThat(tasks.getScheduledTasks()).filteredOn(task -> method.equals(task.toString()))
+            .singleElement().satisfies(task -> {
+                FixedDelayTask delay = (FixedDelayTask) task.getTask();
+                assertThat(delay.getInitialDelayDuration()).isEqualTo(Duration.ZERO);
+                assertThat(delay.getIntervalDuration()).isEqualTo(Duration.ofHours(1));
+            });
+        ChallengeTaskAccessServiceBlockingStub client = connect("localhost", ca, VIDEO_PROOF);
+        ProofUploadAuthorization first = client.beginProofUpload(upload).getAuthorization();
+        ProofUploadAuthorization second = client.beginProofUpload(anotherTask()).getAuthorization();
+        assertThat(deliver(ready(first), ready(second))).containsOnly(DeliveryStatus.ACCEPTED);
+        List<String> expected = jdbc.sql("SELECT event_id::text FROM challenge_outbox ORDER BY created_at, event_id")
+            .query(String.class).list();
+        List<ReviewEvent> sent = new ArrayList<>();
+        when(moderationDeliveryClient.deliver(any())).thenAnswer(call -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            DeliverBatchRequest request = call.getArgument(0);
+            assertThat(request.getEventsCount()).isOne();
+            ReviewEvent event = request.getEvents(0);
+            sent.add(event);
+            if (sent.size() == 3) {
+                throw Status.DEADLINE_EXCEEDED.asRuntimeException();
+            }
+            DeliveryStatus status = sent.size() == 1 ? DeliveryStatus.RETRY : DeliveryStatus.ACCEPTED;
+            return DeliverBatchResponse.newBuilder().addResults(DeliveryResult.newBuilder()
+                .setEventId(event.getEventId()).setStatus(status)).build();
+        });
+        reviewDeliveryJob.deliver();
+        assertThat(sent).extracting(ReviewEvent::getEventId).containsExactlyElementsOf(expected);
+        assertThat(sent.getFirst().getProducer()).isEqualTo("challenge");
+        assertThat(sent.getFirst().getData().getProofReviewAdmitted().getTaskSnapshot().getExerciseId()).isEqualTo(2);
+        reviewDeliveryJob.deliver();
+        reviewDeliveryJob.deliver();
+        reviewDeliveryJob.deliver();
+        assertThat(sent).containsExactly(sent.getFirst(), sent.get(1), sent.getFirst(), sent.getFirst());
+        assertThat(jdbc.sql("SELECT count(published_at) FROM challenge_outbox").query(Integer.class).single())
+            .isEqualTo(2);
+    }
+
+    private ProofUploadAuthorization admitted() throws Exception {
+        ProofUploadAuthorization proof = connect("localhost", ca, VIDEO_PROOF).beginProofUpload(upload).getAuthorization();
+        assertThat(deliver(ready(proof))).containsExactly(DeliveryStatus.ACCEPTED);
+        return proof;
+    }
+
+    private void asModeratorService() throws Exception {
+        channel.shutdownNow();
+        connect("localhost", ca, MODERATION);
+    }
+
+    private static ReviewEvent withDecision(ReviewEvent source, ModerationReviewDecided.Builder decision) {
+        return source.toBuilder().setEventId(id())
+            .setData(ReviewEventData.newBuilder().setModerationReviewDecided(decision)).build();
+    }
+
+    private ReviewEvent decision(ProofUploadAuthorization proof, ReviewVerdict verdict) {
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        ModerationReviewDecided.Builder decision = ModerationReviewDecided.newBuilder()
+            .setDecisionId(id()).setCaseId(id()).setSubmissionId(proof.getSubmissionId()).setTaskId(proof.getTaskId())
+            .setAdmissionId(checkRequest(proof).getAdmissionId()).setAdmissionVersion(1)
+            .setVerdict(verdict).setDecidedAt(Timestamps.fromMicros(ChronoUnit.MICROS.between(Instant.EPOCH, now)));
+        switch (verdict) {
+            case REJECT_UNSUITABLE_CONTENT -> decision.setReason("Неподходящее видео");
+            case DISAPPROVE_WRONG_EXERCISE_OR_REPS -> decision.setReason("Мало повторений");
+            case DISAPPROVE_TECHNIQUE -> decision.setReason("Нарушена техника");
+            case APPROVE -> { }
+            default -> throw new IllegalArgumentException();
+        }
+        return withDecision(event(proof, "moderation.review_decided").setProducer("moderation").build(), decision);
     }
 
     /** Моделирует только границы появления и завершения апелляции вне реализации T003. */

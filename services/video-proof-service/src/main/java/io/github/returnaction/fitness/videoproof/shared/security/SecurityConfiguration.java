@@ -64,6 +64,8 @@ public class SecurityConfiguration {
                 .requestMatchers(HttpMethod.POST, "/api/v1/video-proof/submissions/{submissionId}/upload-urls").authenticated()
                 .requestMatchers(HttpMethod.POST, "/api/v1/video-proof/submissions/{submissionId}/confirm-parts").authenticated()
                 .requestMatchers(HttpMethod.GET, "/api/v1/video-proof/submissions/{submissionId}").authenticated()
+                .requestMatchers(HttpMethod.GET, "/api/v1/video-proof/assets/{assetId}/playback")
+                    .hasAuthority("MODERATOR")
                 .anyRequest().denyAll()
             )
             .build();

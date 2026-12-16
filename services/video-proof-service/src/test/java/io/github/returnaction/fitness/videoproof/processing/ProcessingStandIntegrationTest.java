@@ -5,6 +5,7 @@ import static io.github.returnaction.fitness.videoproof.processing.service.Proce
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import io.github.returnaction.fitness.videoproof.playback.client.PlaybackAccessClient;
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeAccessClient;
 import io.github.returnaction.fitness.videoproof.processing.scheduler.ProcessingScheduler;
 import io.github.returnaction.fitness.videoproof.processing.service.ProcessingClaim;
@@ -38,6 +39,7 @@ import tools.jackson.databind.json.JsonMapper;
 @Testcontainers
 @ActiveProfiles("test")
 @MockitoBean(types = {TaskScheduler.class, ChallengeAccessClient.class})
+@MockitoBean(types = PlaybackAccessClient.class)
 @SpringBootTest
 class ProcessingStandIntegrationTest {
     private static final String PASSWORD = UUID.randomUUID().toString();

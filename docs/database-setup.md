@@ -804,6 +804,17 @@ ORDER BY dateexecuted;
 После повторного запуска в истории должно остаться по одной записи
 `001-create-video-proof` и `002-video-processing`.
 
+## Moderation Service
+
+Для [Moderation](../services/moderation-service/README.md) нужны отдельная база `fitness_moderation` и роль `fitness_moderation_app`. HTTP использует порт 8085.
+
+1. В DBeaver создайте роль `fitness_moderation_app` с LOGIN и отдельным паролем, без административных прав.
+2. Создайте базу `fitness_moderation` с владельцем `fitness_moderation_app` и кодировкой UTF8.
+3. Выполните `REVOKE ALL ON DATABASE fitness_moderation FROM PUBLIC`. Подключитесь к этой базе. Выполните `REVOKE ALL ON SCHEMA public FROM PUBLIC` и `GRANT USAGE, CREATE ON SCHEMA public TO fitness_moderation_app`.
+4. Укажите параметры подключения и пароль роли в локальном `services/moderation-service/.env` по [шаблону](../services/moderation-service/.env.example).
+5. Проверьте подключение этой ролью. Запрос `SELECT current_database(), current_user, has_schema_privilege('public','CREATE')` должен вернуть имя базы, имя роли и true.
+6. Первый запуск применяет [миграцию](../services/moderation-service/src/main/resources/db/changelog/changes/001-moderation.sql). Проверьте одну запись `001-moderation` в `databasechangelog` и семь таблиц с префиксом `moderation_`.
+
 ## Правило для следующих сервисов
 
 Каждый сервис получает собственные базу и роль. Схема каждой базы создаётся

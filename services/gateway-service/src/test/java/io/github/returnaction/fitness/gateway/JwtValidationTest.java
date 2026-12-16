@@ -41,6 +41,7 @@ import com.nimbusds.jose.crypto.MACSigner;
 import com.nimbusds.jose.jwk.Curve;
 import com.nimbusds.jose.jwk.ECKey;
 import com.nimbusds.jose.jwk.gen.ECKeyGenerator;
+import io.github.returnaction.fitness.gateway.routing.GatewayRoute;
 import io.github.returnaction.fitness.gateway.routing.GatewayRouteCatalog;
 import io.github.returnaction.fitness.gateway.routing.RouteAccess;
 import io.github.returnaction.fitness.gateway.security.jwks.JwksInitializer;
@@ -78,6 +79,7 @@ class JwtValidationTest {
     private static final TestUpstream COINS = new TestUpstream();
     private static final TestUpstream CHALLENGE = new TestUpstream();
     private static final TestUpstream VIDEO_PROOF = new TestUpstream();
+    private static final TestUpstream MODERATION = new TestUpstream();
     private static final TestUpstream EXERCISE_CATALOG = new TestUpstream();
 
     @DynamicPropertySource
@@ -87,6 +89,7 @@ class JwtValidationTest {
         registry.add("gateway.upstreams.services.COINS.base-url", COINS::baseUrl);
         registry.add("gateway.upstreams.services.CHALLENGE.base-url", CHALLENGE::baseUrl);
         registry.add("gateway.upstreams.services.VIDEO_PROOF.base-url", VIDEO_PROOF::baseUrl);
+        registry.add("gateway.upstreams.services.MODERATION.base-url", MODERATION::baseUrl);
         registry.add("gateway.upstreams.services.EXERCISE_CATALOG.base-url", EXERCISE_CATALOG::baseUrl);
     }
 
@@ -97,6 +100,7 @@ class JwtValidationTest {
         COINS.close();
         CHALLENGE.close();
         VIDEO_PROOF.close();
+        MODERATION.close();
         EXERCISE_CATALOG.close();
     }
 
@@ -131,6 +135,7 @@ class JwtValidationTest {
         COINS.calls.set(0);
         CHALLENGE.calls.set(0);
         VIDEO_PROOF.calls.set(0);
+        MODERATION.calls.set(0);
         VIDEO_PROOF.status.set(200);
         VIDEO_PROOF.responseBody.set("{\"result\":\"unchanged\"}");
         EXERCISE_CATALOG.calls.set(0);
@@ -325,6 +330,11 @@ class JwtValidationTest {
             for (var route : GatewayRouteCatalog.routes()) {
                 String routeId = UUID.randomUUID().toString();
                 String path = route.path().replaceAll("\\{[a-zA-Z]+}", routeId);
+                if (path.endsWith("/playback")) {
+                    path += "?caseId=" + UUID.randomUUID();
+                } else if (path.equals("/api/v1/moderation/review-cases")) {
+                    path += "?limit=1&cursor=opaque_page_2";
+                }
                 boolean accountsRoute = route.path().equals("/api/v1/accounts/me");
                 var target = switch (route.upstream()) {
                     case IDENTITY -> UPSTREAM;
@@ -332,6 +342,7 @@ class JwtValidationTest {
                     case COINS -> COINS;
                     case CHALLENGE -> CHALLENGE;
                     case VIDEO_PROOF -> VIDEO_PROOF;
+                    case MODERATION -> MODERATION;
                     case EXERCISE_CATALOG -> EXERCISE_CATALOG;
                 };
                 var other = accountsRoute ? UPSTREAM : ACCOUNTS;
@@ -373,7 +384,7 @@ class JwtValidationTest {
                 assertThat(received.header("Content-Type")).isEqualTo("application/json");
                 assertThat(received.header("Accept")).isEqualTo("application/json");
                 assertThat(received.header("Idempotency-Key")).isEqualTo(idempotencyKey);
-                if (target != VIDEO_PROOF) {
+                if (target != VIDEO_PROOF || path.contains("/playback?")) {
                     assertAbsentHeaders(received, "X-Device-Id", "X-Device-Signature");
                 }
                 assertAuthorization(received, route.access() == RouteAccess.PUBLIC ? null : "Bearer " + token);
@@ -390,9 +401,38 @@ class JwtValidationTest {
         assertThat(COINS.calls.get()).isEqualTo(3);
         assertThat(EXERCISE_CATALOG.calls.get()).isEqualTo(1);
         assertThat(CHALLENGE.calls.get()).isEqualTo(7);
-        assertThat(VIDEO_PROOF.calls.get()).isEqualTo(14);
-        verify(sessions, times(28)).isActive(ArgumentMatchers.any(), ArgumentMatchers.any(),
+        assertThat(VIDEO_PROOF.calls.get()).isEqualTo(15);
+        assertThat(MODERATION.calls.get()).isEqualTo(3);
+        verify(sessions, times(32)).isActive(ArgumentMatchers.any(), ArgumentMatchers.any(),
                 ArgumentMatchers.any(), ArgumentMatchers.any());
+    }
+
+    @Test
+    void inactiveModeratorSessionCannotReadOrDecide() throws Exception {
+        Map<String, Object> moderator = claims();
+        moderator.put("roles", List.of("MODERATOR"));
+        String token = sign(moderator);
+        when(sessions.isActive(ArgumentMatchers.any(), ArgumentMatchers.any(), ArgumentMatchers.any(),
+                ArgumentMatchers.any())).thenReturn(false);
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            for (GatewayRoute route : GatewayRouteCatalog.routes()) {
+                if (!route.path().contains("/moderation/") && !route.path().endsWith("/playback")) {
+                    continue;
+                }
+                String path = route.path().replaceAll("\\{[a-zA-Z]+}", UUID.randomUUID().toString());
+                if (path.endsWith("/playback")) {
+                    path += "?caseId=" + UUID.randomUUID();
+                }
+                HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                        .header("Authorization", "Bearer " + token)
+                        .method(route.method().name(), HttpRequest.BodyPublishers.noBody()).build();
+                assertThat(client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(401);
+            }
+        }
+        verify(sessions, times(4)).isActive(ArgumentMatchers.any(), ArgumentMatchers.any(),
+                ArgumentMatchers.any(), ArgumentMatchers.any());
+        assertThat(MODERATION.calls.get()).isZero();
+        assertThat(VIDEO_PROOF.calls.get()).isZero();
     }
 
     /** Исключает значения заголовков из отчёта об ошибке. */

@@ -52,6 +52,7 @@ def start_services(container, directory, ports, environment, gateway_env, *, res
                 "CHALLENGE_REFUND_CRON": refund_cron,
                 "CHALLENGE_START_CRON": start_cron,
                 "CHALLENGE_TASK_DEADLINE_CRON": "-",
+                "CHALLENGE_REVIEWDELIVERY_ENABLED": "false",
                 "CHALLENGE_REFUND_BATCH_SIZE": "5",
                 "CHALLENGE_COINS_GRPC_TRUST_CERTIFICATE": str(directory / "ca.crt"),
                 "CHALLENGE_COINS_GRPC_CERTIFICATE": str(directory / "challenge.crt"),

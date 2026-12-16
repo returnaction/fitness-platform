@@ -28,6 +28,7 @@ import io.github.returnaction.fitness.contracts.challenge.task.access.v1.BeginPr
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.ProofTaskSnapshot;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.ProofTaskTarget;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.ProofUploadAuthorization;
+import io.github.returnaction.fitness.videoproof.playback.client.PlaybackAccessClient;
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeAccessClient;
 import io.github.returnaction.fitness.videoproof.submission.configuration.AuthorizationRecoveryProperties;
 import io.github.returnaction.fitness.videoproof.submission.scheduler.UploadAuthorizationRecoveryJob;
@@ -91,6 +92,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @ActiveProfiles("test")
 @MockitoBean(types = TaskScheduler.class)
 @Import(ProofUploadAuthorizationIntegrationTest.AttemptLock.class)
+@MockitoBean(types = PlaybackAccessClient.class)
 @SpringBootTest
 class ProofUploadAuthorizationIntegrationTest {
     private static final Instant SEALED_AT = Instant.parse("2026-12-13T16:04:58Z");

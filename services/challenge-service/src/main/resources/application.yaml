@@ -61,6 +61,14 @@ challenge:
     trust-certificate: ${CHALLENGE_ACCOUNTS_GRPC_TRUST_CERTIFICATE}
     deadline-seconds: ${CHALLENGE_ACCOUNTS_GRPC_DEADLINE_SECONDS}
 
+  moderation-grpc:
+    host: ${CHALLENGE_MODERATION_GRPC_HOST}
+    port: ${CHALLENGE_MODERATION_GRPC_PORT}
+    certificate: ${CHALLENGE_MODERATION_GRPC_CERTIFICATE}
+    private-key: ${CHALLENGE_MODERATION_GRPC_PRIVATE_KEY}
+    trust-certificate: ${CHALLENGE_MODERATION_GRPC_TRUST_CERTIFICATE}
+    deadline-seconds: ${CHALLENGE_MODERATION_GRPC_DEADLINE_SECONDS}
+
   catalog:
     base-url: ${CHALLENGE_CATALOG_BASE_URL}
   resume-pending-operations:
@@ -72,3 +80,5 @@ challenge:
     cron: ${CHALLENGE_START_CRON}
   task-deadline:
     cron: ${CHALLENGE_TASK_DEADLINE_CRON}
+  review-delivery:
+    fixed-delay: ${CHALLENGE_REVIEW_DELIVERY_FIXED_DELAY}

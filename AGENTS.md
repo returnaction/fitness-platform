@@ -85,7 +85,9 @@ defines the HTTP and gRPC contracts. [T003](specs/032-video-review/T003-verifica
 delivers Video Proof events to Challenge and records admissions and revocations
 in its Outbox. [T004](specs/032-video-review/T004-verification.md)
 adds CountPushUps over mTLS and the optional local analysis worker in Video Proof.
-Moderation consumes admissions and handles retries in T005.
+[T005](specs/032-video-review/T005-verification.md) adds the moderation queue,
+authorized playback and moderator decisions. Challenge applies the verdict
+and enforces the appeal deadline. The Flutter screen belongs to T006.
 AI is optional. Only the moderator decides whether the participant completed the task.
 
 ### Previous specifications

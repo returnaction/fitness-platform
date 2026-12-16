@@ -104,6 +104,14 @@ video-proof:
     trust-certificate: ${VIDEO_PROOF_CHALLENGE_GRPC_TRUST_CERTIFICATE}
     deadline-seconds: ${VIDEO_PROOF_CHALLENGE_GRPC_DEADLINE_SECONDS}
 
+  moderation-grpc:
+    host: ${VIDEO_PROOF_MODERATION_GRPC_HOST}
+    port: ${VIDEO_PROOF_MODERATION_GRPC_PORT}
+    certificate: ${VIDEO_PROOF_MODERATION_GRPC_CERTIFICATE}
+    private-key: ${VIDEO_PROOF_MODERATION_GRPC_PRIVATE_KEY}
+    trust-certificate: ${VIDEO_PROOF_MODERATION_GRPC_TRUST_CERTIFICATE}
+    deadline-seconds: ${VIDEO_PROOF_MODERATION_GRPC_DEADLINE_SECONDS}
+
   challenge:
     authorization-recovery:
       fixed-delay: ${VIDEO_PROOF_AUTHORIZATION_RECOVERY_FIXED_DELAY}

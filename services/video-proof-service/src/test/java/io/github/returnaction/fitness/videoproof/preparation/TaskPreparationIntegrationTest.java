@@ -20,6 +20,7 @@ import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.CheckTaskAccessResponse;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.TaskAccessDecision;
+import io.github.returnaction.fitness.videoproof.playback.client.PlaybackAccessClient;
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeAccessClient;
 import io.github.returnaction.fitness.videoproof.processing.service.ProcessingJobCreation;
 import io.github.returnaction.fitness.videoproof.review.service.ReviewOutbox;
@@ -65,6 +66,7 @@ import tools.jackson.databind.node.ObjectNode;
 @Testcontainers
 @ActiveProfiles("test")
 @MockitoBean(types = TaskScheduler.class)
+@MockitoBean(types = PlaybackAccessClient.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = "video-proof.max-duration-seconds=420")
 class TaskPreparationIntegrationTest {

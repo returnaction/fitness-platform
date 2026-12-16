@@ -1,6 +1,7 @@
 package io.github.returnaction.fitness.challenge.review.service;
 
 import io.github.returnaction.fitness.challenge.progress.service.TaskProgressService;
+import io.github.returnaction.fitness.challenge.review.dto.ReviewDecision;
 import io.github.returnaction.fitness.challenge.review.dto.VideoFact;
 import io.github.returnaction.fitness.challenge.review.repository.ReviewAdmissionRepository;
 import io.github.returnaction.fitness.challenge.review.repository.VideoInboxRepository;
@@ -9,8 +10,8 @@ import io.github.returnaction.fitness.contracts.video.review.events.v1.ReviewEve
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.HexFormat;
-import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -24,7 +25,6 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class VideoEventService {
 
-    private static final String CONSUMER = "challenge.video";
     private final VideoInboxRepository videoInboxRepo;
     private final ReviewAdmissionRepository reviewAdmissionRepo;
     private final TaskProgressService taskProgressService;
@@ -34,21 +34,45 @@ public class VideoEventService {
     /** Точный повтор ничего не меняет. Сбой до commit позволяет повторить только эту запись пачки. */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public void accept(ReviewEvent event) {
+        boolean decision = event.getData().hasModerationReviewDecided();
+        String consumer = decision ? "challenge.moderation" : "challenge.video";
         UUID eventId = UUID.fromString(event.getEventId());
         byte[] digest = digest(event);
-        if (videoInboxRepo.record(CONSUMER, eventId, digest, clock.instant()) == 0) {
-            if (!videoInboxRepo.matches(CONSUMER, eventId, digest)) {
+        if (videoInboxRepo.record(consumer, eventId, digest, clock.instant()) == 0) {
+            if (!videoInboxRepo.matches(consumer, eventId, digest)) {
                 quarantine(eventId, digest, "ID_CONFLICT");
             }
             return;
         }
 
-        Optional<VideoFact> fact = VideoFact.read(event);
-        if (fact.isEmpty()) {
-            quarantine(eventId, digest, "INVALID_EVENT");
-            return;
+        if (decision) {
+            ReviewDecision.read(event).ifPresentOrElse(
+                result -> applyDecision(result, eventId, digest),
+                () -> quarantine(eventId, digest, "INVALID_EVENT"));
+        } else {
+            VideoFact.read(event).ifPresentOrElse(
+                fact -> apply(fact, eventId, digest),
+                () -> quarantine(eventId, digest, "INVALID_EVENT"));
         }
-        apply(fact.get(), eventId, digest);
+    }
+
+    /** После отзыва подтверждает устаревшее событие без изменения итогов или продления права. */
+    private void applyDecision(ReviewDecision decision, UUID eventId, byte[] digest) {
+        UUID participantId = reviewAdmissionRepo.lockParticipantByAdmission(decision.admissionId())
+            .orElseThrow(() -> new IllegalStateException("Missing review admission"));
+        ReviewCandidate row = reviewAdmissionRepo.findAdmission(decision.admissionId()).orElseThrow();
+        Instant now = clock.instant();
+        if (!row.getSubmissionId().equals(decision.submissionId()) || !row.getTaskId().equals(decision.taskId())) {
+            quarantine(eventId, digest, "BINDING_MISMATCH");
+        } else if (ReviewAdmissionService.current(row, decision.admissionVersion(), now)
+            && !ReviewAdmissionService.hasExpiredTask(row, now)) {
+            if (reviewAdmissionRepo.recordDecision(row.getId(), decision.decisionId(), decision.verdict().name(),
+                decision.reason(), decision.decidedAt()) == 0) {
+                quarantine(eventId, digest, "DECISION_CONFLICT");
+                return;
+            }
+            taskProgressService.applyDecision(participantId, decision, now);
+        }
     }
 
     /** Сверяет разрешение после блокировки. При отсутствии зависимости откатывает Inbox для повтора. */

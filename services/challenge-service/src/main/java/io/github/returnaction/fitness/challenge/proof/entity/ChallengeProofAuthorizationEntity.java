@@ -46,6 +46,9 @@ public class ChallengeProofAuthorizationEntity {
     @Column(name = "upload_deadline_at", nullable = false, updatable = false)
     private Instant uploadDeadlineAt;
 
+    @Column(name = "decided_at", insertable = false, updatable = false)
+    private Instant decidedAt;
+
     /** Отсчитывает дополнительный час от срока задания независимо от момента выдачи. */
     public ChallengeProofAuthorizationEntity(UUID operationId, UUID submissionId, UUID participantId,
                                              UUID taskId, Instant uploadStartedAt, Instant taskDeadlineAt) {

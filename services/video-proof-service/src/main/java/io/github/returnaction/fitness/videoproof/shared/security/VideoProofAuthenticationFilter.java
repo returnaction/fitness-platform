@@ -1,5 +1,6 @@
 package io.github.returnaction.fitness.videoproof.shared.security;
 
+import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -14,6 +15,7 @@ import org.jspecify.annotations.NonNull;
 import org.springframework.http.HttpHeaders;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -81,7 +83,8 @@ final class VideoProofAuthenticationFilter extends OncePerRequestFilter {
         }
 
         String token = authorization.substring(7);
-        String subject = SignedJWT.parse(token).getJWTClaimsSet().getSubject();
+        JWTClaimsSet claims = SignedJWT.parse(token).getJWTClaimsSet();
+        String subject = claims.getSubject();
         if (subject == null) {
             throw new BadCredentialsException(INVALID_CONTEXT);
         }
@@ -91,6 +94,18 @@ final class VideoProofAuthenticationFilter extends OncePerRequestFilter {
             throw new BadCredentialsException(INVALID_CONTEXT);
         }
 
-        return new UsernamePasswordAuthenticationToken(userId, null, List.of());
+        List<String> roles = claims.getStringListClaim("roles");
+        if (roles == null || !roles.contains("MODERATOR")) {
+            return new UsernamePasswordAuthenticationToken(userId, null, List.of());
+        }
+        String session = claims.getStringClaim("sid");
+        if (session == null) {
+            throw new BadCredentialsException(INVALID_CONTEXT);
+        }
+        UsernamePasswordAuthenticationToken moderator = new UsernamePasswordAuthenticationToken(
+            userId, null, List.of(new SimpleGrantedAuthority("MODERATOR"))
+        );
+        moderator.setDetails(UUID.fromString(session));
+        return moderator;
     }
 }

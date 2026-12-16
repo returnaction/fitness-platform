@@ -19,6 +19,7 @@ import com.nimbusds.jose.jwk.Curve;
 import com.nimbusds.jose.jwk.gen.ECKeyGenerator;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
+import io.github.returnaction.fitness.videoproof.playback.client.PlaybackAccessClient;
 import io.github.returnaction.fitness.videoproof.preparation.client.ChallengeAccessClient;
 import io.github.returnaction.fitness.videoproof.processing.service.ProcessingJobCreation;
 import io.github.returnaction.fitness.videoproof.upload.repository.projection.VerificationClaim;
@@ -100,6 +101,7 @@ import tools.jackson.databind.ObjectMapper;
 @ActiveProfiles("test")
 @MockitoBean(types = TaskScheduler.class)
 @Import(UploadUrlIntegrationTest.ParallelOperation.class)
+@MockitoBean(types = PlaybackAccessClient.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class UploadUrlIntegrationTest {
     private static final Instant NOW = Instant.parse("2026-12-13T16:05:00Z");

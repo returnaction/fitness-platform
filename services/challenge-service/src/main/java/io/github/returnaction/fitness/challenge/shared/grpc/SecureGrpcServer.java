@@ -1,5 +1,8 @@
 package io.github.returnaction.fitness.challenge.shared.grpc;
 
+import static io.github.returnaction.fitness.challenge.shared.grpc.ServiceAuthorizationInterceptor.MODERATION;
+import static io.github.returnaction.fitness.challenge.shared.grpc.ServiceAuthorizationInterceptor.VIDEO_PROOF;
+
 import io.github.returnaction.fitness.challenge.access.grpc.ChallengeTaskAccessGrpcService;
 import io.github.returnaction.fitness.challenge.review.grpc.ChallengeReviewAdmissionGrpcService;
 import io.github.returnaction.fitness.challenge.review.grpc.VideoReviewEventsGrpcService;
@@ -27,7 +30,7 @@ public final class SecureGrpcServer implements SmartLifecycle {
     private final Server server;
     private volatile boolean running;
 
-    /** Принимает события только от Video Proof. Moderation доступна лишь проверка допуска. */
+    /** Разделяет доступ к операциям загрузки и общим методам проверки видео. */
     public SecureGrpcServer(ChallengeTaskAccessGrpcService service,
                             VideoReviewEventsGrpcService events,
                             ChallengeReviewAdmissionGrpcService admission,
@@ -40,16 +43,15 @@ public final class SecureGrpcServer implements SmartLifecycle {
             throw new IllegalArgumentException("Invalid gRPC address or port");
         }
 
-        String videoProof = "spiffe://fitness.local/video-proof-service";
         ServiceAuthorizationInterceptor authorization = new ServiceAuthorizationInterceptor(
-            Set.of(videoProof),
+            Set.of(VIDEO_PROOF),
             Set.of(ChallengeTaskAccessServiceGrpc.getCheckTaskAccessMethod().getFullMethodName(),
-                ChallengeTaskAccessServiceGrpc.getBeginProofUploadMethod().getFullMethodName(),
-                VideoReviewEventsGrpc.getDeliverBatchMethod().getFullMethodName())
+                ChallengeTaskAccessServiceGrpc.getBeginProofUploadMethod().getFullMethodName())
         );
-        ServiceAuthorizationInterceptor admissionAccess = new ServiceAuthorizationInterceptor(
-            Set.of(videoProof, "spiffe://fitness.local/moderation-service"),
-            Set.of(ChallengeReviewAdmissionGrpc.getCheckReviewAdmissionMethod().getFullMethodName())
+        ServiceAuthorizationInterceptor reviewAccess = new ServiceAuthorizationInterceptor(
+            Set.of(VIDEO_PROOF, MODERATION),
+            Set.of(ChallengeReviewAdmissionGrpc.getCheckReviewAdmissionMethod().getFullMethodName(),
+                VideoReviewEventsGrpc.getDeliverBatchMethod().getFullMethodName())
         );
         server = NettyServerBuilder.forAddress(new InetSocketAddress(address, port))
             .sslContext(GrpcSslContexts.forServer(new File(certificate), new File(privateKey))
@@ -57,8 +59,8 @@ public final class SecureGrpcServer implements SmartLifecycle {
                 .clientAuth(ClientAuth.REQUIRE)
                 .build())
             .addService(ServerInterceptors.intercept(service, authorization))
-            .addService(ServerInterceptors.intercept(events, authorization))
-            .addService(ServerInterceptors.intercept(admission, admissionAccess))
+            .addService(ServerInterceptors.intercept(events, reviewAccess))
+            .addService(ServerInterceptors.intercept(admission, reviewAccess))
             .build();
     }
 
