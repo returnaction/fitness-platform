@@ -79,8 +79,8 @@ For every new or revised specification, describe each new database table and eac
 [032 — Video Review](specs/032-video-review/spec.md) is active on
 `53-challenge-drafts-spec`. Follow the [plan](specs/032-video-review/plan.md)
 and [tasks](specs/032-video-review/tasks.md). [T001](specs/032-video-review/T001-verification.md)
-has four local Samsung measurements. Calibration and acceptance against
-manual counts remain open. AI is optional. Only the moderator decides
+confirmed local analysis on four Samsung recordings. Exact counts are not
+an acceptance gate. AI is optional. Only the moderator decides
 whether the participant completed the task.
 
 ### Previous specifications

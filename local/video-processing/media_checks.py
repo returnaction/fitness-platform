@@ -20,18 +20,24 @@ class MediaTest(unittest.TestCase):
         with self.assertRaises(ChildProcessError):
             os.waitpid(-1, os.WNOHANG)
 
-    def test_track_end_tolerance(self):
-        for end, accepted in ((22.293333, True), (22.382893, True), (22.382894, False)):
+    def test_duration_follows_video_regardless_of_audio_offset(self):
+        for start, end in ((0, 600.201), (0, 590), (0, 610), (2, 602)):
             report = dict(streams=[dict(index=0, codec_name="h264"), dict(index=1, codec_name="aac")],
-                          packets=[], format=dict(duration=str(end)))
-            tracks = [(0, 22.182893, []), (0, end, [])]
-            with self.subTest(end=end), patch.object(media, "track", side_effect=tracks), \
-                    patch.object(media, "run", side_effect=[json.dumps(report), b"hash"]):
-                if accepted:
-                    media.inspect(media.SOURCE, time.time() + 10)
-                else:
-                    with self.assertRaises(ValueError):
-                        media.inspect(media.SOURCE, time.time() + 10)
+                          packets=[])
+            tracks = [(0, 600, []), (start, end, [])]
+            with self.subTest(audio=(start, end)), patch.object(media, "track", side_effect=tracks), \
+                    patch.object(media, "run", side_effect=[json.dumps(report), b"hash"]) as run:
+                _, _, duration = media.inspect(media.SOURCE, time.time() + 10)
+                self.assertEqual(duration, 600000)
+                command = run.call_args.args[0]
+                self.assertLess(command.index("0:v:0"), command.index("hash"))
+                self.assertGreater(command.index("0:a:0"), command.index("hash"))
+
+    def test_changed_decoded_video_still_rejects_output(self):
+        source = ({}, b"video-A", 1000)
+        changed = ({}, b"video-B", 1000)
+        with patch.object(media, "inspect", side_effect=[source, changed]), patch.object(media, "run"):
+            self.assertEqual(media.assemble(time.time() + 10), {"errorCode": "WORKER_UNAVAILABLE"})
 
     def test_gap_hidden_by_sample_duration(self):
         for codec in ("h264", "aac"):

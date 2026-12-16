@@ -48,10 +48,10 @@ class VideoTest(unittest.TestCase):
         with patch.object(mp.tasks.vision.PoseLandmarker, "create_from_options") as create:
             detect = create.return_value.__enter__.return_value.detect_for_video
             detect.side_effect = [SimpleNamespace(pose_landmarks=[pose(angle)])
-                                  for angle in [170, 80, 170] * 4]
+                                  for angle in [170, 80, 80, 170] * 3]
             result = analyze.analyze(video())
         self.assertEqual(detect.call_count, 12)
-        self.assertEqual(result["counts"], [4, 4, 4])
+        self.assertEqual(result["counts"], [3, 3, 3])
 
     def test_incomplete_decode_never_reports_partial_count(self):
         with av.open(video(count=15)) as source, patch("av.open") as opened, \
@@ -62,7 +62,7 @@ class VideoTest(unittest.TestCase):
             truncated.decode.return_value = islice(source.decode(video=0), 12)
             detect = create.return_value.__enter__.return_value.detect_for_video
             detect.side_effect = [SimpleNamespace(pose_landmarks=[pose(angle)])
-                                  for angle in [170, 80, 170] * 4]
+                                  for angle in [170, 80, 80, 170] * 3]
             self.assertEqual(analyze.main(), 1)
             self.assertEqual(detect.call_count, 12)
             self.assertEqual(json.loads(output.getvalue()), {"status": "ERROR"})

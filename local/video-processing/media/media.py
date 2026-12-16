@@ -13,7 +13,6 @@ SOURCE = Path("in/source.mp4")
 PART = Path("out/playback.part.mp4")
 PLAYBACK = Path("out/playback.mp4")
 TOLERANCE = 0.100
-TRACK_END_TOLERANCE = 0.200
 INPUT = ["-protocol_whitelist", "file", "-f", "mov", "-i"]
 FFMPEG = ["ffmpeg", "-nostdin", "-v", "error", "-xerror", "-n", *INPUT, SOURCE,
           "-map", "0:v:0", "-map", "0:a:0"]
@@ -110,7 +109,7 @@ def inspect(path, deadline):
     report = json.loads(run([
         "ffprobe", "-v", "error", *INPUT, path, "-show_entries",
         "stream=index,codec_name,width,height,sample_rate,channels,pix_fmt,extradata_hash:"
-        "stream_side_data=rotation:stream_tags:format=duration:format_tags:"
+        "stream_side_data=rotation:stream_tags:format_tags:"
         "packet=stream_index,pts_time,duration_time,pos,data_hash",
         "-show_data_hash", "sha256", "-of", "json"
     ], deadline))
@@ -128,17 +127,16 @@ def inspect(path, deadline):
         start, end, samples = track(stream, packets)
         stream.pop("index")
         tracks[stream["codec_name"]] = (stream, start, end, samples)
-    video, audio = tracks["h264"], tracks["aac"]
-    duration = Decimal(report["format"]["duration"])
-    if (not duration.is_finite() or duration <= 0
-            or abs(video[1] - audio[1]) > TOLERANCE
-            or round(abs(video[2] - audio[2]), 6) > TRACK_END_TOLERANCE
-            or abs(float(duration) - max(video[2], audio[2])) > TOLERANCE):
+    # The Android manifest measures the picture, independently of the AAC tail.
+    _, start, end, _ = tracks["h264"]
+    duration = Decimal(str(end)) - Decimal(str(start))
+    if not duration.is_finite() or duration <= 0:
         raise ValueError
-    # Decode both complete tracks, with a fixed-size digest of the decoded frames.
+    # Hash decoded frames independently of AAC interleaving and end padding.
+    # Audio still has to decode and its encoded packets must match after remux.
     decoded = run(["ffmpeg", "-nostdin", "-v", "error", "-xerror", *INPUT, path,
-                   "-map", "0:v:0", "-map", "0:a:0", "-fps_mode", "passthrough",
-                   "-f", "hash", "-hash", "sha256", "-"], deadline)
+                   "-map", "0:v:0", "-fps_mode", "passthrough", "-f", "hash", "-hash", "sha256", "-",
+                   "-map", "0:a:0", "-f", "null", "-"], deadline)
     return tracks, decoded, int((duration * 1000).to_integral_value(rounding=ROUND_HALF_UP))
 
 

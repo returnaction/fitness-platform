@@ -111,11 +111,13 @@ def denied(operation, **params):
 
 
 def check_tracks(work):
-    """Create a rotated input and an otherwise valid movie lacking audio."""
+    """Exercise rotation, a longer AAC track and missing audio."""
     base = ["docker", "run", "--rm", "--network", "none", "--mount", f"type=bind,src={work},dst=/work",
             IMAGE, "ffmpeg", "-v", "error"]
     run(*base, "-display_rotation", "90", "-i", "in/source.mp4", "-c", "copy", "in/portrait.mp4")
     run(*base, "-i", "in/source.mp4", "-c", "copy", "-an", "in/no-audio.mp4")
+    run(*base, "-i", "in/source.mp4", "-f", "lavfi", "-i", "sine=sample_rate=48000:duration=5",
+        "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "in/long-audio.mp4")
     run("docker", "run", "--rm", "--network", "none", "--mount", f"type=bind,src={work},dst=/work",
         IMAGE, "python3", "-B", "-c", """
 import sys, time
@@ -132,9 +134,16 @@ tracks, _, _ = media.inspect(media.PLAYBACK, deadline)
 assert abs(tracks['h264'][0]['side_data_list'][0]['rotation']) == 90
 media.PLAYBACK.unlink()
 media.SOURCE.unlink()
+media.Path('in/long-audio.mp4').rename(media.SOURCE)
+reply = worker.outcome(deadline)
+assert 2900 <= reply['durationMs'] <= 3100
+tracks, _, _ = media.inspect(media.PLAYBACK, deadline)
+assert tracks['aac'][2] >= 4.9
+media.PLAYBACK.unlink()
+media.SOURCE.unlink()
 media.Path('in/complete.mp4').rename(media.SOURCE)
 """)
-    print("PASS 90 degree rotation preserved, missing audio rejected")
+    print("PASS 90 degree rotation and longer audio preserved, missing audio rejected")
 
 
 def check_media(work, compose):

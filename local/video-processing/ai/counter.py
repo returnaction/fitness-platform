@@ -49,6 +49,7 @@ class Counter:
         self.side = None
         self.streak = 0
         self.minimum = None
+        self.previous = None
 
     def observe(self, landmarks, width, height):
         self.frames += 1
@@ -77,10 +78,17 @@ class Counter:
                     if self.minimum <= threshold:
                         self.counts[index] += 1
             self.minimum = angle
+            self.previous = None
         elif self.minimum is not None:
-            self.minimum = min(self.minimum, angle)
+            # Both adjacent frames must reach a threshold; ignore a one-frame dip.
+            if self.previous is not None:
+                self.minimum = min(self.minimum, max(self.previous, angle))
+            self.previous = angle
 
     def result(self):
         if not self.observed_return or self.longest < 10 or self.visible * 2 < self.frames:
+            return {"status": "NO_ESTIMATE"}
+        # A shallow adjustment does not prove zero if descents could be hidden.
+        if not any(self.counts) and self.visible < self.frames:
             return {"status": "NO_ESTIMATE"}
         return {"status": "OK", "version": self.settings.version, "counts": self.counts}
