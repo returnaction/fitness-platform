@@ -76,29 +76,16 @@ For every new or revised specification, describe each new database table and eac
 
 ### Active specification
 
-[032 — Video Review](specs/032-video-review/spec.md) is implemented on
-`53-challenge-drafts-spec`. Follow the [plan](specs/032-video-review/plan.md)
-and [tasks](specs/032-video-review/tasks.md). [T001](specs/032-video-review/T001-verification.md)
-confirmed local analysis on four Samsung recordings. Exact counts are not
-an acceptance gate. [T002](specs/032-video-review/T002-verification.md)
-defines the HTTP and gRPC contracts. [T003](specs/032-video-review/T003-verification.md)
-delivers Video Proof events to Challenge and records admissions and revocations
-in its Outbox. [T004](specs/032-video-review/T004-verification.md)
-adds CountPushUps over mTLS and the optional local analysis worker in Video Proof.
-[T005](specs/032-video-review/T005-verification.md) adds the moderation queue,
-authorized playback and moderator decisions. Challenge applies the verdict
-and enforces the appeal deadline. [T006](specs/032-video-review/T006-verification.md)
-adds the Flutter moderation tab, private playback, manual corrections and decisions.
-The client was verified with synthetic data. [T007](specs/032-video-review/T007-verification.md)
-compares three thresholds on permitted synthetic examples and reports missed
-recognitions by version. The working threshold stays unchanged. Real recordings
-require separate consent arrangements. [T008](specs/032-video-review/T008-verification.md)
-passed LOCAL acceptance on disposable services and Samsung. The moderator
-played a private synthetic MP4, reopened the case and entered 30 REP.
-Challenge applied the decision from the device. All tasks in 032 are complete.
-AI is optional. Only the moderator decides whether the participant completed the task.
+No specification is active on `53-challenge-drafts-spec`.
 
 ### Previous specifications
+
+[032 — Video Review](specs/032-video-review/spec.md) passed
+[LOCAL acceptance on Windows and Samsung](specs/032-video-review/T008-verification.md).
+[Tasks T001–T008](specs/032-video-review/tasks.md) are complete. AI is optional.
+Only the moderator decides whether the participant completed the task.
+Keep videos private. The working threshold is unchanged. Training on real
+recordings requires an agreed process for obtaining and withdrawing consent.
 
 [031 — Video Assembly](specs/031-video-assembly/spec.md) passed
 [local acceptance on Windows and Samsung](specs/031-video-assembly/T004-verification.md).
