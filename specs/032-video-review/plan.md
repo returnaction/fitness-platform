@@ -18,6 +18,8 @@
 
 ### Локальный анализатор
 
+Для `CountPushUps` используем выделенный Video Proof порт 9094. В LOCAL задаём `VIDEO_PROOF_GRPC_ADDRESS=127.0.0.1`, `VIDEO_PROOF_GRPC_PORT=9094`, пути `VIDEO_PROOF_GRPC_CERTIFICATE`, `VIDEO_PROOF_GRPC_PRIVATE_KEY` и `VIDEO_PROOF_GRPC_TRUST_CERTIFICATE`. Сервер требует сертификат Moderation даже при выключенном анализе. Исходящий `CheckReviewAdmission` использует существующий канал Challenge на 9093.
+
 **T001.** Владелец подготовит видео во время T001. До получения записей можно собрать образ и подготовить локальный запуск. В `local/video-processing/ai/` разместить Python-код и Dockerfile. Добавить один необязательный контейнер `ai` рядом с `media` в [Compose 031](../../local/video-processing/compose.yaml). При сборке образа скачать готовую модель MediaPipe Pose в `models/pose_landmarker_full.task`. Во время анализа сеть не нужна. Для эксперимента достаточно локального запуска на разрешённом MP4 без Java, БД и Flutter.
 
 В `ai/counter.json` хранить версию счётчика, угол верхней точки и три порога нижней точки. Первым идёт рабочий порог. При изменении углов или их порядка менять версию. Модель позы не переобучаем.

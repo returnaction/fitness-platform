@@ -127,6 +127,24 @@ class PlaybackStorageTest {
     }
 
     @Test
+    void downloadsOnlyTheAcceptedPlaybackVersionAndChecksItsBytes(@TempDir Path directory) throws IOException {
+        PlaybackAsset asset = new PlaybackAsset(SECOND, VERSION, VIDEO.length, sha256, 1000);
+        Path target = directory.resolve("input.mp4");
+        storage.download(asset, target, DEADLINE);
+        assertThat(Files.readAllBytes(target)).isEqualTo(VIDEO);
+        assertThat(requests).containsExactly("GET " + SECOND);
+
+        PlaybackAsset smaller = new PlaybackAsset(SECOND, VERSION, VIDEO.length - 1, sha256, 1000);
+        failure(() -> storage.download(smaller, directory.resolve("size"), DEADLINE), INTEGRITY_FAILED, false);
+        corrupt = true;
+        failure(() -> storage.download(asset, directory.resolve("bad"), DEADLINE), INTEGRITY_FAILED, false);
+        corrupt = false;
+        responseVersion = "latest";
+        failure(() -> storage.download(asset, directory.resolve("version"), DEADLINE), S3_UNAVAILABLE, false);
+        assertThat(requests).hasSize(4).containsOnly("GET " + SECOND);
+    }
+
+    @Test
     void readsOnlyExactVersionsInOrder(@TempDir Path directory) throws Exception {
         Path target = directory.resolve("source.mp4");
         storage.download(source, target, DEADLINE);

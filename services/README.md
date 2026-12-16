@@ -14,7 +14,7 @@
 | Accounts | 8081 | 9091 | Работает |
 | Coins | 8082 | 9092 | Работает |
 | Challenge | 8083 | 9093 | CheckTaskAccess и BeginProofUpload по mTLS |
-| Video Proof | 8084 | 9094 | Резерв |
+| Video Proof | 8084 | 9094 | CountPushUps по mTLS для Moderation |
 | Moderation | 8085 | 9095 | Резерв |
 | Exercise Catalog | 8086 | 9096 | Резерв |
 | Notifications | 8087 | 9097 | Резерв |
@@ -34,7 +34,7 @@ Identity и Gateway разрешают служебные GET только че�
 | [Coins](../system-design/services/coins/README.md) | Ведёт кошельки и баланс, начисляет ежедневную награду, резервирует и возвращает ставки. | Gateway запрашивает кошелёк, статус и получение награды по HTTP. Identity запрашивает создание кошелька по gRPC. Challenge запрашивает резерв или возврат ставки при публикации и вступлении по gRPC. | — |
 | [Exercise Catalog](exercise-catalog-service/README.md) | Хранит категории, упражнения и их варианты. | Gateway получает каталог для приложения по HTTP. Challenge при публикации напрямую читает каталог по HTTP и сохраняет выбранные упражнения в программе. | — |
 | [Challenge](challenge-service/README.md) | Публикует челленджи, показывает доступные челленджи, текущие участия игрока и карточку, обрабатывает вступление и возвращает статус операции. | Gateway передаёт запросы игрока по HTTP. Video Proof проверяет допуск по gRPC. | При публикации читает Exercise Catalog по HTTP. Для карточки получает профили из Accounts по gRPC. Для публикации и вступления обращается в Coins по gRPC. |
-| [Video Proof](video-proof-service/README.md) | Готовит задание к видеозаписи. | Gateway передаёт запрос игрока. | Клиент обращается по gRPC в Challenge. Для подготовки вызывает CheckTaskAccess. |
+| [Video Proof](video-proof-service/README.md) | Принимает запись, собирает MP4 и по запросу считает отжимания. | Gateway передаёт запрос игрока. CountPushUps доступен Moderation. | Challenge проверяет задание, разрешает загрузку, принимает события и подтверждает допуск к анализу. |
 
 Прочерк означает, что сервис обрабатывает перечисленные запросы без исходящих вызовов в другие сервисы платформы. Пути и тела HTTP-запросов описаны в [OpenAPI](../contracts/openapi), методы gRPC — в [Protobuf-контрактах](../contracts/proto).
 

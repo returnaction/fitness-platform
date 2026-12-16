@@ -27,7 +27,7 @@ docker compose -p fitness-s3 -f local/minio/compose.yaml start minio
 | 3 | `IdentityServiceApplication` | 8080 | 9090 |
 | 4 | `ExerciseCatalogServiceApplication` | 8086 | — |
 | 5 | `ChallengeServiceApplication` | 8083 | 9093 |
-| 6 | `VideoProofServiceApplication` | 8084 | — |
+| 6 | `VideoProofServiceApplication` | 8084 | 9094 |
 | 7 | `GatewayApplication` | 8088 | — |
 
 [Запуск через PowerShell без IDEA](services/README.md#запуск-через-powershell). После запуска [Video Proof](http://127.0.0.1:8084/actuator/health) и [Gateway](http://127.0.0.1:8088/actuator/health) должны вернуть `UP`.

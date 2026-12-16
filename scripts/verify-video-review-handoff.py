@@ -46,6 +46,8 @@ def start_service(name, database_port, password, grpc_port, directory):
             env[prefix + "_HOST"] = "localhost"
             env[prefix + "_PORT"] = "1"
     else:
+        tls("VIDEO_PROOF_GRPC", "server")
+        env["VIDEO_PROOF_GRPC_PORT"] = str(fixture["free_port"]())
         tls("VIDEO_PROOF_CHALLENGE_GRPC", "video-proof")
         env.update(VIDEO_PROOF_CHALLENGE_GRPC_PORT=str(grpc_port),
                    VIDEO_PROOF_PROCESSING_WORK_DIR=str(directory / "processing"),

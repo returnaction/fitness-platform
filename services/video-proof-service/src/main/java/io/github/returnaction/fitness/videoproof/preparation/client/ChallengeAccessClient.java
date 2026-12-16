@@ -1,6 +1,9 @@
 package io.github.returnaction.fitness.videoproof.preparation.client;
 
 import com.google.protobuf.util.Timestamps;
+import io.github.returnaction.fitness.contracts.challenge.review.admission.v1.ChallengeReviewAdmissionGrpc;
+import io.github.returnaction.fitness.contracts.challenge.review.admission.v1.CheckReviewAdmissionRequest;
+import io.github.returnaction.fitness.contracts.challenge.review.admission.v1.CheckReviewAdmissionResponse;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.BeginProofUploadRequest;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.BeginProofUploadResponse;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.ChallengeTaskAccessServiceGrpc;
@@ -97,6 +100,13 @@ public final class ChallengeAccessClient {
         return VideoReviewEventsGrpc.newBlockingStub(channel)
             .withDeadlineAfter(timeoutMillis, TimeUnit.MILLISECONDS)
             .deliverBatch(request);
+    }
+
+    /** Проверяет актуальный допуск по каналу Video Proof без повторов и данных модератора. */
+    public CheckReviewAdmissionResponse checkReviewAdmission(CheckReviewAdmissionRequest request) {
+        return ChallengeReviewAdmissionGrpc.newBlockingStub(channel)
+            .withDeadlineAfter(timeoutMillis, TimeUnit.MILLISECONDS)
+            .checkReviewAdmission(request);
     }
 
     /** Ограничивает ожидание Challenge оставшимся временем запроса Gateway. */

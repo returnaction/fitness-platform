@@ -50,6 +50,10 @@ def start_services(container, directory, ports, environment, gateway_env):
         VIDEO_PROOF_FRAME_RATE="30",
         VIDEO_PROOF_CAPTURE_CLEANUP_INTERVAL="15s",
         VIDEO_PROOF_CAPTURE_CLEANUP_BATCH_SIZE="100",
+        VIDEO_PROOF_GRPC_ADDRESS="127.0.0.1",
+        VIDEO_PROOF_GRPC_CERTIFICATE=str(directory / "server.crt"),
+        VIDEO_PROOF_GRPC_PRIVATE_KEY=str(directory / "server.key"),
+        VIDEO_PROOF_GRPC_TRUST_CERTIFICATE=str(directory / "ca.crt"),
         VIDEO_PROOF_CHALLENGE_GRPC_HOST="localhost",
         VIDEO_PROOF_CHALLENGE_GRPC_PORT="1",
         VIDEO_PROOF_CHALLENGE_GRPC_CERTIFICATE=str(directory / "client.crt"),
@@ -105,6 +109,7 @@ def start_services(container, directory, ports, environment, gateway_env):
         instance.mkdir()
         port = fixture["free_port"]()
         env["SERVER_PORT"] = str(port)
+        env["VIDEO_PROOF_GRPC_PORT"] = str(fixture["free_port"]())
         process = fixture["start"]("video-proof-service", env, instance)
         fixture["await_health"](port, process, instance / "video-proof-service.log")
         urls.append(f"http://127.0.0.1:{port}")

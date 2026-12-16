@@ -46,6 +46,19 @@ public class PlaybackStorage {
     private static final String HASH = "x-amz-meta-sha256";
     private final ProcessingS3Client processingS3Client;
 
+    /** Скачивает только принятую версию MP4, сверяя размер и SHA-256 с записью Video Proof. */
+    public void download(PlaybackAsset asset, Path target, Instant deadline) {
+        try (OutputStream output = Files.newOutputStream(target, StandardOpenOption.CREATE_NEW)) {
+            HttpResponse<byte[]> response = read(asset.objectKey(), asset.objectVersion(), asset.sizeBytes(),
+                output, deadline);
+            if (!hash(response).equals(asset.sha256())) {
+                throw new ProcessingFailure(INTEGRITY_FAILED);
+            }
+        } catch (IOException storage) {
+            throw ProcessingFailure.localIo(storage);
+        }
+    }
+
     /** Дописывает каждую подтверждённую версию в порядке манифеста. Обрыв соединения допускает повтор. */
     public void download(ProcessingSource source, Path target, Instant deadline) {
         try (OutputStream output = Files.newOutputStream(target, StandardOpenOption.CREATE_NEW)) {

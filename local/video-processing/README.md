@@ -69,6 +69,36 @@ docker compose -f local/video-processing/compose.yaml exec -T media ls -la /work
 удалит запрос и временные файлы и возобновит очередь. Пока ответа нет, очередь ждёт.
 Файл `out/no-space` сохраняет причину ошибки между перезапусками, когда не удалось записать ответ.
 
+## Анализ по запросу Video Proof
+
+При выключенном анализе шаги не нужны. Для T004 и разовых запусков T001 создайте два отдельных
+подкаталога в том же `$work`, что указан в `VIDEO_PROOF_PROCESSING_WORK_DIR` у Compose и Video Proof.
+Используйте обычные локальные каталоги вне Git без ссылок. Не подключайте сюда папки FFmpeg.
+
+```powershell
+$compose = 'local/video-processing/compose.yaml'
+New-Item -ItemType Directory -Force -Path "$work/ai/in","$work/ai/out" | Out-Null
+docker compose -f $compose --profile ai config --quiet
+docker compose -f $compose up -d --build ai
+```
+
+Для [запросов анализа](../../services/video-proof-service/README.md#подсчёт-отжиманий)
+установите `VIDEO_PROOF_AI_ANALYSIS_ENABLED=true` в `services/video-proof-service/.env`
+и перезапустите Video Proof. Запускайте один экземпляр `ai`. Сеть выключена,
+вход подключён только для чтения. Java публикует в `ai/in` проверенный `input.mp4`,
+затем `request.json` с новым UUID и сроком начала. После захвата за 5 секунд worker
+получает до 15 минут на подсчёт. В `ai/out` он отмечает занятость файлом `running`
+и публикует `result.json` с тем же UUID. Видео и кадры для обучения не сохраняются.
+
+Для выключения верните `false`, перезапустите Video Proof и выполните
+`docker compose -f $compose stop ai`. При отмене или штатной остановке worker завершает
+дочерний процесс перед снятием `running`. Java убирает файлы входа и результата.
+Пустой `ai/workspace.lock` остаётся вне контейнера для блокировки между экземплярами Java.
+Если после аварийного завершения контейнера остался `running`, запустите тот же
+`docker compose -f $compose up -d ai`. При старте worker снимает старый маркер.
+Video Proof завершает очистку на следующем проходе восстановления или запросе.
+До остановки процесса не удаляйте файлы вручную. После сбоя проверьте, что обе папки пусты.
+
 ## Локальный подсчёт отжиманий · 032 T001
 
 Для [эксперимента T001](../../specs/032-video-review/tasks.md#подготовка) используйте только
@@ -92,7 +122,7 @@ docker compose -f $compose run --rm --no-deps -T ai python -m unittest -v
 ```powershell
 $mp4 = Get-Item -LiteralPath (Read-Host 'Путь к разрешённому MP4') -ErrorAction Stop
 if ($mp4.PSIsContainer -or $mp4.Extension -ne '.mp4' -or $mp4.LinkType) { throw 'Expected a regular MP4 file' }
-docker compose -f $compose run --rm --no-deps -T -v "$($mp4.FullName):/input.mp4:ro" ai
+docker compose -f $compose run --rm --no-deps -T -v "$($mp4.FullName):/input.mp4:ro" ai python analyze.py
 ```
 
 Для уже собранного faststart MP4 из 031 можно передать байты через stdin команды

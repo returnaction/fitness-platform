@@ -6,3 +6,5 @@
 !analyze.py
 !test_counter.py
 !test_video.py
+!worker.py
+!test_worker.py

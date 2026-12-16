@@ -83,7 +83,9 @@ confirmed local analysis on four Samsung recordings. Exact counts are not
 an acceptance gate. [T002](specs/032-video-review/T002-verification.md)
 defines the HTTP and gRPC contracts. [T003](specs/032-video-review/T003-verification.md)
 delivers Video Proof events to Challenge and records admissions and revocations
-in its Outbox. Analysis and Moderation integration remain in T004–T005.
+in its Outbox. [T004](specs/032-video-review/T004-verification.md)
+adds CountPushUps over mTLS and the optional local analysis worker in Video Proof.
+Moderation consumes admissions and handles retries in T005.
 AI is optional. Only the moderator decides whether the participant completed the task.
 
 ### Previous specifications

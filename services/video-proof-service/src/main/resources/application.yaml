@@ -89,6 +89,13 @@ video-proof:
   capture-cleanup-interval: ${VIDEO_PROOF_CAPTURE_CLEANUP_INTERVAL}
   capture-cleanup-batch-size: ${VIDEO_PROOF_CAPTURE_CLEANUP_BATCH_SIZE}
 
+  grpc:
+    address: ${VIDEO_PROOF_GRPC_ADDRESS}
+    port: ${VIDEO_PROOF_GRPC_PORT}
+    certificate: ${VIDEO_PROOF_GRPC_CERTIFICATE}
+    private-key: ${VIDEO_PROOF_GRPC_PRIVATE_KEY}
+    trust-certificate: ${VIDEO_PROOF_GRPC_TRUST_CERTIFICATE}
+
   challenge-grpc:
     host: ${VIDEO_PROOF_CHALLENGE_GRPC_HOST}
     port: ${VIDEO_PROOF_CHALLENGE_GRPC_PORT}
@@ -134,6 +141,9 @@ video-proof:
     job-timeout: ${VIDEO_PROOF_PROCESSING_JOB_TIMEOUT}
     access-key-file: ${VIDEO_PROOF_PROCESSING_ACCESS_KEY_FILE}
     secret-key-file: ${VIDEO_PROOF_PROCESSING_SECRET_KEY_FILE}
+
+  ai-analysis:
+    enabled: ${VIDEO_PROOF_AI_ANALYSIS_ENABLED:false}
 
   device-registration:
     challenge-ttl: ${VIDEO_PROOF_DEVICE_REGISTRATION_CHALLENGE_TTL}

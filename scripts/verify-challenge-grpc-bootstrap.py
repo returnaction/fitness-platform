@@ -107,7 +107,8 @@ def main():
         assert migrated == [path.read_bytes() for path in old]
         assert env.read_bytes() == updated
         assert hashes() == initial
-        pair = ["video-proof-client.crt", "video-proof-client-pkcs8.key"]
+        pair = [name + suffix for name in ("video-proof-client", "video-proof-server", "moderation-client")
+                for suffix in (".crt", "-pkcs8.key")]
         for name in pair:
             (secrets / name).unlink()
         initialize()
@@ -126,7 +127,10 @@ def main():
         for cert in secrets.glob("*.crt"):
             subprocess.run([openssl, "verify", "-CAfile", str(secrets / "ca.crt"), str(cert)],
                            check=True, capture_output=True)
-        for name in ("challenge", "video-proof"):
+        subprocess.run([openssl, "verify", "-CAfile", str(secrets / "ca.crt"), "-purpose", "sslserver",
+                        "-verify_ip", "127.0.0.1", str(secrets / "video-proof-server.crt")],
+                       check=True, capture_output=True)
+        for name in ("challenge", "video-proof", "moderation"):
             cert = secrets / f"{name}-client.crt"
             details = subprocess.check_output([openssl, "x509", "-noout", "-text", "-in", str(cert)])
             assert f"spiffe://fitness.local/{name}-service".encode() in details

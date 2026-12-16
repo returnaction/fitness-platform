@@ -16,6 +16,7 @@ import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.CheckTaskAccessResponse;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.TaskAccessDecision;
+import io.github.returnaction.fitness.videoproof.analysis.repository.AnalysisAssetRepository;
 import io.github.returnaction.fitness.videoproof.device.dto.RegisterDeviceRequest;
 import io.github.returnaction.fitness.videoproof.device.dto.RegistrationChallengeResponse;
 import io.github.returnaction.fitness.videoproof.device.exception.RegistrationChallengeConsumedException;
@@ -113,6 +114,8 @@ class VideoProofSecurityIntegrationTest {
     private ProcessingSourceRepository processingSourceRepo;
     @MockitoBean
     private ReviewOutboxRepository reviewOutboxRepo;
+    @MockitoBean
+    private AnalysisAssetRepository analysisAssetRepo;
     @MockitoBean
     private ChallengeAccessClient challengeAccessClient;
     @MockitoBean

@@ -22,8 +22,10 @@ services:
   ai:
     profiles: [ai]
     build: ./ai
-    image: fitness-local-ai:032-t001
+    image: fitness-local-ai:032-t004
+    command: ["python", "worker.py"]
     init: true
+    restart: unless-stopped
     network_mode: none
     read_only: true
     cap_drop: [ALL]
@@ -37,6 +39,18 @@ services:
       core: 0
     logging:
       driver: none
+    volumes:
+      - type: bind
+        source: ${VIDEO_PROOF_PROCESSING_WORK_DIR:?Set VIDEO_PROOF_PROCESSING_WORK_DIR}/ai/in
+        target: /work/in
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${VIDEO_PROOF_PROCESSING_WORK_DIR:?Set VIDEO_PROOF_PROCESSING_WORK_DIR}/ai/out
+        target: /work/out
+        bind:
+          create_host_path: false
 
   media:
     build: ./media

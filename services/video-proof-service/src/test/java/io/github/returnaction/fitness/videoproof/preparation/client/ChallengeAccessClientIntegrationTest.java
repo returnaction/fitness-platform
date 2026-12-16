@@ -5,6 +5,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.google.protobuf.Timestamp;
 import com.google.protobuf.util.Timestamps;
+import io.github.returnaction.fitness.contracts.challenge.review.admission.v1.ChallengeReviewAdmissionGrpc;
+import io.github.returnaction.fitness.contracts.challenge.review.admission.v1.CheckReviewAdmissionRequest;
+import io.github.returnaction.fitness.contracts.challenge.review.admission.v1.CheckReviewAdmissionResponse;
+import io.github.returnaction.fitness.contracts.challenge.review.admission.v1.ReviewAdmissionStatus;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.BeginProofUploadOutcome;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.BeginProofUploadRequest;
 import io.github.returnaction.fitness.contracts.challenge.task.access.v1.BeginProofUploadResponse;
@@ -80,6 +84,7 @@ class ChallengeAccessClientIntegrationTest {
 
     private final ChallengeStub challenge = new ChallengeStub();
     private final ReviewStub review = new ReviewStub();
+    private final AdmissionStub admission = new AdmissionStub();
     private final Clock clock = Clock.systemUTC();
     private Server server;
     private ChallengeAccessClient client;
@@ -109,6 +114,7 @@ class ChallengeAccessClientIntegrationTest {
                 .build())
             .addService(challenge)
             .addService(review)
+            .addService(admission)
             .build().start();
         client = clientFor("localhost");
     }
@@ -140,6 +146,35 @@ class ChallengeAccessClientIntegrationTest {
         }
         if (server != null) {
             assertThat(server.shutdownNow().awaitTermination(5, TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
+    @Test
+    void checksAdmissionOverMutualTlsWithChallengeDeadline() {
+        CheckReviewAdmissionRequest request = CheckReviewAdmissionRequest.newBuilder()
+            .setRequestId(UUID.randomUUID().toString()).setTaskId(TASK.toString())
+            .setSubmissionId(UUID.randomUUID().toString()).setAdmissionId(UUID.randomUUID().toString())
+            .setAdmissionVersion(1).build();
+        CheckReviewAdmissionResponse response = client.checkReviewAdmission(request);
+        assertThat(admission.request).isEqualTo(request);
+        assertThat(admission.remainingMillis).isBetween(1L, 3000L);
+        assertThat(response.getStatus()).isEqualTo(ReviewAdmissionStatus.INACTIVE);
+        assertThat(response.getAdmissionVersion()).isEqualTo(2);
+    }
+
+    /** Имитирует отзыв в Challenge до доставки уведомления об изменившейся версии. */
+    private static final class AdmissionStub extends ChallengeReviewAdmissionGrpc.ChallengeReviewAdmissionImplBase {
+        private volatile CheckReviewAdmissionRequest request;
+        private volatile long remainingMillis;
+
+        @Override
+        public void checkReviewAdmission(CheckReviewAdmissionRequest input,
+                                         StreamObserver<CheckReviewAdmissionResponse> observer) {
+            request = input;
+            remainingMillis = Context.current().getDeadline().timeRemaining(TimeUnit.MILLISECONDS);
+            observer.onNext(CheckReviewAdmissionResponse.newBuilder()
+                .setStatus(ReviewAdmissionStatus.INACTIVE).setAdmissionVersion(2).build());
+            observer.onCompleted();
         }
     }
 

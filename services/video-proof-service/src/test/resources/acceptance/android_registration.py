@@ -173,7 +173,7 @@ def stand():
     # Optional P11 only. Use a test CA extracted independently from the trusted SDK image.
     avd_root = os.getenv("T0086_AVD_ROOT")
     local_root = str(Path(avd_root).resolve(strict=True)) if avd_root else ""
-    for port in (8080, 8081, 8082, 8083, 8084, 8086, 8088, 9090, 9091, 9092, 9093):
+    for port in (8080, 8081, 8082, 8083, 8084, 8086, 8088, 9090, 9091, 9092, 9093, 9094):
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", port))
     fixture["certificates"](work, ("challenge", "video-proof"))
