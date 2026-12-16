@@ -74,7 +74,7 @@ specs/
 
 ## Текущий статус
 
-[032 — Проверка видео с подсказкой ИИ](032-video-review/spec.md) — `in-progress`. Активная спецификация. [Макет v2](032-video-review/video-review-v2.html) · [План](032-video-review/plan.md) · [Задачи](032-video-review/tasks.md).
+[032 — Проверка видео с подсказкой ИИ](032-video-review/spec.md) — `implemented`. [Приёмка на Windows и Samsung](032-video-review/T008-verification.md) пройдена 16 декабря 2026 года. [Макет v2](032-video-review/video-review-v2.html) · [План](032-video-review/plan.md) · [Задачи](032-video-review/tasks.md).
 
 [031 — Сборка видео из фрагментов и сохранение в S3](031-video-assembly/spec.md) — `implemented`. [Локальная приёмка на Windows и Samsung](031-video-assembly/T004-verification.md) пройдена. [План](031-video-assembly/plan.md) · [Задачи T001–T004](031-video-assembly/tasks.md).
 

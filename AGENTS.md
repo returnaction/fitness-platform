@@ -76,7 +76,7 @@ For every new or revised specification, describe each new database table and eac
 
 ### Active specification
 
-[032 — Video Review](specs/032-video-review/spec.md) is active on
+[032 — Video Review](specs/032-video-review/spec.md) is implemented on
 `53-challenge-drafts-spec`. Follow the [plan](specs/032-video-review/plan.md)
 and [tasks](specs/032-video-review/tasks.md). [T001](specs/032-video-review/T001-verification.md)
 confirmed local analysis on four Samsung recordings. Exact counts are not
@@ -93,8 +93,9 @@ The client was verified with synthetic data. [T007](specs/032-video-review/T007-
 compares three thresholds on permitted synthetic examples and reports missed
 recognitions by version. The working threshold stays unchanged. Real recordings
 require separate consent arrangements. [T008](specs/032-video-review/T008-verification.md)
-passed the automated LOCAL path on disposable services. Samsung playback,
-manual input and the decision from the phone remain open.
+passed LOCAL acceptance on disposable services and Samsung. The moderator
+played a private synthetic MP4, reopened the case and entered 30 REP.
+Challenge applied the decision from the device. All tasks in 032 are complete.
 AI is optional. Only the moderator decides whether the participant completed the task.
 
 ### Previous specifications
