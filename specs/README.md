@@ -31,6 +31,9 @@ specs/
 пользовательской возможности, а не для класса, таблицы или технической
 задачи. Номер уникален, последователен и никогда не используется повторно.
 
+Номер [000 — Инструменты и контроль качества AI-команды](000-agent-engineering/spec.md)
+выделен для работы с агентами и не входит в нумерацию продуктовых возможностей.
+
 ## Рабочий процесс
 
 Перед созданием первой спецификации прочитать [конституцию проекта](constitution.md):
@@ -71,13 +74,13 @@ specs/
 
 ## Текущий статус
 
+[032 — Проверка видео с подсказкой ИИ](032-video-review/spec.md) — `in-progress`. Активная спецификация. [Макет v2](032-video-review/video-review-v2.html) · [План](032-video-review/plan.md) · [Задачи](032-video-review/tasks.md).
+
 [031 — Сборка видео из фрагментов и сохранение в S3](031-video-assembly/spec.md) — `implemented`. [Локальная приёмка на Windows и Samsung](031-video-assembly/T004-verification.md) пройдена. [План](031-video-assembly/plan.md) · [Задачи T001–T004](031-video-assembly/tasks.md).
 
 [030 — Упрощение микросервисов](030-service-simplification/spec.md) — `in-progress`. Изменения T001–T015 включены в `53-challenge-drafts-spec`. T016 отложена, T017 открыта. [План](030-service-simplification/plan.md) · [Задачи](030-service-simplification/tasks.md) · [Проверки](030-service-simplification/verification.md).
 
 [029 — Выполнение задания через камеру](029-task-camera/spec.md) — `in-progress`. [Локальная приёмка T019](029-task-camera/T019-verification.md) завершена. Работы [T020](029-task-camera/tasks.md#перед-выпуском-в-production) отложены и не блокируют 031. [Макет камеры](029-task-camera/task-camera.html) · [План](029-task-camera/plan.md) · [Задачи](029-task-camera/tasks.md).
-
-[032 — Проверка видео с подсказкой ИИ](032-video-review/spec.md) — `draft`. [Макет v2](032-video-review/video-review-v2.html) · [План](032-video-review/plan.md) · [Задачи](032-video-review/tasks.md).
 
 [028 — Мои задания](028-my-tasks/spec.md) — `implemented`. [Результаты приёмки](028-my-tasks/verification.md). [Макет My Tasks](028-my-tasks/my-tasks.html) · [План](028-my-tasks/plan.md) · [Задачи](028-my-tasks/tasks.md).
 

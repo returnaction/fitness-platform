@@ -76,7 +76,11 @@ For every new or revised specification, describe each new database table and eac
 
 ### Active specification
 
-No specification is active. Wait for the user to select the next scope.
+[032 — Video Review](specs/032-video-review/spec.md) is active on
+`53-challenge-drafts-spec`. Follow the [plan](specs/032-video-review/plan.md)
+and [tasks](specs/032-video-review/tasks.md). T001 covers local push-up counting
+experiments on approved recordings. AI is optional. Only the moderator decides
+whether the participant completed the task.
 
 ### Previous specifications
 
@@ -130,7 +134,7 @@ label assumptions and unverified protection as such.
 
 Use GitHub as the shared record. A request such as “Проверь T009” means
 read-only review of that exact task in the active specification on the current
-working branch. For 029 and 031 use `53-challenge-drafts-spec` unless the user
+working branch. For 029, 031 and 032 use `53-challenge-drafts-spec` unless the user
 specifies another branch. This request grants no approval.
 
 **Codex Desktop — when delivering an authorized task or fix**

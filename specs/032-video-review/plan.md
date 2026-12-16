@@ -1,7 +1,7 @@
 # План реализации: Проверка видео с подсказкой ИИ
 
 > **Спецификация:** [032 — Проверка видео с подсказкой ИИ](spec.md)
-> **Статус:** draft
+> **Статус:** in-progress
 > **Связанные документы system-design:** [Допуск](../../system-design/interactions/44-video-moderation-handoff.md) · [API](../../system-design/services/moderation/47-moderation-api.md) · [Просмотр](../../system-design/interactions/46-moderation-playback-authorization.md)
 
 ## Краткое решение
