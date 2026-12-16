@@ -8,6 +8,10 @@
 
 **Ревью.** Critical. Архитектор проверил границы, java_developer реализовал сохранение, очистку и Java-тесты. Главный агент отвечал за расчёт, конфигурацию, стенд и общие проверки. На одной редакции до исправлений параллельно работали code_reviewer, test_engineer и security_reviewer.
 
+**Уточнение после [первой поставки 720c844d](https://github.com/returnaction/fitness-platform/commit/720c844dee302046f26dfffd93db94b1f3ffe769).** По решению владельца сервис запускается с одним профилем. Для `TrainingProperties` достаточно `@Profile("local")`. Отдельные `dev` и `production` не создают бин. Смешанные профили исключены из проверки. Если включить `local` вместе с другим профилем, бин будет доступен.
+
+Повторная проверка от `720c844dee302046f26dfffd93db94b1f3ffe769` в режиме Fast, без дополнительных агентов. Все три теста `TrainingPropertiesTest` прошли на Windows с JDK 25. В отдельной копии использованы готовые классы gRPC из той же рабочей копии, так как запуск `protoc` завершился ошибкой Windows 623. Команда `./mvnw.cmd -o -B -ntp -pl services/moderation-service -am -Dtest=TrainingPropertiesTest -Dsurefire.failIfNoSpecifiedTests=false resources:resources compiler:compile resources:testResources compiler:testCompile surefire:test`. Полный прогон ниже относится к первой поставке.
+
 ## Правила отбора
 
 - При открытии дела [AdmissionTransactions](../../services/moderation-service/src/main/java/io/github/returnaction/fitness/moderation/admission/service/AdmissionTransactions.java) под существующей блокировкой допуска сохраняет варианты вместе с делом и Inbox. Первая оценка остаётся подсказкой даже без разрешения. Варианты не передаются в HTTP и Outbox. При новой версии допуска прежние тройки очищаются.

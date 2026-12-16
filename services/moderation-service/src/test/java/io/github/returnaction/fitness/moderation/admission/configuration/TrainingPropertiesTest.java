@@ -20,8 +20,8 @@ class TrainingPropertiesTest {
         .withUserConfiguration(Settings.class);
 
     @Test
-    void noTrainingInServerProfilesEvenIfLocalIsAlsoActive() {
-        for (String profile : new String[]{"production", "dev", "local,production", "local,dev"}) {
+    void noTrainingInServerProfiles() {
+        for (String profile : new String[]{"production", "dev"}) {
             runner.withPropertyValues("spring.profiles.active=" + profile, PROPERTY + UUID.randomUUID())
                 .run(context -> assertThat(context).hasNotFailed().doesNotHaveBean(TrainingProperties.class));
         }

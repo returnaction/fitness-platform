@@ -8,7 +8,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.validation.annotation.Validated;
 
 /** Разрешённые тестовые отправки одного запуска изолированного стенда. */
-@Profile("local & !production & !dev")
+@Profile("local")
 @ConfigurationProperties("moderation.training")
 @Validated
 public record TrainingProperties(Set<@NotNull UUID> submissions) {
