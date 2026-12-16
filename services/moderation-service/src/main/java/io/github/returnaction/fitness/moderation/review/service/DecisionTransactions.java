@@ -54,14 +54,20 @@ public class DecisionTransactions {
         Assessment observation = command.observed();
         decisionRepo.recordDecision(decision, caseId, actor, command.verdict(), command.reason(),
             observation == null ? null : objectMapper.writeValueAsString(observation), now);
-        boolean discard = observation == null || !Integer.valueOf(2).equals(observation.exerciseId())
-            || !Integer.valueOf(2).equals(observation.variationId());
-        decisionRepo.close(caseId, now, discard);
+        decisionRepo.close(caseId, now, discardCandidates(command));
         decisionRepo.audit(actor, caseId, requestId, now);
         decisionRepo.enqueue(decision);
         DecisionReceipt receipt = new DecisionReceipt(decision, caseId, command.verdict(), "DECIDED", "RECORDED");
         decisionRepo.complete(operation, objectMapper.writeValueAsString(receipt), now);
         return receipt;
+    }
+
+    /** Reject приходит без наблюдения. При расхождении причины и оценки исключаем спорную запись. */
+    private static boolean discardCandidates(DecisionRequest command) {
+        Assessment observation = command.observed();
+        return observation == null || observation.value() == null || !"REP".equals(observation.unit())
+            || !Integer.valueOf(2).equals(observation.exerciseId()) || !Integer.valueOf(2).equals(observation.variationId())
+            || "Другое упражнение".equals(command.reason()) || "Другой вариант".equals(command.reason());
     }
 
     /** Отсекает устаревшие команды до обращения к сети и после конкурентной записи. */

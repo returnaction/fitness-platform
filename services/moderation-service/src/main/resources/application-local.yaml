@@ -6,3 +6,7 @@ spring:
 
 server:
   address: 127.0.0.1
+
+moderation:
+  training:
+    submissions: ${MODERATION_TRAINING_SUBMISSIONS}

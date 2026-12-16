@@ -27,13 +27,20 @@ import io.github.returnaction.fitness.contracts.video.review.events.v1.ReviewEve
 import io.github.returnaction.fitness.contracts.video.review.events.v1.ReviewTaskSnapshot;
 import io.github.returnaction.fitness.contracts.video.review.events.v1.ReviewTaskTarget;
 import io.github.returnaction.fitness.moderation.PostgresIntegrationTest;
+import io.github.returnaction.fitness.moderation.admission.configuration.TrainingProperties;
 import io.github.returnaction.fitness.moderation.admission.grpc.VideoReviewEventsGrpcService;
 import io.github.returnaction.fitness.moderation.admission.service.AdmissionService;
 import io.github.returnaction.fitness.moderation.admission.service.AdmissionTransactions;
+import io.github.returnaction.fitness.moderation.review.client.ExerciseCatalogClient;
+import io.github.returnaction.fitness.moderation.review.dto.Assessment;
+import io.github.returnaction.fitness.moderation.review.dto.DecisionReceipt;
+import io.github.returnaction.fitness.moderation.review.dto.DecisionRequest;
+import io.github.returnaction.fitness.moderation.review.service.DecisionService;
 import io.github.returnaction.fitness.moderation.shared.grpc.ReviewClients;
 import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CyclicBarrier;
@@ -45,6 +52,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /** Проверяет два коротких транзакционных шага допуска, повторы и гонки на PostgreSQL. */
@@ -53,12 +61,15 @@ class AdmissionIntegrationTest extends PostgresIntegrationTest {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private VideoReviewEventsGrpcService videoReviewEventsGrpcService;
     @Autowired private AdmissionTransactions admissionTransactions;
+    @Autowired private DecisionService decisionService;
     @Autowired private ReviewClients reviewClients;
+    @MockitoBean private TrainingProperties trainingProperties;
+    @MockitoBean private ExerciseCatalogClient exerciseCatalogClient;
 
     @BeforeEach
     void prepare() {
         jdbc.execute("TRUNCATE moderation_inbox, moderation_admission_guards, moderation_review_cases, "
-            + "moderation_review_decisions, moderation_audit");
+            + "moderation_review_decisions, moderation_audit, moderation_outbox, moderation_idempotency_requests");
         when(reviewClients.active(any(), anyLong(), any(), any())).thenAnswer(invocation -> {
             assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
             return true;
@@ -87,6 +98,68 @@ class AdmissionIntegrationTest extends PostgresIntegrationTest {
             """)).isOne();
         assertThat(number("SELECT count(*) FROM moderation_audit WHERE action = 'CASE_OPENED'")).isOne();
         assertThat(inbox()).isEqualTo(2);
+    }
+
+    @Test
+    void consentWithdrawalClearsOnlyVariantsAndReplayDoesNotRestoreThem() {
+        ReviewEvent first = admitted();
+        ReviewEvent second = admitted();
+        UUID firstId = UUID.fromString(first.getCorrelationId());
+        UUID secondId = UUID.fromString(second.getCorrelationId());
+        when(trainingProperties.submissions()).thenReturn(Set.of(firstId, secondId));
+        when(reviewClients.count(any())).thenReturn(counted(28, 27, 30));
+        assertThat(deliver(first, second, admitted())).containsOnly(ACCEPTED);
+        assertThat(jdbc.queryForList("""
+            select submission_id from moderation_review_cases where candidate_counts = array[28,27,30]
+            """, UUID.class)).containsExactlyInAnyOrder(firstId, secondId);
+
+        UUID actor = UUID.randomUUID();
+        UUID key = UUID.randomUUID();
+        UUID caseId = jdbc.queryForObject("select id from moderation_review_cases where submission_id=?",
+            UUID.class, firstId);
+        DecisionRequest command = new DecisionRequest(
+            1L, "APPROVE", null, new Assessment(2, 2, 30L, "REP", null));
+        DecisionReceipt receipt = decisionService.decide(actor, caseId, key, UUID.randomUUID(), command, "test");
+        assertThat(number("select count(*) from moderation_review_cases where candidate_counts is not null")).isEqualTo(2);
+
+        when(trainingProperties.submissions()).thenReturn(Set.of(secondId));
+        admissionTransactions.afterSingletonsInstantiated();
+        assertThat(deliver(first, anotherId(first))).containsOnly(ACCEPTED);
+        assertThat(decisionService.decide(actor, caseId, key, UUID.randomUUID(), command, "test")).isEqualTo(receipt);
+        assertThat(number("""
+            select count(*) from moderation_review_cases c join moderation_review_decisions d on d.case_id=c.id
+             where c.state='DECIDED' and c.ai_count=28 and c.counter_version='v1' and c.candidate_counts is null
+               and d.observed->>'value'='30' and d.observed->>'unit'='REP'
+            """)).isOne();
+        assertThat(number("select count(*) from moderation_outbox")).isOne();
+        assertThat(number("select count(*) from moderation_review_cases where candidate_counts is not null")).isOne();
+        when(trainingProperties.submissions()).thenReturn(Set.of());
+        admissionTransactions.afterSingletonsInstantiated();
+        assertThat(number("select count(*) from moderation_review_cases where candidate_counts is not null")).isZero();
+    }
+
+    @Test
+    void discardUnsuitableCandidatesWithoutRejectingTheDecision() {
+        Assessment complete = new Assessment(2, 2, 30L, "REP", null);
+        String denied = "DISAPPROVE_WRONG_EXERCISE_OR_REPS";
+        when(reviewClients.count(any())).thenReturn(counted(28, 27, 30));
+        for (DecisionRequest command : List.of(
+            new DecisionRequest(1L, "REJECT_UNSUITABLE_CONTENT", "Неподходящее видео", null),
+            new DecisionRequest(1L, denied, "Другое упражнение", complete),
+            new DecisionRequest(1L, denied, "Другой вариант", complete),
+            new DecisionRequest(1L, "APPROVE", null, new Assessment(2, 3, 30L, "REP", null)),
+            new DecisionRequest(1L, "APPROVE", null, new Assessment(6, 12, 60L, "SECOND", null)),
+            new DecisionRequest(1L, "APPROVE", null, new Assessment(2, 2, null, null, null)))) {
+            ReviewEvent event = admitted();
+            when(trainingProperties.submissions()).thenReturn(Set.of(UUID.fromString(event.getCorrelationId())));
+            assertThat(deliver(event)).containsExactly(ACCEPTED);
+            UUID caseId = jdbc.queryForObject("select id from moderation_review_cases where candidate_counts is not null",
+                UUID.class);
+            DecisionReceipt receipt = decisionService.decide(
+                UUID.randomUUID(), caseId, UUID.randomUUID(), UUID.randomUUID(), command, "test");
+            assertThat(receipt.verdict()).isEqualTo(command.verdict());
+            assertThat(number("select count(*) from moderation_review_cases where candidate_counts is not null")).isZero();
+        }
     }
 
     @Test
@@ -241,10 +314,14 @@ class AdmissionIntegrationTest extends PostgresIntegrationTest {
     @Test
     void revocationClosesThePreviousCaseEvenWhenAnIntermediateVersionIsNotDelivered() {
         ReviewEvent event = admitted();
-        when(reviewClients.count(any())).thenReturn(disabled());
+        when(trainingProperties.submissions()).thenReturn(Set.of(UUID.fromString(event.getCorrelationId())));
+        when(reviewClients.count(any())).thenReturn(counted(0, 0, 1));
         assertThat(deliver(event, version(event, 3), revoked(event, 2))).containsOnly(ACCEPTED);
         assertThat(number("SELECT admission_version FROM moderation_review_cases WHERE state = 'OPEN'")).isEqualTo(3);
+        assertThat(number("SELECT admission_version FROM moderation_review_cases WHERE candidate_counts = ARRAY[0,0,1]"))
+            .isEqualTo(3);
         assertThat(deliver(revoked(event, 4))).containsExactly(ACCEPTED);
+        assertThat(number("SELECT count(*) FROM moderation_review_cases WHERE candidate_counts IS NOT NULL")).isZero();
         assertThat(number("SELECT count(*) FROM moderation_review_cases WHERE state = 'CANCELLED' AND version = 2"))
             .isEqualTo(2);
         assertThat(number("SELECT count(*) FROM moderation_audit WHERE action = 'CASE_CANCELLED'")).isEqualTo(2);

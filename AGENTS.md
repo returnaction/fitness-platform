@@ -89,7 +89,10 @@ adds CountPushUps over mTLS and the optional local analysis worker in Video Proo
 authorized playback and moderator decisions. Challenge applies the verdict
 and enforces the appeal deadline. [T006](specs/032-video-review/T006-verification.md)
 adds the Flutter moderation tab, private playback, manual corrections and decisions.
-The client was verified with synthetic data. End-to-end acceptance belongs to T008.
+The client was verified with synthetic data. [T007](specs/032-video-review/T007-verification.md)
+compares three thresholds on permitted synthetic examples and reports missed
+recognitions by version. The working threshold stays unchanged. Real recordings
+require separate consent arrangements. End-to-end acceptance belongs to T008.
 AI is optional. Only the moderator decides whether the participant completed the task.
 
 ### Previous specifications

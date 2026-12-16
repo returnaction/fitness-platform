@@ -7,6 +7,7 @@ import io.github.returnaction.fitness.moderation.admission.dto.Admission;
 import io.github.returnaction.fitness.moderation.admission.dto.Analysis;
 import io.github.returnaction.fitness.moderation.shared.grpc.ReviewClients;
 import io.grpc.StatusRuntimeException;
+import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -47,7 +48,7 @@ public class AdmissionService {
             }
             analysis = result.get();
         } else {
-            analysis = new Analysis(null, null, null);
+            analysis = new Analysis(null, List.of(), null);
         }
 
         // После долгого анализа подтверждаем актуальность версии перед созданием карточки.

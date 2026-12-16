@@ -4,6 +4,7 @@ import com.google.protobuf.MessageLite;
 import io.github.returnaction.fitness.contracts.video.review.events.v1.ReviewEvent;
 import io.github.returnaction.fitness.contracts.video.review.events.v1.ReviewTaskSnapshot;
 import io.github.returnaction.fitness.contracts.video.review.events.v1.ReviewTaskTarget;
+import io.github.returnaction.fitness.moderation.admission.configuration.TrainingProperties;
 import io.github.returnaction.fitness.moderation.admission.dto.Admission;
 import io.github.returnaction.fitness.moderation.admission.dto.Analysis;
 import io.github.returnaction.fitness.moderation.admission.repository.AdmissionRepository;
@@ -18,6 +19,7 @@ import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,14 +29,23 @@ import tools.jackson.databind.ObjectMapper;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-public class AdmissionTransactions {
+public class AdmissionTransactions implements SmartInitializingSingleton {
 
     private static final String CONSUMER = "moderation.admission";
     private static final int TIMEOUT_LIMIT = 3;
 
     private final AdmissionRepository admissionRepo;
+    private final Optional<TrainingProperties> trainingProperties;
     private final ObjectMapper objectMapper;
     private final Clock clock;
+
+    /** При перезапуске LOCAL применяет отзывы согласия до запуска входящего gRPC. */
+    @Override
+    @Transactional
+    public void afterSingletonsInstantiated() {
+        trainingProperties.ifPresent(settings ->
+            admissionRepo.discardUnapprovedCandidates(settings.submissions().toArray(UUID[]::new)));
+    }
 
     /** Возвращает допуск для обработки либо завершает доставку без вызова зависимостей. */
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -69,6 +80,7 @@ public class AdmissionTransactions {
         if (guard.getHighestVersion() < admission.version()) {
             Instant now = clock.instant();
             admissionRepo.advance(admission.submissionId(), admission.version(), admission.state(), payload, now);
+            admissionRepo.discardCandidates(admission.submissionId());
             admissionRepo.cancel(admission.submissionId(), eventId, now);
         } else if (guard.getHighestVersion() == admission.version() && !guard.getSamePayload()) {
             reject(event, "VERSION_CONFLICT");
@@ -133,9 +145,19 @@ public class AdmissionTransactions {
             now,
             analysis.status(),
             analysis.count(),
-            analysis.counterVersion()
+            analysis.counterVersion(),
+            trainingCandidates(admission.submissionId(), analysis)
         );
         admissionRepo.audit("CASE_OPENED", "REVIEW_CASE", caseId, UUID.fromString(admission.event().getEventId()), 1, now);
+    }
+
+    /** Только разрешённый успешный анализ даёт три измерения. */
+    private Integer[] trainingCandidates(UUID submissionId, Analysis analysis) {
+        if (analysis.candidateCounts().isEmpty() || trainingProperties.isEmpty()
+            || !trainingProperties.get().submissions().contains(submissionId)) {
+            return null;
+        }
+        return analysis.candidateCounts().toArray(Integer[]::new);
     }
 
     /** Под той же блокировкой отличает уже завершённый повтор и опоздавший ответ от актуального. */

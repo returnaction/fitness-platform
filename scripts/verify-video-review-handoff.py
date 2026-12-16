@@ -5,6 +5,7 @@ import json
 import os
 import ssl
 import threading
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlsplit
 import runpy
@@ -20,7 +21,7 @@ run = fixture["run"]
 root = fixture["ROOT"]
 
 
-def start_service(name, database_port, password, ports, directory):
+def start_service(name, database_port, password, ports, directory, **overrides):
     service = name + "-service"
     settings = directory / (service + ".yaml")
     with ZipFile(fixture["service_jar"](service)) as jar:
@@ -83,8 +84,10 @@ def start_service(name, database_port, password, ports, directory):
                    VIDEO_PROOF_ATTESTATION_MODE="LOCAL", VIDEO_PROOF_ATTESTATION_ISOLATED="true",
                    VIDEO_PROOF_ATTESTATION_REVOCATION_ENABLED="false",
                    VIDEO_PROOF_ATTESTATION_LOCAL_ROOT=str(directory / "ca.crt"))
+    env.update(overrides)
     process = fixture["start"](service, env, directory)
     fixture["await_health"](port, process)
+    return process
 
 
 def wait_for(check):
@@ -148,7 +151,7 @@ def accept_review(container, challenge, ports):
     status, _, grant = request(playback, token=moderator)
     assert status == 200, status
     query = parse_qs(urlsplit(grant["url"]).query)
-    assert query["versionId"] == ["test-version"] and int(query["X-Amz-Expires"][0]) <= 300
+    assert query["versionId"] == ["test-version"] and query["X-Amz-Expires"] == ["900"]
     command = {"caseVersion": 1, "verdict": "APPROVE", "reason": None, "observed": None}
     key = str(uuid.uuid4())
     status, _, receipt = request(case + "/decisions", "POST", command, moderator, key)
@@ -266,7 +269,8 @@ def verify(container, ports):
     print("PASS: mTLS, two committed events, one admission, one late upload, lost ACK and scheduled deadline")
 
 
-def main():
+@contextmanager
+def stand(storage_handler=Storage):
     if not __debug__:
         raise RuntimeError("Run without -O")
     with tempfile.TemporaryDirectory(prefix="fitness-review-") as tmp:
@@ -285,14 +289,17 @@ def main():
                 "-keystore", str(directory / "trust.jks"), "-storetype", "JKS", "-storepass", uuid.uuid4().hex)
             tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             tls.load_cert_chain(directory / "server.crt", directory / "server.key")
-            storage = HTTPServer(("127.0.0.1", 0), Storage)
+            storage = HTTPServer(("127.0.0.1", 0), storage_handler)
             storage.socket = tls.wrap_socket(storage.socket, server_side=True)
             ports["storage"] = storage.server_port
             threading.Thread(target=storage.serve_forever, daemon=True).start()
             for service in services:
                 run("docker", "exec", container, "createdb", "-U", "postgres", service.replace("-", "_"))
-                start_service(service, database_port, password, ports, directory)
-            verify(container, ports)
+
+            def start(name, **overrides):
+                return start_service(name, database_port, password, ports, directory, **overrides)
+
+            yield container, ports, directory, start
         finally:
             if "storage" in locals():
                 storage.shutdown()
@@ -309,4 +316,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    with stand() as (container, ports, directory, start):
+        for service in ("challenge", "video-proof", "moderation"):
+            start(service)
+        verify(container, ports)

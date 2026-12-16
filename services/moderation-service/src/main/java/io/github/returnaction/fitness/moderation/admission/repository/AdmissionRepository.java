@@ -90,17 +90,33 @@ public interface AdmissionRepository extends Repository<ModerationReviewCaseEnti
         """, nativeQuery = true)
     boolean hasCase(UUID submissionId, long version);
 
-    /** Фиксирует снимок и рабочую подсказку для принятого поколения MP4 из 031. */
+    /** При смене допуска удаляет варианты даже у уже закрытой карточки. */
+    @Modifying
+    @Query(value = """
+        UPDATE moderation_review_cases SET candidate_counts = NULL
+         WHERE submission_id = :submissionId AND candidate_counts IS NOT NULL
+        """, nativeQuery = true)
+    void discardCandidates(UUID submissionId);
+
+    /** Пустой массив исключает из обучения все ранее разрешённые записи. */
+    @Modifying
+    @Query(value = """
+        UPDATE moderation_review_cases SET candidate_counts = NULL
+         WHERE candidate_counts IS NOT NULL AND submission_id <> ALL (:allowed)
+        """, nativeQuery = true)
+    void discardUnapprovedCandidates(UUID[] allowed);
+
+    /** Записывает подсказку и разрешённые варианты вместе со снимком задания. */
     @Modifying
     @Query(value = """
         INSERT INTO moderation_review_cases
             (id, submission_id, task_id, admission_id, admission_version, asset_id, asset_generation,
-             task_snapshot, state, version, created_at, updated_at, ai_status, ai_count, counter_version)
+             task_snapshot, state, version, created_at, updated_at, ai_status, ai_count, counter_version, candidate_counts)
         VALUES (:id, :submissionId, :taskId, :admissionId, :version, :assetId, 1,
-                CAST(:snapshot AS jsonb), 'OPEN', 1, :now, :now, :status, :count, :counterVersion)
+                CAST(:snapshot AS jsonb), 'OPEN', 1, :now, :now, :status, :count, :counterVersion, :candidates)
         """, nativeQuery = true)
     void open(UUID id, UUID submissionId, UUID taskId, UUID admissionId, long version, UUID assetId,
-              String snapshot, Instant now, String status, Integer count, String counterVersion);
+              String snapshot, Instant now, String status, Integer count, String counterVersion, Integer[] candidates);
 
     /** Записывает системное действие, его причину связывает с исходным событием Challenge. */
     @Modifying
