@@ -152,14 +152,14 @@ def sql(container, database, statement):
     )
 
 
-def register(gateway, email):
+def register(gateway, email, *, password=TEST_PASSWORD):
     key = uuid.uuid4()
     deadline = time.monotonic() + 45
     while True:
         status, _, body = request_json(
             gateway + "/api/v1/auth/register",
             method="POST",
-            body={"email": email, "password": TEST_PASSWORD},
+            body={"email": email, "password": password},
             idempotency_key=str(key),
         )
         if status == 201:

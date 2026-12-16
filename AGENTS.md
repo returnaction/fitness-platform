@@ -92,7 +92,9 @@ adds the Flutter moderation tab, private playback, manual corrections and decisi
 The client was verified with synthetic data. [T007](specs/032-video-review/T007-verification.md)
 compares three thresholds on permitted synthetic examples and reports missed
 recognitions by version. The working threshold stays unchanged. Real recordings
-require separate consent arrangements. End-to-end acceptance belongs to T008.
+require separate consent arrangements. [T008](specs/032-video-review/T008-verification.md)
+passed the automated LOCAL path on disposable services. Samsung playback,
+manual input and the decision from the phone remain open.
 AI is optional. Only the moderator decides whether the participant completed the task.
 
 ### Previous specifications

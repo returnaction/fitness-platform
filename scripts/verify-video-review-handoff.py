@@ -85,6 +85,10 @@ def start_service(name, database_port, password, ports, directory, **overrides):
                    VIDEO_PROOF_ATTESTATION_REVOCATION_ENABLED="false",
                    VIDEO_PROOF_ATTESTATION_LOCAL_ROOT=str(directory / "ca.crt"))
     env.update(overrides)
+    if env.get("VIDEO_PROOF_AI_ANALYSIS_ENABLED") is None:
+        env.pop("VIDEO_PROOF_AI_ANALYSIS_ENABLED", None)
+    env["JAVA_TOOL_OPTIONS"] = env.get("JAVA_TOOL_OPTIONS", "") + (
+        " -Xmx224m -XX:ActiveProcessorCount=2 -XX:TieredStopAtLevel=1")
     process = fixture["start"](service, env, directory)
     fixture["await_health"](port, process)
     return process

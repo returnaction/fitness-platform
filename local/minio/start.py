@@ -47,7 +47,7 @@ def check_port_bindings(bindings):
                          "and 127.0.0.1:19002. Container unchanged.")
 
 
-def provision_video_proof(*, processing=False, directory=HERE.parents[1] / "secrets"):
+def provision_video_proof(*, processing=False, directory=HERE.parents[1] / "secrets", port=19000):
     """Keep upload and processing credentials separate, including after interrupted setup."""
     stem = "video-processing" if processing else "video-proof-s3"
     access = directory / f"{stem}-access-key"
@@ -55,25 +55,25 @@ def provision_video_proof(*, processing=False, directory=HERE.parents[1] / "secr
     pending = directory / f"{stem}-secret-key.pending"
     creating = pending.exists() or not (access.exists() or secret.exists())
     if creating:
-        create_video_proof_account(access, secret, pending, processing)
+        create_video_proof_account(access, secret, pending, processing, port)
     else:
         if not all(path.is_file() and path.read_text().strip() for path in (access, secret)):
             raise SystemExit("Incomplete Video Proof credentials. Restore the original pair.")
         if access.read_text().strip() == (SECRETS / "root_user").read_text().strip():
             raise SystemExit("Video Proof must use a separate account.")
     prefix = "v1/playback/" if processing else "v1/submissions/"
-    with closing(client(credentials=(access, pending if creating else secret))) as s3:
+    with closing(client(f"http://127.0.0.1:{port:d}", credentials=(access, pending if creating else secret))) as s3:
         s3.list_object_versions(Bucket=BUCKET, Prefix=prefix, MaxKeys=1)
     if creating:
         pending.rename(secret)
     print(f"Video Proof key files ready. Version history verified for {prefix}")
 
 
-def create_video_proof_account(access, secret, pending, processing):
+def create_video_proof_account(access, secret, pending, processing, port=19000):
     from minio.credentials import StaticProvider
     from minio.minioadmin import MinioAdmin
 
-    admin = MinioAdmin(endpoint="127.0.0.1:19000", region="us-east-1", secure=False,
+    admin = MinioAdmin(endpoint=f"127.0.0.1:{port:d}", region="us-east-1", secure=False,
                        credentials=StaticProvider((SECRETS / "root_user").read_text().strip(),
                                                   (SECRETS / "root_password").read_text().strip()))
     name = "video-proof-local-playback" if processing else "video-proof-local-parts"
