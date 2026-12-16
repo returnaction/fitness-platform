@@ -22,7 +22,7 @@ services:
   ai:
     profiles: [ai]
     build: ./ai
-    image: fitness-local-ai:032-t004
+    image: fitness-local-ai:032-t004-r2
     command: ["python", "worker.py"]
     init: true
     restart: unless-stopped

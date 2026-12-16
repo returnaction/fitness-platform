@@ -74,7 +74,7 @@ def check_queue_and_detail():
     case = media["examples"]["counted"]["value"]
     plank = media["examples"]["noEstimate"]["value"]
     row = page["example"]["items"][0]
-    for field in ("caseId", "state", "version"):
+    for field in ("caseId", "state", "version", "aiStatus"):
         assert row[field] == case[field]
     for field in ("exerciseName", "variationName", "target"):
         assert row[field] == case["task"][field]
@@ -82,9 +82,18 @@ def check_queue_and_detail():
     check = validator(media)
     assert plank["ai"] is None and plank["task"]["target"]["unit"] == "SECOND"
     assert case["ai"]["value"] == 28 and case["ai"]["unit"] == "REP"
-    for field in ("version", "ai"):
+    for field in ("version", "aiStatus", "ai"):
         assert not check.is_valid({k: v for k, v in case.items() if k != field}), field
-    check.validate(dict(case, ai=None))
+    assert case["aiStatus"] == "SUCCESS" and plank["aiStatus"] is None
+    assert not check.is_valid(dict(case, ai=None))
+    assert not check.is_valid(dict(case, aiStatus=None, ai=None))
+    assert not check.is_valid(dict(plank, aiStatus="NOT_RECOGNIZED"))
+    for status in ("DISABLED", "NOT_RECOGNIZED"):
+        check.validate(dict(case, aiStatus=status, ai=None))
+        assert not check.is_valid(dict(case, aiStatus=status))
+    for status in ("TIMEOUT", "ERROR", "RETRY", "PROCESSING"):
+        assert not check.is_valid(dict(case, aiStatus=status, ai=None))
+        assert not validator(page).is_valid(dict(page["example"], items=[dict(row, aiStatus=status)]))
     check.validate(dict(case, ai=dict(case["ai"], value=0)))
     for change in ({"unit": "SECOND"}, {"technique": "CORRECT"}, {"exerciseId": 2}, {"value": -1}):
         assert not check.is_valid(dict(case, ai={**case["ai"], **change}))
@@ -153,7 +162,7 @@ def check_decision(case):
     assert not check.is_valid(dict(examples["reject"], observed=observed))
     assert not check.is_valid({k: v for k, v in request.items() if k != "caseVersion"}), "caseVersion"
     check_verdict_reasons(check, case["version"])
-    forbidden = {"ai": case["ai"], "moderatorUserId": EXAMPLE_ID, "role": "MODERATOR",
+    forbidden = {"aiStatus": "SUCCESS", "ai": case["ai"], "moderatorUserId": EXAMPLE_ID, "role": "MODERATOR",
                  "appealAllowed": True, "durationMs": 1000}
     for field, value in forbidden.items():
         assert not check.is_valid(dict(request, **{field: value}))

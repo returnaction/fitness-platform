@@ -58,20 +58,20 @@ class CounterTest(unittest.TestCase):
 
     def test_missing_and_fragmented_pose_are_not_zero(self):
         self.feed(*([None] * 30))
-        self.assertEqual(self.counter.result(), {"status": "NO_ESTIMATE"})
+        self.assertEqual(self.counter.result(), {"status": "NO_ESTIMATE", "version": "test"})
         self.feed(*([170, 80, 80, 170, None] * 20))
-        self.assertEqual(self.counter.result(), {"status": "NO_ESTIMATE"})
+        self.assertEqual(self.counter.result(), {"status": "NO_ESTIMATE", "version": "test"})
 
     def test_brief_glimpse_is_not_enough(self):
         self.feed(*([170] * 7 + [80, 80, 170] + [None] * 11))
-        self.assertEqual(self.counter.result(), {"status": "NO_ESTIMATE"})
+        self.assertEqual(self.counter.result(), {"status": "NO_ESTIMATE", "version": "test"})
 
     def test_all_descents_hidden_despite_long_visible_pauses(self):
         for sequence in ([170] * 20 + [None] * 10, [170] * 10 + [125, None, 125]):
             with self.subTest(sequence=sequence):
                 self.counter = Counter(Settings("test", 155, [100, 90, 110]))
                 self.feed(*(sequence * 10))
-                self.assertEqual(self.counter.result(), {"status": "NO_ESTIMATE"})
+                self.assertEqual(self.counter.result(), {"status": "NO_ESTIMATE", "version": "test"})
 
     def test_one_frame_dip_during_pause_does_not_add_a_rep(self):
         self.feed(*([170] * 30), 89, *([170] * 30))
@@ -85,7 +85,7 @@ class CounterTest(unittest.TestCase):
     def test_small_adjustment_does_not_hide_loss_of_all_descents(self):
         self.feed(*([165] * 20), *([154] * 5), *([165] * 10))
         self.feed(*(([165] * 20 + [None] * 10) * 10))
-        self.assertEqual(self.counter.result(), {"status": "NO_ESTIMATE"})
+        self.assertEqual(self.counter.result(), {"status": "NO_ESTIMATE", "version": "test"})
 
     def test_partial_movements_and_long_pause(self):
         self.feed(*([170, 120, 80, 80, 130, 170] * 5))

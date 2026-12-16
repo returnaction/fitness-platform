@@ -22,8 +22,9 @@ Challenge владеет правом апелляции, Video Proof — фай
 | `asset_id` | UUID NOT NULL | Внешний ID playback. |
 | `asset_generation` | INTEGER NOT NULL CHECK > 0 | Версия playback. |
 | `task_snapshot` | JSONB NOT NULL | Условия на момент публикации из Challenge. |
-| `ai_count`, `counter_version` | INTEGER NULL, TEXT NULL | Неотрицательный счёт обычных отжиманий и версия алгоритма. Заполняются вместе. |
-| `candidate_counts` | INTEGER[] NULL | Три неотрицательных результата только для разрешённых примеров [032](../../../specs/032-video-review/spec.md#moderation_review_cases). |
+| `ai_status` | VARCHAR(16) NULL | DISABLED, SUCCESS или NOT_RECOGNIZED для обычных отжиманий. Для других заданий NULL. |
+| `ai_count`, `counter_version` | INTEGER NULL, TEXT NULL | Неотрицательный счёт только при SUCCESS. Непустая версия только при SUCCESS и NOT_RECOGNIZED. |
+| `candidate_counts` | INTEGER[] NULL | Три неотрицательных результата только для разрешённых примеров SUCCESS из [032](../../../specs/032-video-review/spec.md#moderation_review_cases). |
 | `state` | VARCHAR(32) NOT NULL | `OPEN`, `DECIDED`, `CANCELLED`. |
 | `version` | BIGINT NOT NULL CHECK > 0 | Защита конкурентных переходов. |
 | `created_at`, `updated_at` | timestamptz NOT NULL | Создание и обновление. |
@@ -222,6 +223,7 @@ commit; история immutable. Sequence — ключ страниц при о
 | --- | --- | --- |
 | `submission_id` | UUID PK | Одна запись Challenge для одной отправки. |
 | `admission_id` | UUID NOT NULL UNIQUE | Стабильный ID допуска отправки. |
+| `analysis_timeouts` | SMALLINT NOT NULL DEFAULT 0 CHECK (analysis_timeouts BETWEEN 0 AND 3) | Таймауты запущенного подсчёта текущей версии. При смене версии сброс. На третьем фиксируем ANALYSIS_TIMED_OUT в аудите и Inbox без открытия карточки. |
 | `highest_version` | BIGINT NOT NULL CHECK > 0 | Наибольшая подтверждённая версия. |
 | `state` | VARCHAR(16) NOT NULL | `ADMITTED` или `REVOKED`. |
 | `payload_digest` | BYTEA NOT NULL, 32 байта | Digest нормализованного содержания состояния данной версии. |

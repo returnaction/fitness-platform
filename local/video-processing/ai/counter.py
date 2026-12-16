@@ -87,8 +87,8 @@ class Counter:
 
     def result(self):
         if not self.observed_return or self.longest < 10 or self.visible * 2 < self.frames:
-            return {"status": "NO_ESTIMATE"}
+            return {"status": "NO_ESTIMATE", "version": self.settings.version}
         # A shallow adjustment does not prove zero if descents could be hidden.
         if not any(self.counts) and self.visible < self.frames:
-            return {"status": "NO_ESTIMATE"}
+            return {"status": "NO_ESTIMATE", "version": self.settings.version}
         return {"status": "OK", "version": self.settings.version, "counts": self.counts}

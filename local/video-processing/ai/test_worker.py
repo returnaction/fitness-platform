@@ -45,10 +45,14 @@ print(json.dumps(dict(status='OK', counts=[0, 1, 2], version='v1', elapsedMs=1))
 """)
         self.assertEqual(reply, dict(requestId=self.identifier, status="OK", counts=[0, 1, 2], version="v1"))
 
+    def test_completed_without_recognition_preserves_version(self):
+        reply = self.run_child("import json; print(json.dumps(dict(status='NO_ESTIMATE', version='v1')))")
+        self.assertEqual(reply, dict(requestId=self.identifier, status="NOT_RECOGNIZED", version="v1"))
+
     def test_decoder_failure_never_exports_partial_counts_or_errors(self):
         for script in ("raise SystemExit(1)", "print('not json')", "print('{}')"):
             with self.subTest(script=script):
-                self.assertEqual(self.run_child(script), dict(requestId=self.identifier, status="NO_ESTIMATE"))
+                self.assertEqual(self.run_child(script), dict(requestId=self.identifier, status="ERROR"))
 
     def test_timeout_reaps_process_before_publishing(self):
         start, publish = subprocess.Popen, worker.publish
@@ -66,7 +70,7 @@ print(json.dumps(dict(status='OK', counts=[0, 1, 2], version='v1', elapsedMs=1))
         with patch.object(worker, "TIMEOUT", 0.15), patch.object(subprocess, "Popen", side_effect=capture), \
                 patch.object(worker, "publish", side_effect=check):
             reply = self.run_child("import time; time.sleep(30)")
-        self.assertEqual(reply, dict(requestId=self.identifier, status="NO_ESTIMATE"))
+        self.assertEqual(reply, dict(requestId=self.identifier, status="TIMEOUT"))
 
     def test_withdrawn_request_cancels_the_child_and_leaves_no_answer(self):
         start = subprocess.Popen

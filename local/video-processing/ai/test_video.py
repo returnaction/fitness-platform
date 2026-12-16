@@ -34,7 +34,7 @@ def video(rotation=0, count=12):
 
 class VideoTest(unittest.TestCase):
     def test_real_model_without_a_person(self):
-        self.assertEqual(analyze.analyze(video(90)), {"status": "NO_ESTIMATE"})
+        self.assertEqual(analyze.analyze(video(90)), {"status": "NO_ESTIMATE", "version": "experiment-2"})
 
     def test_rotation_direction_and_presentation_timestamps(self):
         for rotation in (0, 90, -90, 180):

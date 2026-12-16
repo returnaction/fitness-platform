@@ -76,7 +76,7 @@ public class VideoProofAnalysisGrpcService extends VideoProofAnalysisGrpc.VideoP
             .build();
         requireActiveAdmission(check);
         if (!enabled) {
-            return CountPushUpsResponse.newBuilder().setNoEstimate(Empty.getDefaultInstance()).build();
+            return CountPushUpsResponse.newBuilder().setDisabled(Empty.getDefaultInstance()).build();
         }
         return analysisWorkspace.count(asset.playbackAsset());
     }

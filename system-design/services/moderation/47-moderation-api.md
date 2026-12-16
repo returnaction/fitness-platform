@@ -54,13 +54,17 @@ UTC, JSON — UTF-8. Тело запроса не содержит ID модер
 
 ```json
 {"items":[{"caseId":"<uuid>","state":"OPEN","version":1,
-"createdAt":"2026-11-05T10:00:00Z","exerciseName":"Push-up","variationName":"Narrow grip",
+"aiStatus":null,"createdAt":"2026-11-05T10:00:00Z","exerciseName":"Push-up","variationName":"Narrow grip",
 "target":{"metric":"REPETITIONS","value":10,"unit":"REP"}}],
 "nextCursor":null}
 ```
 
 Четвёртая вкладка Moderation доступна во Flutter только для `MODERATOR`.
-Список показывает упражнение, вариант и цель из снимка каждой карточки `OPEN`.
+Список и детали возвращают `aiStatus` вместе с заданием. DISABLED означает выключенный анализ,
+SUCCESS — подсчёт с числом, NOT_RECOGNIZED — завершённый анализ без распознавания.
+Для неподдерживаемых заданий поле равно null. Только при SUCCESS детали содержат
+ненулевой объект `ai`, при этом сам счёт может быть нулём. Технический сбой
+оставляет запись вне очереди до [восстановления](../../../specs/032-video-review/spec.md#api-и-контракты).
 «Открыть видео» ведёт к деталям. Длительность в ответ не включаем. Выход без решения оставляет карточку
 в списке. Доступ к деталям и видео, а также новое решение требуют открытой
 карточки и актуального допуска. Moderation проверяет допуск в Challenge
@@ -78,7 +82,7 @@ UTC, JSON — UTF-8. Тело запроса не содержит ID модер
 "task":{"schemaVersion":1,"exerciseId":2,"variationId":4,"exerciseName":"Push-up",
 "variationName":"Narrow grip","description":"Выполнить отжимания узким хватом",
 "instructions":"Поставьте руки ближе ширины плеч и выполните отжимания.",
-"target":{"metric":"REPETITIONS","value":10,"unit":"REP"}},"ai":null}
+"target":{"metric":"REPETITIONS","value":10,"unit":"REP"}},"aiStatus":null,"ai":null}
 ```
 
 DTO задачи — пример для повторений; вариант времени и ограничения:

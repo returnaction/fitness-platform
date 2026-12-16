@@ -26,6 +26,7 @@ import io.github.returnaction.fitness.contracts.coins.wallet.creation.v1.CreateW
 import io.github.returnaction.fitness.contracts.identity.session.v1.IdentitySessionServiceGrpc;
 import io.github.returnaction.fitness.contracts.moderation.playback.access.v1.ModerationPlaybackAccessGrpc;
 import io.github.returnaction.fitness.contracts.moderation.playback.access.v1.PlaybackDenialCode;
+import io.github.returnaction.fitness.contracts.video.proof.analysis.v1.CountPushUpsResponse;
 import io.github.returnaction.fitness.contracts.video.proof.analysis.v1.VideoProofAnalysisGrpc;
 import io.github.returnaction.fitness.contracts.video.review.events.v1.VideoReviewEventsGrpc;
 import org.junit.jupiter.api.Test;
@@ -102,6 +103,10 @@ class GrpcContractsGenerationTest {
         assertEquals("fitness.moderation.playback.access.v1.ModerationPlaybackAccess/CheckPlaybackAccess",
                 ModerationPlaybackAccessGrpc.getCheckPlaybackAccessMethod().getFullMethodName());
 
+        assertFields(CountPushUpsResponse.getDescriptor(),
+                "ok:PushUpEstimate", "no_estimate:google.protobuf.Empty", "disabled:google.protobuf.Empty",
+                "not_recognized_version:STRING");
+        assertEquals(4, CountPushUpsResponse.getDescriptor().getOneofs().getFirst().getFieldCount());
         assertFields(CheckReviewAdmissionRequest.getDescriptor(),
                 "request_id:STRING", "admission_id:STRING", "admission_version:INT64",
                 "submission_id:STRING", "task_id:STRING");

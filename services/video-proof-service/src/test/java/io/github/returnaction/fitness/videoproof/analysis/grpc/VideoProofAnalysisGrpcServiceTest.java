@@ -72,7 +72,7 @@ class VideoProofAnalysisGrpcServiceTest {
         when(challengeAccessClient.checkReviewAdmission(any())).thenReturn(admission(ACTIVE, 3));
         service(false).countPushUps(REQUEST, observer);
         verify(challengeAccessClient).checkReviewAdmission(any());
-        verify(observer).onNext(argThat(CountPushUpsResponse::hasNoEstimate));
+        verify(observer).onNext(argThat(CountPushUpsResponse::hasDisabled));
         verify(observer).onCompleted();
         verifyNoMoreInteractions(observer);
         verifyNoInteractions(analysisWorkspace);

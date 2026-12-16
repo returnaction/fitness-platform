@@ -57,16 +57,21 @@ def count(request_id):
                     output, _ = child.communicate(timeout=min(POLL, left))
                 except subprocess.TimeoutExpired:
                     continue
-                if child.returncode == 0 and time.monotonic() < deadline:
-                    result = json.loads(output)
-                    if result["status"] == "OK":
-                        return {"status": "OK", "counts": result["counts"], "version": result["version"]}
-                break
+                if time.monotonic() >= deadline:
+                    break
+                if child.returncode != 0:
+                    return {"status": "ERROR"}
+                result = json.loads(output)
+                if result["status"] == "OK":
+                    return {"status": "OK", "counts": result["counts"], "version": result["version"]}
+                if result["status"] == "NO_ESTIMATE":
+                    return {"status": "NOT_RECOGNIZED", "version": result["version"]}
+                return {"status": "ERROR"}
         finally:
             if child.poll() is None:
                 child.kill()
                 child.wait()
-    return {"status": "NO_ESTIMATE"}
+    return {"status": "TIMEOUT" if time.monotonic() >= deadline else "ERROR"}
 
 
 def process(request_id):
@@ -79,7 +84,7 @@ def process(request_id):
         try:
             result = count(request_id)
         except (OSError, ValueError, TypeError, KeyError):
-            result = {"status": "NO_ESTIMATE"}
+            result = {"status": "ERROR"}
         if current() == request_id:
             publish("result.json", json.dumps({"requestId": request_id, **result}))
     finally:

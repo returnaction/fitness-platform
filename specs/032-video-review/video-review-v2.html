@@ -106,11 +106,13 @@ const examples=[
  {label:'Мало повторений',variant:base,target:30,actual:28,ai:[push,base,28,good],hint:'ИИ насчитал 28 из 30. Проверь видео. Число не ограничивает выбор решения.'},
  {label:'Нарушена техника',variant:base,target:30,actual:30,bad:true,ai:[push,base,30,bad],hint:'Количество верное, но спина прогибается. При отказе за технику возможна апелляция в течение 24 часов.'},
  {label:'Планка · не хватило времени',variant:fore,target:60,actual:47,ai:[hold,fore,47,good],hint:'Участник простоял 47 секунд из 60. Выбери «Не выполнено» и укажи причину.'},
- {label:'Без подсказки ИИ',variant:base,target:10,actual:10,ai:[null,null,null,null],hint:'Укажи упражнение, вариант, число повторений и технику вручную.'},
+ {label:'ИИ выключен',status:'DISABLED',variant:base,target:10,actual:10,ai:[null,null,null,null],hint:'Анализ выключен. Проверь запись и введи результат вручную.'},
+ {label:'ИИ не распознал движение',status:'NOT_RECOGNIZED',variant:base,target:30,actual:30,ai:[null,null,null,null],hint:'Укажи упражнение, вариант, число повторений и технику вручную.'},
  {label:'Неподходящее видео',variant:base,target:30,actual:0,empty:true,ai:[null,null,null,null],hint:'Вместо выполнения задания показана пустая комната. Нажми Reject, заполнять поля не нужно.'}
 ];
 let idx=0,mode='review',time=0,duration=0,playing=false,rate=1,raf=0,previous=0,priorFocus,values=[];
 const results=new Map();
+const aiLabel=e=>e.status==='DISABLED'?'ИИ выключен':e.status==='NOT_RECOGNIZED'?'ИИ не распознал движение':'';
 const ex=()=>examples[idx],plank=()=>ex().variant===fore,title=()=>plank()?hold:push;
 const unit=v=>v===hold?' сек':' раз',goal=()=>ex().target+unit(title()),target=()=>[title(),ex().variant,ex().target,good];
 const fmt=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
@@ -230,24 +232,24 @@ function validate(){
  $('.step button').disabled=!values[2];
  for(let i=0;i<4;i++)$('#cell'+i).classList.toggle('changed',values[i]!=null&&ex().ai[i]!==values[i]);
  $('.learn').classList.toggle('active',n>0);
- $('#lesson').textContent=ex().empty?'Для Reject поля заполнять не нужно.':n?'Исправлено полей — '+n+'. Решение выбираешь ты.':ex().ai[2]==null?'Можно принять решение без подсказки.':'Подсказку можно подтвердить или исправить.';
+ $('#lesson').textContent=aiLabel(ex())?aiLabel(ex())+'. Введи результат вручную.':ex().empty?'Для Reject поля заполнять не нужно.':n?'Исправлено полей — '+n+'. Решение выбираешь ты.':ex().ai[2]==null?'Можно принять решение без подсказки.':'Подсказку можно подтвердить или исправить.';
  $('.learn button').hidden=!n;
 }
 
 function modal(title,body){toggle(false);priorFocus=document.activeElement;mask.hidden=false;$('.sheet').innerHTML='<h2 id="modalName">'+title+'</h2>'+body+btn('close','Отмена','secondary');$('.sheet select, .sheet button').focus()}
 function closeSheet(){mask.hidden=true;priorFocus?.focus()}
 function queue(){
- page('queue');main.innerHTML='<h2 class="spaced">Ожидают проверки · '+(examples.length-results.size)+'</h2>'+examples.map((e,i)=>results.has(i)?'':btn('go'+i,'<b class="badge">'+(i+1)+'</b><span>'+(e.variant===fore?hold:push)+' · '+e.target+(e.variant===fore?' сек':' раз')+'<small>'+e.variant+' · Открыть видео</small></span>'+icon('right'),'item')).join('')+(results.size===examples.length?'<p>Все видео проверены.</p>'+btn('reset','Начать заново','primary'):'')
+ page('queue');main.innerHTML='<h2 class="spaced">Ожидают проверки · '+(examples.length-results.size)+'</h2>'+examples.map((e,i)=>results.has(i)?'':btn('go'+i,'<b class="badge">'+(i+1)+'</b><span>'+(e.variant===fore?hold:push)+' · '+e.target+(e.variant===fore?' сек':' раз')+'<small>'+e.variant+(aiLabel(e)?' · '+aiLabel(e):'')+' · Открыть видео</small></span>'+icon('right'),'item')).join('')+(results.size===examples.length?'<p>Все видео проверены.</p>'+btn('reset','Начать заново','primary'):'')
 }
 
 function finish(key,reason){
-  const training=key!=='reject'&&ex().variant===base&&values[0]===push&&values[1]===base&&values[2]!=null&&ex().ai[2]!=null;
+  const training=key!=='reject'&&ex().variant===base&&values[0]===push&&values[1]===base&&values[2]!=null&&(ex().ai[2]!=null||ex().status==='NOT_RECOGNIZED');
   results.set(idx,{key,reason,values:key==='reject'?null:[...values]});page('done');
  const row=(k,v)=>'<div class="row"><span>'+k+'</span><b>'+v+'</b></div>';
  const outcome={ok:'Задание выполнено.',tech:'Участник может подать апелляцию в течение 24 часов, если остальные обязательные задания дня не провалены.',fail:'Задание не выполнено. Участник выбывает без права на апелляцию.',reject:'Участник выбывает без права на апелляцию. Видео скрыто от других участников.'};
  const next=examples.findIndex((e,i)=>i>idx&&!results.has(i));
  const changes=mismatches();
-  const summary=training?(changes.length?'<h3>Исправления</h3>'+changes.map(i=>row(field(i),display(ex().ai,i)+' → '+display(values,i))).join(''):'<p>Оценка оставлена без изменений.</p>')+'<p>Для обучения требуется разрешение на использование записи.</p>':'<p>Этот пример не отправляется на обучение.</p>';
+  const summary=training?(changes.length?'<h3>Исправления</h3>'+changes.map(i=>row(field(i),display(ex().ai,i)+' → '+display(values,i))).join(''):'<p>Оценка оставлена без изменений.</p>')+(ex().status==='NOT_RECOGNIZED'?'<p>Ручной результат поможет проверить пропуск распознавания при наличии согласия.</p>':'<p>Для обучения требуется разрешение на использование записи.</p>'):'<p>Этот пример не отправляется на обучение.</p>';
  main.innerHTML='<div class="result"><div class="stamp '+key+'">'+icon(key,34)+'</div><h2>'+reason+'</h2><p>'+outcome[key]+'</p><div class="receipt">'+row(title(),goal())+(key!=='reject'?row('Ваш вариант',values[1]||'—')+row('Ваш результат',display(values,2)):'')+row('Апелляция',key==='tech'?'До 24 ч при наличии права':key==='ok'?'Не требуется':'Недоступна')+'</div>'+summary+'<small>Демо · Данные остаются в макете. Модель не обновляется.</small></div>';
  foot.hidden=false;foot.innerHTML=btn(next<0?'queue':'go'+next,next<0?'К очереди':'Следующая запись','primary')+btn('go'+idx,'Повторить сценарий','secondary')
 }

@@ -29,6 +29,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -124,7 +125,7 @@ class AnalysisWorkspaceTest {
         now.set(START.plusSeconds(899));
         await().during(Duration.ofMillis(250)).until(() -> !first.isDone());
         now.set(START.plusSeconds(900));
-        assertThat(first.get(5, TimeUnit.SECONDS).hasNoEstimate()).isTrue();
+        assertFailure(first, Status.Code.ABORTED);
         assertThat(request).doesNotExist();
         assertThat(video).hasContent("v1");
         assertBusy();
@@ -139,16 +140,16 @@ class AnalysisWorkspaceTest {
         claim();
         await().until(() -> activePolls.get() >= 3);
         Files.delete(running);
-        assertThat(first.get(5, TimeUnit.SECONDS).hasNoEstimate()).isTrue();
+        assertFailure(first, Status.Code.UNAVAILABLE);
         assertClean();
     }
 
     @Test
-    void missingWorkerLeadsToManualReview() throws Exception {
+    void missingWorkerRequiresRetry() throws Exception {
         CompletableFuture<CountPushUpsResponse> first = submit(FIRST);
         await().until(() -> Files.exists(request));
         now.set(START.plusSeconds(5));
-        assertThat(first.get(5, TimeUnit.SECONDS).hasNoEstimate()).isTrue();
+        assertFailure(first, Status.Code.UNAVAILABLE);
         assertClean();
     }
 
@@ -158,7 +159,7 @@ class AnalysisWorkspaceTest {
             Files.writeString(video, "partial");
             throw new ProcessingFailure(ProcessingError.INTEGRITY_FAILED);
         }).when(storage).download(eq(FIRST), eq(video), any(Instant.class));
-        assertThat(workspace.count(FIRST).hasNoEstimate()).isTrue();
+        assertFailure(submit(FIRST), Status.Code.UNAVAILABLE);
         assertClean();
     }
 
@@ -167,18 +168,64 @@ class AnalysisWorkspaceTest {
     void rejectsMalformedEstimate(String counts) throws Exception {
         CompletableFuture<CountPushUpsResponse> first = submit(FIRST);
         finish(claim(), counts);
-        assertThat(first.get(5, TimeUnit.SECONDS).hasNoEstimate()).isTrue();
+        assertFailure(first, Status.Code.UNAVAILABLE);
         assertClean();
     }
 
     @Test
-    void fastWorkerMayFinishBetweenPollsWithNoEstimate() throws Exception {
+    void fastWorkerMayFinishBetweenPollsWithoutRecognizingMovement() throws Exception {
         CompletableFuture<CountPushUpsResponse> first = submit(FIRST);
         String id = claim();
-        publish("{\"requestId\":\"" + id + "\",\"status\":\"NO_ESTIMATE\"}");
+        publish("{\"requestId\":\"" + id + "\",\"status\":\"NOT_RECOGNIZED\",\"version\":\"v1\"}");
         Files.delete(running);
-        assertThat(first.get(5, TimeUnit.SECONDS).hasNoEstimate()).isTrue();
+        assertThat(first.get(5, TimeUnit.SECONDS).getNotRecognizedVersion()).isEqualTo("v1");
         assertClean();
+    }
+
+    @Test
+    void workerClaimedBeforeFiveSecondsButNextPollIsAfterDeadline() throws Exception {
+        // Публикуем running между двумя проверками. Первый опрос после захвата строго в 5,010 с.
+        AtomicReference<String> claimed = new AtomicReference<>();
+        doAnswer(invocation -> {
+            if (Files.exists(request) && claimed.get() == null) {
+                JsonNode body = JsonMapper.shared().readTree(Files.readString(request));
+                assertThat(body.get("startBeforeMs").longValue()).isEqualTo(START.plusSeconds(5).toEpochMilli());
+                now.set(START.plusMillis(4950));
+                claimed.set(body.get("requestId").asString());
+                Files.writeString(running, claimed.get());
+                now.set(START.plusMillis(5010));
+            }
+            if (Files.exists(running)) {
+                activePolls.incrementAndGet();
+            }
+            return now.get();
+        }).when(clock).instant();
+        CompletableFuture<CountPushUpsResponse> first = submit(FIRST);
+        await().until(() -> activePolls.get() >= 3 || first.isDone());
+        assertThat(request).exists();
+        String id = claimed.get();
+        now.set(START.plusSeconds(6));
+        finish(id, "[15,16,17]");
+        assertThat(first.get(5, TimeUnit.SECONDS).getOk().getCandidateCounts(0)).isEqualTo(15);
+        assertClean();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ERROR", "TIMEOUT", "NO_ESTIMATE", "NOT_RECOGNIZED"})
+    void technicalOrIncompleteReplyNeverOpensCard(String status) throws Exception {
+        CompletableFuture<CountPushUpsResponse> first = submit(FIRST);
+        String id = claim();
+        publish("{\"requestId\":\"" + id + "\",\"status\":\"" + status + "\"}");
+        Files.delete(running);
+        assertFailure(first, "TIMEOUT".equals(status) ? Status.Code.ABORTED : Status.Code.UNAVAILABLE);
+        assertClean();
+    }
+
+    private static void assertFailure(CompletableFuture<CountPushUpsResponse> call, Status.Code code) {
+        ExecutionException failure = catchThrowableOfType(ExecutionException.class,
+            () -> call.get(5, TimeUnit.SECONDS));
+        assertThat(failure).isNotNull();
+        assertThat(Status.fromThrowable(failure.getCause()).getCode()).isEqualTo(code);
     }
 
     @Test

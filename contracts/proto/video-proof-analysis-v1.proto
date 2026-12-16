@@ -10,7 +10,7 @@ option java_outer_classname = "VideoProofAnalysisV1Proto";
 
 // Только Moderation по mTLS для обычных отжиманий (2, 2). Video Proof
 // связывает отправку с файлом и заданием и вызывает CheckReviewAdmission
-// до чтения MP4 или возврата NO_ESTIMATE. Повтор проверяет ту же версию.
+// до чтения MP4 или возврата disabled. Повтор проверяет ту же версию.
 service VideoProofAnalysis {
   // Занятость до начала анализа — gRPC RESOURCE_EXHAUSTED. Moderation
   // возвращает RETRY по событию допуска, карточку пока не открывает.
@@ -22,6 +22,9 @@ service VideoProofAnalysis {
   // только после commit Inbox с этим исходом.
   // Если допуск неизвестен (UNAVAILABLE или DEADLINE_EXCEEDED), вернуть
   // RETRY по событию допуска без подтверждения.
+  // UNAVAILABLE — технический сбой. ABORTED — истёк лимит начатого анализа.
+  // В обоих случаях карточку не открывать. Только ABORTED учитывается
+  // в лимите трёх попыток для одного допуска (032 T005).
   rpc CountPushUps(CountPushUpsRequest) returns (CountPushUpsResponse);
 }
 
@@ -38,9 +41,11 @@ message CountPushUpsResponse {
   // При gRPC OK обязателен ровно один результат.
   oneof result {
     PushUpEstimate ok = 1;
-    // Анализ выключен, движение не видно либо начатый анализ завершился
-    // с ошибкой или по таймауту. Ручная проверка без чисел и повтора анализа.
-    google.protobuf.Empty no_estimate = 2;
+    // Старый ответ неоднозначен. Получатель повторяет запрос без открытия карточки.
+    google.protobuf.Empty no_estimate = 2 [deprecated = true];
+    google.protobuf.Empty disabled = 3;
+    // Анализ завершился без распознавания. Непустая версия нужна для оценки пропусков.
+    string not_recognized_version = 4;
   }
 }
 

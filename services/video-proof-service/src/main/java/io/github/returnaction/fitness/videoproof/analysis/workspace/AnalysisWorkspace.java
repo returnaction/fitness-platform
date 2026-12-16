@@ -2,7 +2,6 @@ package io.github.returnaction.fitness.videoproof.analysis.workspace;
 
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 
-import com.google.protobuf.Empty;
 import io.github.returnaction.fitness.contracts.video.proof.analysis.v1.CountPushUpsResponse;
 import io.github.returnaction.fitness.contracts.video.proof.analysis.v1.PushUpEstimate;
 import io.github.returnaction.fitness.videoproof.processing.configuration.ProcessingProperties;
@@ -10,6 +9,7 @@ import io.github.returnaction.fitness.videoproof.processing.service.PlaybackAsse
 import io.github.returnaction.fitness.videoproof.processing.storage.PlaybackStorage;
 import io.grpc.Context;
 import io.grpc.Status;
+import io.grpc.StatusRuntimeException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
@@ -39,8 +39,6 @@ import tools.jackson.databind.json.JsonMapper;
 @Component
 @Slf4j
 public class AnalysisWorkspace {
-    private static final CountPushUpsResponse NO_ESTIMATE = CountPushUpsResponse.newBuilder()
-        .setNoEstimate(Empty.getDefaultInstance()).build();
     private static final JsonMapper JSON = JsonMapper.builder()
         .enable(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY, DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
         .build();
@@ -57,7 +55,7 @@ public class AnalysisWorkspace {
     private final PlaybackStorage playbackStorage;
     private final Clock clock;
 
-    /** Папки обмена готовятся до запуска контейнера. Без них доступна ручная проверка. */
+    /** Папки обмена готовятся до запуска контейнера. Без них анализ временно недоступен. */
     public AnalysisWorkspace(ProcessingProperties processingProperties, PlaybackStorage playbackStorage, Clock clock) {
         root = Path.of(processingProperties.workDir()).resolve("ai");
         video = root.resolve("in/input.mp4");
@@ -69,7 +67,7 @@ public class AnalysisWorkspace {
         this.clock = clock;
     }
 
-    /** Занятый слот требует повторной доставки. Отказ начатого анализа оставляет видео без подсказки. */
+    /** Карточку можно открыть только после завершённого анализа или при отключённом ИИ. */
     public CountPushUpsResponse count(PlaybackAsset asset) {
         CountPushUpsResponse response = tryUseSlot(asset);
         if (response == null) {
@@ -82,15 +80,19 @@ public class AnalysisWorkspace {
     @Scheduled(fixedDelayString = "${video-proof.processing.recovery-delay}")
     public void recover() {
         if (Files.exists(video, NOFOLLOW_LINKS) || Files.exists(result, NOFOLLOW_LINKS)) {
-            tryUseSlot(null);
+            try {
+                tryUseSlot(null);
+            } catch (StatusRuntimeException unavailable) {
+                log.warn("Video analysis cleanup pending, status={}", unavailable.getStatus().getCode());
+            }
         }
     }
 
-    /** Без нового видео только убирает остатки. Возвращает null, если слот занят Java или Python. */
+    /** Без нового видео только убирает остатки. При занятом слоте и фоновой уборке возвращает null. */
     private @Nullable CountPushUpsResponse tryUseSlot(@Nullable PlaybackAsset asset) {
         if (!Files.isDirectory(root, NOFOLLOW_LINKS) || !Files.isDirectory(root.resolve("in"), NOFOLLOW_LINKS)
             || !Files.isDirectory(root.resolve("out"), NOFOLLOW_LINKS)) {
-            return NO_ESTIMATE;
+            throw Status.UNAVAILABLE.asRuntimeException();
         }
         if (!SLOT.tryAcquire()) {
             return null;
@@ -102,7 +104,7 @@ public class AnalysisWorkspace {
                 return null;
             }
             if (asset == null) {
-                return NO_ESTIMATE;
+                return null;
             }
             try {
                 return analyze(asset);
@@ -113,10 +115,12 @@ public class AnalysisWorkspace {
             }
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            return NO_ESTIMATE;
+            throw Status.UNAVAILABLE.asRuntimeException();
+        } catch (StatusRuntimeException failure) {
+            throw failure;
         } catch (IOException | RuntimeException failure) {
             log.warn("Video analysis unavailable, error_type={}", failure.getClass().getName());
-            return NO_ESTIMATE;
+            throw Status.UNAVAILABLE.asRuntimeException();
         } finally {
             SLOT.release();
         }
@@ -159,25 +163,33 @@ public class AnalysisWorkspace {
     /** На запуск даём пять секунд. Лимит подсчёта относится только к работе над этим запросом. */
     private CountPushUpsResponse awaitEstimate(String id, Instant deadline) throws IOException, InterruptedException {
         boolean started = false;
-        while (!Context.current().isCancelled() && clock.instant().isBefore(deadline)) {
+        while (!Context.current().isCancelled()) {
+            Instant now = clock.instant();
+            // Worker сам проверяет startBeforeMs. Последний опрос может попасть за границу пяти секунд.
             if (!started && id.equals(readMarker())) {
                 started = true;
-                deadline = clock.instant().plus(Duration.ofMinutes(15));
+                deadline = now.plus(Duration.ofMinutes(15));
+            }
+            if (started && !now.isBefore(deadline)) {
+                throw Status.ABORTED.asRuntimeException();
             }
             // Сначала проверяем остановку, затем результат, который worker публикует до удаления running.
             boolean stopped = started && Files.notExists(running, NOFOLLOW_LINKS);
             if (Files.isRegularFile(result, NOFOLLOW_LINKS)) {
                 JsonNode reply = JSON.readTree(readSmallFile(result));
-                if (id.equals(reply.path("requestId").asString(null)) && clock.instant().isBefore(deadline)) {
+                if (id.equals(reply.path("requestId").asString(null))) {
+                    if (started && !clock.instant().isBefore(deadline)) {
+                        throw Status.ABORTED.asRuntimeException();
+                    }
                     return estimate(reply);
                 }
             }
-            if (stopped) {
-                return NO_ESTIMATE;
+            if (stopped || (!started && !now.isBefore(deadline))) {
+                throw Status.UNAVAILABLE.asRuntimeException();
             }
             Thread.sleep(POLL);
         }
-        return NO_ESTIMATE;
+        throw Status.UNAVAILABLE.asRuntimeException();
     }
 
     /** Быстрый подсчёт может завершиться между проверкой наличия маркера и его чтением. */
@@ -205,16 +217,25 @@ public class AnalysisWorkspace {
 
     /** Сохраняет порядок порогов и отличает три нуля от отсутствующей оценки. */
     private static CountPushUpsResponse estimate(JsonNode reply) {
+        String status = reply.path("status").asString(null);
+        if ("TIMEOUT".equals(status) && reply.size() == 2) {
+            throw Status.ABORTED.asRuntimeException();
+        }
         JsonNode version = reply.path("version");
+        if (!version.isString() || version.asString().isBlank()) {
+            throw Status.UNAVAILABLE.asRuntimeException();
+        }
+        if ("NOT_RECOGNIZED".equals(status) && reply.size() == 3) {
+            return CountPushUpsResponse.newBuilder().setNotRecognizedVersion(version.asString()).build();
+        }
         JsonNode counts = reply.path("counts");
-        if (reply.size() != 4 || !"OK".equals(reply.path("status").asString(null))
-            || !version.isString() || version.asString().isBlank() || !counts.isArray() || counts.size() != 3) {
-            return NO_ESTIMATE;
+        if (reply.size() != 4 || !"OK".equals(status) || !counts.isArray() || counts.size() != 3) {
+            throw Status.UNAVAILABLE.asRuntimeException();
         }
         PushUpEstimate.Builder estimate = PushUpEstimate.newBuilder().setCounterVersion(version.asString());
         for (JsonNode count : counts) {
             if (!count.isInt() || count.intValue() < 0) {
-                return NO_ESTIMATE;
+                throw Status.UNAVAILABLE.asRuntimeException();
             }
             estimate.addCandidateCounts(count.intValue());
         }

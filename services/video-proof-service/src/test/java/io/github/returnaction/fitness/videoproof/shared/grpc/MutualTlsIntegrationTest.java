@@ -99,7 +99,7 @@ class MutualTlsIntegrationTest {
                 assertRejected(null, null, Status.Code.UNAVAILABLE);
                 assertRejected(keyPair(), MODERATION, Status.Code.UNAVAILABLE);
                 verifyNoInteractions(analysisAssetRepo, challengeAccessClient, analysisWorkspace);
-                assertThat(count(ca, MODERATION).hasNoEstimate()).isTrue();
+                assertThat(count(ca, MODERATION).hasDisabled()).isTrue();
                 verify(challengeAccessClient).checkReviewAdmission(any());
                 verifyNoInteractions(analysisWorkspace);
             });

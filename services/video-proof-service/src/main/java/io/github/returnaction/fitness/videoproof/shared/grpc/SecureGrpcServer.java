@@ -23,7 +23,7 @@ public final class SecureGrpcServer implements SmartLifecycle {
     private final Server server;
     private volatile boolean running;
 
-    /** Открывает CountPushUps и при выключенном анализе, чтобы Moderation могла получить NO_ESTIMATE. */
+    /** Открывает CountPushUps и при выключенном анализе, чтобы Moderation могла получить DISABLED. */
     public SecureGrpcServer(VideoProofAnalysisGrpcService videoProofAnalysisGrpcService,
                             @Value("${video-proof.grpc.address}") String address,
                             @Value("${video-proof.grpc.port}") int port,

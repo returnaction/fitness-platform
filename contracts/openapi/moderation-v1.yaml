@@ -54,6 +54,7 @@ components:
                     - caseId: 11111111-1111-4111-8111-111111111111
                       state: OPEN
                       version: 1
+                      aiStatus: SUCCESS
                       createdAt: '2026-12-16T09:02:00Z'
                       exerciseName: Push-ups
                       variationName: Standard
@@ -101,7 +102,42 @@ components:
                         description: Standard push-ups.
                         instructions: Place your palms and toes on the floor, keep your body straight, lower yourself, then push back up.
                         target: {metric: REPETITIONS, value: 30, unit: REP}
+                      aiStatus: SUCCESS
                       ai: {exerciseId: null, variationId: null, value: 28, unit: REP, technique: null}
+                  disabled:
+                    value:
+                      caseId: 11111111-1111-4111-8111-111111111114
+                      state: OPEN
+                      version: 1
+                      asset: {id: 22222222-2222-4222-8222-222222222224, generation: 1}
+                      task:
+                        schemaVersion: 1
+                        exerciseId: 2
+                        variationId: 2
+                        exerciseName: Push-ups
+                        variationName: Standard
+                        description: Standard push-ups.
+                        instructions: Place your palms and toes on the floor, keep your body straight, lower yourself, then push back up.
+                        target: {metric: REPETITIONS, value: 30, unit: REP}
+                      aiStatus: DISABLED
+                      ai: null
+                  notRecognized:
+                    value:
+                      caseId: 11111111-1111-4111-8111-111111111115
+                      state: OPEN
+                      version: 1
+                      asset: {id: 22222222-2222-4222-8222-222222222225, generation: 1}
+                      task:
+                        schemaVersion: 1
+                        exerciseId: 2
+                        variationId: 2
+                        exerciseName: Push-ups
+                        variationName: Standard
+                        description: Standard push-ups.
+                        instructions: Place your palms and toes on the floor, keep your body straight, lower yourself, then push back up.
+                        target: {metric: REPETITIONS, value: 30, unit: REP}
+                      aiStatus: NOT_RECOGNIZED
+                      ai: null
                   noEstimate:
                     summary: Ручная проверка без подсказки
                     value:
@@ -118,6 +154,7 @@ components:
                         description: Standard forearm plank.
                         instructions: Support yourself on your forearms and toes, keep your body straight, and hold the position for the specified number of seconds.
                         target: {metric: DURATION, value: 60, unit: SECOND}
+                      aiStatus: null
                       ai: null
           '400': {$ref: '#/components/responses/BadRequest'}
           '401': {$ref: '#/components/responses/Unauthorized'}
@@ -317,6 +354,9 @@ components:
         description: {type: string, minLength: 1}
         instructions: {type: string, minLength: 1}
         target: {$ref: '#/components/schemas/Target'}
+    AiStatus:
+      description: Для обычных отжиманий ИИ выключен, дал счёт или не распознал движение. Для остальных заданий null.
+      enum: [DISABLED, SUCCESS, NOT_RECOGNIZED, null]
     ReviewPage:
       type: object
       additionalProperties: false
@@ -328,11 +368,12 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [caseId, state, version, createdAt, exerciseName, variationName, target]
+            required: [caseId, state, version, aiStatus, createdAt, exerciseName, variationName, target]
             properties:
               caseId: {type: string, format: uuid}
               state: {const: OPEN}
               version: {$ref: './challenge-v1.yaml#/components/schemas/PositiveInt64'}
+              aiStatus: {$ref: "#/components/schemas/AiStatus"}
               createdAt: {$ref: '#/components/schemas/Instant'}
               exerciseName: {type: string, minLength: 1}
               variationName: {type: string, minLength: 1}
@@ -341,7 +382,7 @@ components:
     ReviewDetail:
       type: object
       additionalProperties: false
-      required: [caseId, state, version, asset, task, ai]
+      required: [caseId, state, version, asset, task, aiStatus, ai]
       properties:
         caseId: {type: string, format: uuid}
         state: {const: OPEN}
@@ -354,8 +395,9 @@ components:
             id: {type: string, format: uuid}
             generation: {type: integer, const: 1}
         task: {$ref: '#/components/schemas/TaskSnapshot'}
+        aiStatus: {$ref: "#/components/schemas/AiStatus"}
         ai:
-          description: Только основной счёт обычных отжиманий. Выключенный анализ или NO_ESTIMATE даёт null.
+          description: Только при SUCCESS передаётся основной счёт обычных отжиманий, включая ноль.
           oneOf:
             - type: 'null'
             - $ref: '#/components/schemas/Assessment'
@@ -365,15 +407,28 @@ components:
                 value: {type: integer, maximum: 2147483647}
                 unit: {const: REP}
                 technique: {type: 'null'}
-      if:
-        properties: {ai: {type: object}}
-      then:
-        properties:
-          task:
+      allOf:
+        - if:
             properties:
-              exerciseId: {const: 2}
-              variationId: {const: 2}
-              target: {properties: {metric: {const: REPETITIONS}}}
+              task:
+                properties:
+                  exerciseId: {const: 2}
+                  variationId: {const: 2}
+          then:
+            properties:
+              aiStatus: {type: string}
+              task:
+                properties:
+                  target: {properties: {metric: {const: REPETITIONS}}}
+          else:
+            properties:
+              aiStatus: {type: 'null'}
+        - if:
+            properties: {aiStatus: {const: SUCCESS}}
+          then:
+            properties: {ai: {type: object}}
+          else:
+            properties: {ai: {type: 'null'}}
     NullableCatalogId:
       oneOf:
         - type: 'null'

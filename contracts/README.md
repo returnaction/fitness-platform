@@ -43,7 +43,7 @@ Gateway только при наличии отдельного клиентск
   [CountPushUps](proto/video-proof-analysis-v1.proto) используют одну проверку
   [CheckReviewAdmission](proto/challenge-review-admission-v1.proto) в Challenge.
 
-Версию `grpc-contracts` 0.1.3 используют Gateway, Identity, Accounts, Coins,
+Версию `grpc-contracts` 0.1.4 используют Gateway, Identity, Accounts, Coins,
 Challenge и Video Proof. Добавлены отдельные пакеты v1 без изменения сообщений 029.
 
 ### Другие интерфейсы
