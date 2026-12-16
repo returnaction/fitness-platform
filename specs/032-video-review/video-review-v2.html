@@ -237,7 +237,7 @@ function validate(){
 function modal(title,body){toggle(false);priorFocus=document.activeElement;mask.hidden=false;$('.sheet').innerHTML='<h2 id="modalName">'+title+'</h2>'+body+btn('close','Отмена','secondary');$('.sheet select, .sheet button').focus()}
 function closeSheet(){mask.hidden=true;priorFocus?.focus()}
 function queue(){
- page('queue');main.innerHTML='<h2 class="spaced">Ожидают проверки · '+(examples.length-results.size)+'</h2>'+examples.map((e,i)=>results.has(i)?'':btn('go'+i,'<b class="badge">'+(i+1)+'</b><span>'+(e.variant===fore?hold:push)+' · '+e.target+(e.variant===fore?' сек':' раз')+'<small>'+e.variant+' · '+fmt(lengthOf(e))+' · Взять на проверку</small></span>'+icon('right'),'item')).join('')+(results.size===examples.length?'<p>Все видео проверены.</p>'+btn('reset','Начать заново','primary'):'')
+ page('queue');main.innerHTML='<h2 class="spaced">Ожидают проверки · '+(examples.length-results.size)+'</h2>'+examples.map((e,i)=>results.has(i)?'':btn('go'+i,'<b class="badge">'+(i+1)+'</b><span>'+(e.variant===fore?hold:push)+' · '+e.target+(e.variant===fore?' сек':' раз')+'<small>'+e.variant+' · Открыть видео</small></span>'+icon('right'),'item')).join('')+(results.size===examples.length?'<p>Все видео проверены.</p>'+btn('reset','Начать заново','primary'):'')
 }
 
 function finish(key,reason){

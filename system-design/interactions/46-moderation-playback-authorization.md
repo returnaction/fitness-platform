@@ -8,14 +8,16 @@ TLS и авторизация должны соответствовать [до�
 ## Предлагаемый путь
 
 1. Клиент с access token просит у Video Proof URL для `asset_id` и `case_id`.
-   Video Proof проверяет пользователя и актуальность сессии; ID не даёт прав.
+   Gateway проверяет JWT и сессию. Video Proof проверяет `MODERATOR` в `roles`
+   исходного JWT. Идентификаторы пользователя и сессии берёт из `sub` и `sid`.
 2. Video Proof вызывает Moderation по gRPC `CheckPlaybackAccess`, передавая
    проверенный `subject_user_id`, `session_id`, `case_id`, `asset_id`,
    `asset_generation` и `request_id` в доверенном сервисном канале.
    Клиенту нельзя самостоятельно подставить доверенный subject. Moderation
-   проверяет роль `MODERATOR`, открытое состояние карточки и точную версию файла.
-   Для проверки от имени пользователя нужны действующая сессия и подтверждённая роль.
-   Сервисная идентификация Video Proof сама по себе не даёт прав модератора.
+   проверяет подлинность вызова от Video Proof, открытое состояние карточки
+   и точную версию файла. JWT и роль в gRPC не передаются. Для своих HTTP-запросов
+   Moderation самостоятельно проверяет роль из JWT. Вызов от сервиса не заменяет
+   проверку прав пользователя на входе в Video Proof.
 3. Moderation синхронно проверяет у Challenge `CheckReviewAdmission` текущие
    `admission_id`, `admission_version`, `submission_id` и `task_id`.
    Challenge читает авторитетное состояние, а не потенциально отстающую реплику.
@@ -35,7 +37,7 @@ asset_generation}`; обязательные UUID и положительный 
 `{case_id, submission_id, asset_id, asset_generation, admission_id,
 admission_version, checked_at}`. В ответе нет URL, identity участника и секрета.
 
-`DENY` с кодом `ROLE_REQUIRED`, `CASE_CLOSED` или
+`DENY` с кодом `CASE_CLOSED` или
 `ASSET_MISMATCH` — известный отказ; клиенту выдаётся общая ошибка доступа без
 лишней информации. `UNAVAILABLE` / `DEADLINE_EXCEEDED` — временно неизвестно,
 Video Proof URL не выдаёт. `UNAUTHENTICATED` / `PERMISSION_DENIED` для сервисной

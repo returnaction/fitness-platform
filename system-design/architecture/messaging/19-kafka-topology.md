@@ -11,6 +11,7 @@ Kafka для запуска не требуется. Имена событий �
 | Тип | Единственный владелец схемы | Получение и повторы |
 | --- | --- | --- |
 | `video.ready` | [Video Proof → Challenge](../../interactions/44-video-moderation-handoff.md#событие-videoreadyv1--предлагаемый-контракт) | Challenge проверяет submission и версию файла; тот же факт не создаёт новый допуск. |
+| `video.upload_failed` | [Video Proof → Challenge](../../interactions/44-video-moderation-handoff.md#пропуск-срока-доставки) | Подтверждённое опоздание по 029. Повтор не меняет результат. |
 | `proof.review_admitted` | [Challenge → Moderation](../../interactions/44-video-moderation-handoff.md#событие-proofreview_admittedv1--предлагаемый-контракт) | Moderation проверяет версию допуска и tombstone; повтор не создаёт вторую карточку. |
 | `proof.review_admission_revoked` | [Challenge → Moderation](../../interactions/48-moderation-events.md) | Сохраняется версия отзыва. Опоздавший допуск не открывает карточку. |
 | `moderation.review_decided` | [Moderation → Challenge](../../services/moderation/47-moderation-api.md#события-и-отказ) | Challenge проверяет решение и актуальность допуска; зависимость может ожидать. |
