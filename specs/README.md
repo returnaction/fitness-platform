@@ -74,6 +74,10 @@ specs/
 
 ## Текущий статус
 
+[034 — Распределение призового фонда](034-challenge-settlement/spec.md) — `draft`. После 033. [План](034-challenge-settlement/plan.md) · [Задачи](034-challenge-settlement/tasks.md)
+
+[033 — Завершение челленджа и определение победителей](033-challenge-results/spec.md) — `draft`. [План](033-challenge-results/plan.md) · [Задачи](033-challenge-results/tasks.md)
+
 [032 — Проверка видео с подсказкой ИИ](032-video-review/spec.md) — `implemented`. [Приёмка на Windows и Samsung](032-video-review/T008-verification.md) пройдена 16 декабря 2026 года. [Макет v2](032-video-review/video-review-v2.html) · [План](032-video-review/plan.md) · [Задачи](032-video-review/tasks.md).
 
 [031 — Сборка видео из фрагментов и сохранение в S3](031-video-assembly/spec.md) — `implemented`. [Локальная приёмка на Windows и Samsung](031-video-assembly/T004-verification.md) пройдена. [План](031-video-assembly/plan.md) · [Задачи T001–T004](031-video-assembly/tasks.md).
