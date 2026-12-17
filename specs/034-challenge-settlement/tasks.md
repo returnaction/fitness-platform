@@ -12,7 +12,7 @@
 
   **Область и вход** — Coins, Challenge, Gateway после приёмки 033 и согласования 034. [coins-challenge-reservations-v1.proto](https://github.com/returnaction/fitness-platform/blob/639a0c0618e3924cae4b712a8ba483e03877e8ce/contracts/proto/coins-challenge-reservations-v1.proto), [coins-wallet-v1.yaml](https://github.com/returnaction/fitness-platform/blob/639a0c0618e3924cae4b712a8ba483e03877e8ce/contracts/openapi/coins-wallet-v1.yaml), [gateway-v1.yaml](https://github.com/returnaction/fitness-platform/blob/639a0c0618e3924cae4b712a8ba483e03877e8ce/contracts/openapi/gateway-v1.yaml), [CoinReservationClient.java](https://github.com/returnaction/fitness-platform/blob/639a0c0618e3924cae4b712a8ba483e03877e8ce/services/challenge-service/src/main/java/io/github/returnaction/fitness/challenge/publication/client/coins/CoinReservationClient.java).
 
-  Согласовать открытые вопросы, определить новый protobuf и обе операции OpenAPI по spec. Зафиксировать канонический пример, ACK и совместимость резервов. Вне шага — бизнес-обработчики.
+  Согласовать открытые вопросы, определить новый protobuf и обе операции OpenAPI по spec. Зафиксировать единый challenge_id в SubmitPage, подтверждении и личном расчёте. Пересчитать оба хеша из примера независимо и сверить с 033. Сохранить совместимость резервов. Вне шага — бизнес-обработчики.
 
   **Готовность** — C1,C4/S2,S7. Генерация контрактов, независимая проверка digest, ошибок и старых клиентов без новых обязательных полей.
 
@@ -22,9 +22,9 @@
 
   **Область и вход** — Coins, PostgreSQL после T001. [005-coin-stake-sets.sql](https://github.com/returnaction/fitness-platform/blob/639a0c0618e3924cae4b712a8ba483e03877e8ce/services/coins-service/src/main/resources/db/changelog/changes/005-coin-stake-sets.sql), [003-create-coin-holds.sql](https://github.com/returnaction/fitness-platform/blob/639a0c0618e3924cae4b712a8ba483e03877e8ce/services/coins-service/src/main/resources/db/changelog/changes/003-create-coin-holds.sql), [002-create-daily-reward.sql](https://github.com/returnaction/fitness-platform/blob/639a0c0618e3924cae4b712a8ba483e03877e8ce/services/coins-service/src/main/resources/db/changelog/changes/002-create-daily-reward.sql), [StakeReservationIntegrationTest.java](https://github.com/returnaction/fitness-platform/blob/639a0c0618e3924cae4b712a8ba483e03877e8ce/services/coins-service/src/test/java/io/github/returnaction/fitness/coins/stake/StakeReservationIntegrationTest.java).
 
-  Создать [расчёт](spec.md#coin_settlements) и [состав](spec.md#coin_settlement_members) через Liquibase на заполненной 005. Подготовить выборку и блокировки для приёма. Вне шага — проводки и включение доставки.
+  Создать [расчёт](spec.md#coin_settlements) и [состав](spec.md#coin_settlement_members) через Liquibase на заполненной 005. Использовать challenge_id как PK расчёта. Хранить ожидаемые N и W из заголовка и прогресс приёма. Подготовить выборку и блокировки для приёма. Вне шага — проводки и включение доставки.
 
-  **Готовность** — C1/S2,S3. Проверка FK, уникальности R, пользователя и hold, знаков, длины хеша, этапов, старых резервов и остатков на PostgreSQL.
+  **Готовность** — C1/S2,S3. Проверка FK, единственности расчёта на challenge_id, пользователя в турнире и hold, знаков, длины хеша, этапов, старых резервов и остатков на PostgreSQL.
 
 - [ ] **T003 — Согласовать закрытие набора и поздний возврат**
 
@@ -40,7 +40,7 @@
 
   Реализовать SubmitPage, проверку единственной служебной идентичности и roster_digest из 033, последовательности, связей и полноты, сверку повторов, атомарное закрытие и seed T002. Проверить конкуренцию с Release T003. Вне шага — изменение кошельков.
 
-  **Готовность** — C1,C3/S2,S3. ACK только после commit. Сверить 501 и 1001 строку, неверный размер, чужой сертификат, конфликт R, потерю ACK. Нет выдачи долей при неполном наборе.
+  **Готовность** — C1,C3/S2,S3. ACK только после commit. Сверить 501 и 1001 строку, неверный размер, чужой сертификат, изменённый исход и хеш того же challenge_id, потерю ACK. Нет выдачи долей при неполном наборе.
 
 - [ ] **T005 — Назначить доли**
 
@@ -70,15 +70,15 @@
 
   **Область и вход** — Challenge после T007. [ReviewOutboxRepository.java](https://github.com/returnaction/fitness-platform/blob/639a0c0618e3924cae4b712a8ba483e03877e8ce/services/challenge-service/src/main/java/io/github/returnaction/fitness/challenge/review/repository/ReviewOutboxRepository.java), [ReviewDeliveryJob.java](https://github.com/returnaction/fitness-platform/blob/639a0c0618e3924cae4b712a8ba483e03877e8ce/services/challenge-service/src/main/java/io/github/returnaction/fitness/challenge/review/scheduler/ReviewDeliveryJob.java), [ChallengeParticipantRepository.java](https://github.com/returnaction/fitness-platform/blob/639a0c0618e3924cae4b712a8ba483e03877e8ce/services/challenge-service/src/main/java/io/github/returnaction/fitness/challenge/program/repository/ChallengeParticipantRepository.java), [010-review-admission.sql](https://github.com/returnaction/fitness-platform/blob/639a0c0618e3924cae4b712a8ba483e03877e8ce/services/challenge-service/src/main/resources/db/changelog/changes/010-review-admission.sql).
 
-  Сначала разделить типы исходящих сообщений. Добавить создание события при новом FINISHED и повторяемый перенос итогов 033, собрать страницы по join_sequence с проверкой обеих операций. Подготовить счётчики сверки. Вне шага — вызов Coins.
+  Сначала разделить типы исходящих сообщений. Добавить создание события при новом FINISHED и повторяемый перенос из challenges по id с тем же ключом события. Считать N и W по всем участиям до пагинации, брать сохранённый roster_digest. Собрать страницы по join_sequence с проверкой обеих операций. Подготовить счётчики сверки. Вне шага — вызов Coins.
 
-  **Готовность** — C1/S1,S3. Старый и новый R, повтор миграции, пропуски в последовательности, две записи на участника, отсутствие связи. Ничего лишнего не уходит в Moderation.
+  **Готовность** — C1/S1,S3. Финалы до и после подключения 034, повтор переноса, одновременная отправка одного challenge_id, пропуски в последовательности, две записи на участника, отсутствие связи. Ничего лишнего не уходит в Moderation.
 
 - [ ] **T009 — Доставить итог до подтверждения**
 
   **Область и вход** — Challenge → Coins после T008. [CoinReservationClient.java](https://github.com/returnaction/fitness-platform/blob/639a0c0618e3924cae4b712a8ba483e03877e8ce/services/challenge-service/src/main/java/io/github/returnaction/fitness/challenge/publication/client/coins/CoinReservationClient.java), [ChallengeJoinRecoveryScheduler.java](https://github.com/returnaction/fitness-platform/blob/639a0c0618e3924cae4b712a8ba483e03877e8ce/services/challenge-service/src/main/java/io/github/returnaction/fitness/challenge/join/scheduler/ChallengeJoinRecoveryScheduler.java), [ChallengeParticipantRepository.java](https://github.com/returnaction/fitness-platform/blob/639a0c0618e3924cae4b712a8ba483e03877e8ce/services/challenge-service/src/main/java/io/github/returnaction/fitness/challenge/program/repository/ChallengeParticipantRepository.java), [CoinReservationClientTest.java](https://github.com/returnaction/fitness-platform/blob/639a0c0618e3924cae4b712a8ba483e03877e8ce/services/challenge-service/src/test/java/io/github/returnaction/fitness/challenge/publication/client/coins/CoinReservationClientTest.java).
 
-  Добавить обработчик очереди T008, защищённый клиент T001, короткий захват работы, отправку вне транзакции и проверку ACK. Последний ACK закрывает доставку. Проверить продолжение старых результатов. Вне шага — повторное определение победителей.
+  Добавить обработчик очереди T008, защищённый клиент T001, короткий захват работы и отправку вне транзакции. Проверять ACK. Для многостраничной передачи сохранить N и W вместе с первой подтверждённой позицией. Последний ACK закрывает доставку и убирает оба временных счётчика из payload. Проверить продолжение старых результатов. Вне шага — повторное определение победителей.
 
   **Готовность** — C1,C3/S1–S3,S6. Два отправителя, просроченный ответ, рестарт после commit, остановка Coins, конфликт. Единственный расчёт, счётчик продвигается только вперёд.
 
@@ -114,7 +114,7 @@
 
   Сначала рассчитать сохранённую дуэль 033. Отдельно зарегистрировать игроков, получить по 10 монет подарком, создать дуэль по 10, вступить, сверить резервы, автостарт и задания. Снять 6 и 5 повторов, загрузить, собрать MP4, проверить подсказки ИИ, зачёт и отказ. Дождаться одного FINISHED, проведения и обновления обоих кошельков, истории и карточек. Повторить доставку при потере ACK и после рестарта. Проверить также группу с остатком. Вне шага — манипуляции с реальными балансами.
 
-  **Готовность** — S8/C1–C5. На новых кошельках итог 20/0 и 0/0, чистыми +10 и −10. Сверить R, очередь, участников, резервы, нулевой escrow и неизменный набор ledger до и после повтора. Сохранить обезличенный отчёт по факту.
+  **Готовность** — S8/C1–C5. На новых кошельках итог 20/0 и 0/0, чистыми +10 и −10. Сверить challengeId, хеш, очередь, участников, резервы, нулевой escrow и неизменный набор ledger до и после повтора. Сохранить обезличенный отчёт по факту.
 
 ## Связанные Pull Request
 

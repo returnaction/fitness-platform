@@ -9,6 +9,8 @@
 
 Игрок видит, почему турнир ещё ждёт проверки, кто победил и каков его собственный итог. После финала Challenge навсегда сохраняет один результат, пригодный для расчёта даже при отключённом Coins.
 
+**Один турнир — один итог.** Новых таблиц в Challenge нет. В `challenges` добавляем четыре поля, победителей определяем по `challenge_participants`. Для чтения результата и расчёта в 034 используем один и тот же `challengeId`.
+
 ## Границы
 
 ### Входит в эту спецификацию
@@ -125,7 +127,7 @@ flowchart TD
 
 В примерах UUID в пути равен `challengeId`. Все перечисленные поля обязательны, `?` означает допустимый JSON null. ID — UUID, время — UTC RFC 3339, числа — целые. Списки — `items` и `nextCursor` (строка?, null на последней странице). Запрашивать limit+1, вернуть до limit. Пустая страница — 200 и пустой массив.
 
-**1. Мои итоги.** `GET /api/v1/challenges/me/results?limit=20`. Параметры необязательны, `limit` 20–100, по умолчанию 20, `cursor` UUID последнего challenge из своего списка. По `closed_at DESC, challenge_id DESC`, опору искать среди своих. Только AWAITING_RESULTS и FINISHED. У строки `challengeId, title` (строка), `mode` (режим), `closedAt`, `status` PENDING/FINAL, `viewerOutcome` WON/LOST/DRAW либо null до финала.
+**1. Мои итоги.** `GET /api/v1/challenges/me/results?limit=20`. Параметры необязательны, `limit` 20–100, по умолчанию 20, `cursor` UUID последнего challenge из своего списка. По `challenges.closed_at DESC, challenges.id DESC`, опору искать среди своих. Только AWAITING_RESULTS и FINISHED. У строки `challengeId` (UUID), `title` (строка), `mode` (режим), `closedAt`, `status` PENDING/FINAL, `viewerOutcome` WON/LOST/DRAW либо null до финала.
 
 ```json
 {"items":[{"challengeId":"00000000-0000-4000-8000-000000000033","title":"Шесть отжиманий","mode":"HEAD_TO_HEAD","closedAt":"2026-12-16T17:00:00Z","status":"FINAL","viewerOutcome":"WON"}],"nextCursor":null}
@@ -134,10 +136,10 @@ flowchart TD
 **2. Личный итог.** `GET /api/v1/challenges/00000000-0000-4000-8000-000000000033/result`. Только путь `{challengeId}`. Доступен и из активной карточки. `status` PENDING (OPEN, ACTIVE, AWAITING_RESULTS), FINAL или CANCELLED. `closedAt?` и `early?` появляются при закрытии, `early` — логический признак закрытия раньше последнего дедлайна. `stakeAmount` int64 и `participantCount` int64 — ставка и подтверждённое количество. Банк при закрытии равен их точному произведению. `myFailedDay?` 1–30 и `myFailure?` показываются парой при выбытии, включая выбывшего победителя. До финала день может уточниться.
 
 ```json
-{"challengeId":"00000000-0000-4000-8000-000000000033","title":"Шесть отжиманий","mode":"HEAD_TO_HEAD","stakeAmount":100,"participantCount":2,"status":"FINAL","closedAt":"2026-12-16T17:00:00Z","early":true,"myFailedDay":null,"myFailure":null,"waitingFor":null,"result":{"resultId":"00000000-0000-4000-8000-000000000034","outcome":"SINGLE_WINNER","viewerOutcome":"WON","winnersCount":1,"finalizedAt":"2026-12-16T17:01:00Z"}}
+{"challengeId":"00000000-0000-4000-8000-000000000033","title":"Шесть отжиманий","mode":"HEAD_TO_HEAD","stakeAmount":100,"participantCount":2,"status":"FINAL","closedAt":"2026-12-16T17:00:00Z","early":true,"myFailedDay":null,"myFailure":null,"waitingFor":null,"result":{"outcome":"SINGLE_WINNER","viewerOutcome":"WON","winnersCount":1,"finalizedAt":"2026-12-16T17:01:00Z"}}
 ```
 
-- `result` объект только у FINAL, иначе null. `outcome`, `viewerOutcome` — коды таблицы выше, `winnersCount` int64 включает обе доли DRAW. Время финала не является временем выплаты.
+- `result` — объект только у FINAL, иначе null. Отдельный ID итога не выдаём. `outcome`, `viewerOutcome` — коды таблицы выше, `winnersCount` int64 включает обе доли DRAW. Время финала не является временем выплаты.
 - `waitingFor` строка только при PENDING. Приоритет для владельца — `APPEAL_WINDOW` (право), `REVIEW` (его значимая загрузка или проверка), затем `GAME` до закрытия или `RESULTS` после. Чужой статус не передавать.
 - `myFailure` — `MISSED` без разрешения, `UPLOAD_LATE` с разрешением и подтверждённым провалом доставки, `TECHNIQUE`, `TASK_NOT_MET` или `UNSUITABLE` по вердикту. Отменённое из-за другого задания право не считать причиной. Для этого в проваленном дне исключить производные отказы по технике при наличии самостоятельного окончательного провала другого типа. Если все отказы по технике, показываем общую категорию.
 
@@ -159,46 +161,73 @@ flowchart TD
 
 ## Данные и конфиденциальность
 
-### challenge_results
+### challenges
 
-Предложение для `fitness_challenge.public`, владелец Challenge. Одна строка с момента закрытия приёма до бессрочного хранения финала. Нужна для неизменного момента отсечения, идентификатора расчёта и чтения после перезапуска. [Модель владельца](../../system-design/services/challenge/38-challenge-data-model.md) описывает более широкий проект.
+Владелец — Challenge, `fitness_challenge.public.challenges`. Дополняем [существующую строку турнира](../../services/challenge-service/src/main/resources/db/changelog/changes/001-create-challenges.sql). Ключ результата — её `id UUID PRIMARY KEY`. Связь с игроками уже есть через `challenge_participants.challenge_id`. Новые ключи, индексы и отдельная версия правил не нужны. Существующее поле `version` служит для защиты от конкурентных изменений.
 
-| Поле | SQL | NULL | DEFAULT | Смысл и заполнение |
+| Новое поле | SQL | NULL | DEFAULT | Что записываем |
 | --- | --- | --- | --- | --- |
-| id | UUID | нет | нет | PK, новый resultId при закрытии. До фиксации наружу не выдаётся |
-| challenge_id | UUID | нет | нет | UNIQUE FK → challenges.id ON DELETE RESTRICT |
-| closed_at | TIMESTAMPTZ | нет | нет | Последний дедлайн либо первая досрочная граница по плану (срок или момент применения факта) |
-| finalized_at | TIMESTAMPTZ | да | NULL | Время решения из Clock под блокировкой, один раз |
-| outcome | VARCHAR(32) | да | NULL | Тип итога |
-| participant_count | BIGINT | нет | нет | Число подтверждённых на момент закрытия |
-| winner_count | BIGINT | да | NULL | Число получателей |
-| roster_digest | BYTEA | да | NULL | SHA-256 состава и ролей, 32 байта, записывается вместе с итогом |
-| rule_version | INTEGER | нет | нет | 1, версия алгоритма и источника данных для 034 |
+| closed_at | TIMESTAMPTZ | да | NULL | Последний дедлайн или более ранний момент закрытия по правилам выше. Один раз |
+| finalized_at | TIMESTAMPTZ | да | NULL | Момент окончательного решения по серверному Clock под блокировкой |
+| outcome | VARCHAR(32) | да | NULL | SINGLE_WINNER, MULTIPLE_WINNERS или DRAW |
+| roster_digest | BYTEA | да | NULL | Контрольная сумма состава и ролей для 034, SHA-256, 32 байта |
 
-CHECK — `participant_count >= 2`, `rule_version = 1`. Из тройки finalized_at, outcome, winner_count заполнены ноль либо три. CHECK — наличие roster_digest эквивалентно наличию finalized_at, при заполнении длина ровно 32 байта. При заполнении время ≥ closed_at и выполняется одна из ветвей — SINGLE_WINNER с 1, MULTIPLE_WINNERS с 2…participant_count, DRAW с 2 из 2. Режим проверяет алгоритм по challenges. До финала разрешить только однократное заполнение тройки и контрольной суммы, ключи, время и состав неизменны. Запретить UPDATE после финала и DELETE триггером по образцу [программы](../../services/challenge-service/src/main/resources/db/changelog/changes/003-create-challenge-tasks.sql). Только индексы PK/UNIQUE.
+**Ограничения CHECK.** Состояние строки должно соответствовать одной строке таблицы ниже. Явно проверять IS NULL и IS NOT NULL, чтобы неизвестное значение не прошло проверку.
+
+| status | closed_at | finalized_at, outcome, roster_digest |
+| --- | --- | --- |
+| OPEN, ACTIVE, CANCELLED | NULL | Все NULL |
+| AWAITING_RESULTS | Заполнено | Все NULL |
+| FINISHED | Заполнено | Заполнены все три, finalized_at ≥ closed_at, длина хеша 32 байта |
+
+При закрытии обязателен `started_at` и `closed_at >= started_at`. Для дуэли допустимы SINGLE_WINNER и DRAW, для группы — SINGLE_WINNER и MULTIPLE_WINNERS. Число получателей зависит от других строк, его проверяет Challenge перед фиксацией.
+
+**Как получить количество.** На весь турнир один запрос к участникам без соединения с заданиями, чтобы одно участие считалось один раз. До финала показываем только общее количество. После финала в дуэли с ничьей обе строки COMPLETED дают две доли.
+
+```sql
+SELECT count(*) AS participant_count,
+       count(*) FILTER (
+           WHERE p.status = 'WINNER'
+              OR (c.outcome = 'DRAW' AND p.status = 'COMPLETED')
+       ) AS winner_count
+FROM challenges c
+JOIN challenge_participants p ON p.challenge_id = c.id
+WHERE c.id = :challengeId
+```
+
+Это вычисляемые значения для уже найденного турнира. В таблице `challenges` для них нет отдельных колонок. Для списка получателей применяем тот же фильтр. Сама проверка доступа по текущему пользователю выполняется отдельно от подсчёта полного состава.
+
+**Фиксация.** При переходе в AWAITING_RESULTS заполнить только closed_at. После всех значимых решений в одной транзакции обновить статусы участников и записать FINISHED с оставшимися тремя полями. Если ожидать нечего, допустим один переход ACTIVE → FINISHED с заполнением четырёх полей. Уже заданное закрытие не переносить. Защитить от изменения границы, повторной записи и удаления финала по [примеру ограничения изменений](../../services/challenge-service/src/main/resources/db/changelog/changes/003-create-challenge-tasks.sql). Хранить итог вместе с турниром без автоматического удаления. [Модель владельца](../../system-design/services/challenge/38-challenge-data-model.md) сохраняет более ранний проект для сравнения.
 
 ### Существующие данные
 
-Физическую схему существующих таблиц не меняем. Поля через запятую имеют общие характеристики. Здесь и далее без `?` колонка NOT NULL, без `=` нет явного DEFAULT. Для ранее существующих таблиц приведены поля записи и полный состав основных строк, источники неизменяемых правил — миграции по ссылкам.
+Ниже приведены исходные поля до 033. Новые поля описаны [выше](#challenges). Остальные таблицы сохраняют прежнюю схему. Без `?` колонка NOT NULL, без `=` нет явного DEFAULT.
 
 | Challenge, public | Поля и ограничения | Как используется |
 | --- | --- | --- |
-| [challenges](../../services/challenge-service/src/main/resources/db/changelog/changes/001-create-challenges.sql) | id UUID PK, creator_user_id UUID, title VARCHAR(100) непустой, description VARCHAR(200)?, mode VARCHAR(32), status VARCHAR(32)=OPEN, cancellation_reason VARCHAR(64)?, visibility VARCHAR(32)=PUBLIC, stake_amount BIGINT >0, min_participants INTEGER ≥2, max_participants INTEGER? ≥ min, duration_days SMALLINT 1–30, start_mode VARCHAR(32), scheduled_start_at и started_at TIMESTAMPTZ?, extension_max_count INTEGER=0, extension_count INTEGER=0, extension_interval_seconds BIGINT? только NULL, next_join_sequence BIGINT=1 >0, version BIGINT=0 ≥0, created_at и updated_at TIMESTAMPTZ=now() | Сохраняем CHECK 001 на режим, набор, старт, отмену и отсутствие продлений. Меняем только status по таблице, version +1 и updated_at |
+| [challenges](../../services/challenge-service/src/main/resources/db/changelog/changes/001-create-challenges.sql) | id UUID PK, creator_user_id UUID, title VARCHAR(100) непустой, description VARCHAR(200)?, mode VARCHAR(32), status VARCHAR(32)=OPEN, cancellation_reason VARCHAR(64)?, visibility VARCHAR(32)=PUBLIC, stake_amount BIGINT >0, min_participants INTEGER ≥2, max_participants INTEGER? ≥ min, duration_days SMALLINT 1–30, start_mode VARCHAR(32), scheduled_start_at и started_at TIMESTAMPTZ?, extension_max_count INTEGER=0, extension_count INTEGER=0, extension_interval_seconds BIGINT? только NULL, next_join_sequence BIGINT=1 >0, version BIGINT=0 ≥0, created_at и updated_at TIMESTAMPTZ=now() | Сохраняем CHECK 001 на режим, набор, старт, отмену и отсутствие продлений. При переходе меняем status, поля закрытия и итога по таблице выше, увеличиваем version и обновляем updated_at |
 | [challenge_participants](../../services/challenge-service/src/main/resources/db/changelog/changes/004-challenge-participants.sql) | id UUID PK, challenge_id UUID FK challenges, user_id UUID, status VARCHAR(32)=JOINED, joined_at TIMESTAMPTZ, join_sequence BIGINT >0, eliminated_day_id UUID? FK challenge_days, refund_status VARCHAR(16)?, refund_operation_id UUID?, refund_next_attempt_at TIMESTAMPTZ?, version BIGINT=0 ≥0, created_at и updated_at TIMESTAMPTZ=now() | Оба FK RESTRICT. UNIQUE по турниру с игроком и отдельно с порядком. CHECK статусов и тройки возврата 004. Меняем status, день из своей программы, version +1 и updated_at. Участия после старта не добавлять и не удалять |
 | [participant_task_states](../../services/challenge-service/src/main/resources/db/changelog/changes/009-participant-task-states.sql) | participant_id UUID FK challenge_participants, task_id UUID FK challenge_tasks, оба RESTRICT, вместе PK. status VARCHAR(24)=NOT_STARTED, CHECK пяти значений выше | Пара появляется на старте, итог не меняет историю заданий |
 | [challenge_proof_authorizations](../../services/challenge-service/src/main/resources/db/changelog/changes/008-create-challenge-proof-authorizations.sql), [допуски и доставка](../../services/challenge-service/src/main/resources/db/changelog/changes/010-review-admission.sql) | id UUID PK, operation_id и submission_id UUID UNIQUE каждый, participant_id и task_id UUID FK на участие и задание NO ACTION, UNIQUE пары, upload_started_at < task_deadline_at < upload_deadline_at TIMESTAMPTZ. asset_id, admission_id, decision_id UUID?, последние два UNIQUE каждый, admission_version BIGINT? >0, admission_state VARCHAR(16)? WAITING/ADMITTED/REVOKED, verdict VARCHAR(40)?, reason TEXT?, decided_at TIMESTAMPTZ? | Как в 032, допуск заполняется целиком, решение с причиной только при отказе. Изменяем применимость допуска и решения. [Формат Inbox/Outbox и аудита](../032-video-review/spec.md) прежний |
 
-Пример одной фиксации. Турнир C со ставкой 100, участие Бори №1 ACTIVE без дня, Вани №2 ELIMINATED с D1. В `challenge_results` появляется (R,C,17:00, NULL,NULL,2,NULL,NULL,1), турнир AWAITING_RESULTS. После зачёта Бори Challenge записывает тройку (17:01,SINGLE_WINNER,1) и roster_digest, присваивает Боре WINNER и турниру FINISHED. При ничьей оба COMPLETED. Для 034 неизменный снимок — R, правила, режим, ставка, все участия по join_sequence, подтверждённые операции со своими hold_id и получатели из WINNER либо оба COMPLETED при DRAW. Запретить изменение этих источников после финала во всех путях записи. Дублирующую таблицу победителей и копии видео не создавать.
+**Пример.** В дуэли со ставкой 100 Ваня выбыл в первый день. Видео Бори ещё проверяют.
+
+| Время | Строка турнира | Боря | Ваня |
+| --- | --- | --- | --- |
+| 17:00 | AWAITING_RESULTS, closed_at = 17:00, три поля итога NULL | ACTIVE | ELIMINATED |
+| 17:01 | FINISHED, closed_at = 17:00, finalized_at = 17:01, outcome = SINGLE_WINNER, roster_digest записан | WINNER | ELIMINATED |
+
+Для 034 получаем двух участников и одного получателя. Весь состав читаем по join_sequence, включая выбывших. После финала ни один обработчик не меняет состав, роли, ставку и связи подтверждённых операций с резервами. Поздний возврат игроку без места остаётся возможным.
 
 В Challenge таблица `challenge_inbox` сохраняет consumer VARCHAR(96) и event_id UUID как составной PK, payload_digest BYTEA длиной 32 и processed_at TIMESTAMPTZ. В `challenge_outbox` входят event_id UUID PK, event_type VARCHAR(128), schema_version INTEGER >0, aggregate_id UUID, payload JSONB, created_at TIMESTAMPTZ и published_at TIMESTAMPTZ?. Все значения задаёт отправитель или обработчик, иных FK и UNIQUE нет. Пример — получено решение E по допуску A, при необходимости в том же commit создано событие отзыва другого допуска с его submission_id как aggregate_id и пустым published_at. Сами строки доставки не заменяют итог.
 
-**Проверка состава.** В транзакции финала вычислить roster_digest по неизменяемому срезу. В UTF-8 первая строка — result_id, challenge_id, rule_version, mode, outcome, stake_amount, participant_count, winner_count через `|`. Далее по возрастанию join_sequence одна строка на игрока — user_id, разделитель `|` и RECIPIENT для доли либо OTHER. UUID со строчными буквами и дефисами, числа десятичные без ведущих нулей, после каждой строки LF, без пробелов. Хешировать потоково. 034 сверит перед первой проводкой. Это выявляет перестановку получателей даже при прежних количествах и не требует запрашивать Coins в 033.
+**Проверка состава.** В транзакции финала вычислить `roster_digest` по данным, которые станут видны одним commit. Первая строка — `challenge_id|mode|outcome|stake_amount|participant_count|winner_count`, где первое значение равно `challenges.id`, а два последних получены подсчётом. Далее по возрастанию join_sequence одна строка `user_id|role` на участника. Роль RECIPIENT получают победители и оба участника ничьей, остальные — OTHER. UTF-8, UUID со строчными буквами и дефисами, числа десятичные без ведущих нулей, после каждой строки LF, без пробелов. Хешировать потоково. Для дуэли из [примера 034](../034-challenge-settlement/spec.md#доставка-страниц) ожидаемый SHA-256 в Base64 — `e5Vhvj0beJqt/Vn64L1Ql29r8cxBsVSqtXp1kQWzp20=`. В БД храним байты. Coins сверит хеш до проводок, чтобы выявить даже перестановку получателей при тех же количествах.
 
 ## Критерии готовности
 
 - [ ] **C1** День провала, победители и ничья одинаковы для всех допустимых порядков решений при одном наборе принятых сдач.
 - [ ] **C2** Граница закрытия защищает начатую передачу. Освобождённые задания не становятся пропусками, новые сдачи закрыты.
-- [ ] **C3** Спорные и технические случаи имеют проверяемое продолжение. Повторы и два экземпляра дают один неизменный финал, доступный 034.
+- [ ] **C3** Спорные и технические случаи имеют проверяемое продолжение. Повторы и два экземпляра дают один неизменный финал в challenges. Состав и контрольная сумма воспроизводятся по challengeId для 034.
 - [ ] **C4** Контракты документированы, чужое участие скрыто, старый клиент работает, большой список читается страницами.
 - [ ] **C5** На Samsung доступны ожидание, три исхода, причина и досрочка. Полный путь через Gateway принят без участия выплат.
 

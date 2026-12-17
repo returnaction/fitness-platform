@@ -9,6 +9,8 @@
 
 Участник видит подтверждённое движение собственных монет. Каждый резерв подтверждённого состава закрывается ровно один раз, даже если итог пришёл повторно или сервис прервал расчёт.
 
+**Один расчёт на один challenge_id.** Challenge передаёт финал из существующей строки турнира и состав из участий. Coins использует этот же ключ для приёма страниц, проведения и повторного чтения. Для v1 действует единое правило распределения.
+
 ## Границы
 
 ### Входит в эту спецификацию
@@ -52,7 +54,7 @@
 
 ### Из чего состоит банк
 
-1. Для одного `challenge_results.id` читать неизменяемые поля [033](../033-challenge-results/spec.md#challenge_results) и **всех** `challenge_participants` по `join_sequence`. Учитывать и выбывших. Автор — `challenge_creation_operations` по challenge_id и creator_user_id со state SUCCEEDED. Остальные — `challenge_join_operations` по challenge_id и user_id со status CONFIRMED. Из каждой берём id операции и hold_id. Ожидаем ровно одну связь на участника. Пропущенная или неоднозначная связь останавливает передачу, даже если число присланных строк случайно совпало.
+1. Читать только [завершённый турнир 033](../033-challenge-results/spec.md#challenges) по `challenges.id` со статусом FINISHED. Из challenges берём mode, stake_amount, outcome и сохранённый roster_digest. N — все строки challenge_participants этого турнира, в том числе выбывшие. W — число WINNER либо две строки COMPLETED при DRAW. Оба значения вычисляются по полному составу до разбиения на страницы. Читать участников по join_sequence. Автор — `challenge_creation_operations` по challenge_id и creator_user_id со state SUCCEEDED. Остальные — `challenge_join_operations` по challenge_id и user_id со status CONFIRMED. Из каждой берём id операции и hold_id. Ожидаем ровно одну связь на участника. Пропущенная или неоднозначная связь останавливает передачу, даже если число присланных строк случайно совпало.
 2. Coins сверяет для каждой строки id резерва, challenge_id, user_id, join_operation_id, amount и ACTIVE. Сверяем размер состава N, получателей W, режим и тип итога. Резерв другой игры, отсутствующий, RELEASED, уже потраченный без согласованного прогресса либо с иной суммой блокирует расчёт. Не подбирать замену по пользователю. Повтор принятой страницы проверять **раньше** проверки ACTIVE.
 3. В 027 старт не ждёт SEALED. Замораживаем в Coins только полученный состав после сверки, не требуем равенства всем ACTIVE по challenge_id. Лишний резерв не пополняет банк и не задерживает выплату. Возврат доводит исходная операция вступления. Повтор RESERVE с прежним ключом возвращает сохранённый ответ. Первый RESERVE после закрытия без сохранённого результата даёт `stake_set_sealed`.
 4. Победители WINNER, при DRAW — оба COMPLETED. Для N участников со ставкой S банк `P=N×S`, для W получателей `B=P div W` и `R=P mod W`. Ровно R разным получателям добавить по 1 к B, остальные получат B, проигравшим 0. Личный итог равен выплате минус S. Ставка уже была вычтена из доступных при вступлении.
@@ -98,36 +100,36 @@ flowchart TD
 
 ### Доставка страниц
 
-Предлагается новый `fitness.coins.settlement.v1.ChallengeSettlementService/SubmitPage` в будущем `contracts/proto/coins-challenge-settlement-v1.proto`. Владелец Coins, единственный отправитель Challenge. Как в [резервах v1](../../contracts/proto/coins-challenge-reservations-v1.proto), взаимная проверка сертификатов (mTLS), разрешён только URI `spiffe://fitness.local/challenge-service` на этом сервисе. У листового сертификата должна быть одна однозначная служебная URI SAN доверенной цепочки. Не переносить на этот RPC допуск Identity к созданию кошелька. Без HTTP-маршрута. Deadline 5 с, без скрытых повторов поверх очереди. Номера полей — по порядку ниже с 1, не переиспользовать. Все поля обязательны на уровне протокола. В proto3 отличать отсутствие значимого нуля через optional.
+Предлагается новый `fitness.coins.settlement.v1.ChallengeSettlementService/SubmitPage` в будущем `contracts/proto/coins-challenge-settlement-v1.proto`. Владелец Coins, единственный отправитель Challenge. Как в [резервах v1](../../contracts/proto/coins-challenge-reservations-v1.proto), взаимная проверка сертификатов (mTLS), разрешён только URI `spiffe://fitness.local/challenge-service` на этом сервисе. У листового сертификата должна быть одна однозначная служебная URI SAN доверенной цепочки. Не переносить на этот RPC допуск Identity к созданию кошелька. Без HTTP-маршрута. Deadline 5 с, без скрытых повторов поверх очереди. Номера полей каждого сообщения начинаются с 1, соответствуют порядку перечисления и не переиспользуются. Версия определяется контрактом v1. Все поля обязательны на уровне протокола. В proto3 отличать отсутствие значимого нуля через optional.
 
 | Запрос | Тип и правило |
 | --- | --- |
-| result_id, challenge_id | string UUID, постоянные ключи 033 |
-| rule_version, mode, outcome | int32 = 1, string HEAD_TO_HEAD/GROUP, string SINGLE_WINNER/MULTIPLE_WINNERS/DRAW |
+| challenge_id | string UUID, значение challenges.id. Единственный ключ расчёта |
+| mode, outcome | string HEAD_TO_HEAD/GROUP, string SINGLE_WINNER/MULTIPLE_WINNERS/DRAW |
 | stake_amount, participant_count, winner_count | int64 S,N,W. S > 0, N ≥ 2, 1 ≤ W ≤ N. Дуэль N=2, DRAW только в дуэли W=2, SINGLE_WINNER W=1, MULTIPLE_WINNERS только в группе W≥2 |
 | first_position | int64, порядковый номер первой строки с 1, шаг страницы 500 |
 | members | repeated Member, по порядку вступления, ровно min(500, N−first_position+1), без пустой страницы |
 | page_digest | bytes 32, контрольная сумма страницы |
-| roster_digest | bytes 32 из [итога 033](../033-challenge-results/spec.md#challenge_results). Поле 12 после page_digest. Одинаково на всех страницах |
+| roster_digest | bytes 32 из [итога 033](../033-challenge-results/spec.md#challenges). Поле 10 после page_digest. Одинаково на всех страницах |
 | Member | user_id, hold_id, join_operation_id — string UUID, role — string RECIPIENT или OTHER. Позиция = first_position + индекс с нуля |
 
-Каноническая форма v1 — UTF-8, UUID в нижнем регистре с дефисами, целые десятичные без ведущих нулей. Первая строка содержит первые девять полей до members в порядке таблицы через `|`. Далее по строке на Member с четырьмя значениями через `|`. Каждая строка заканчивается LF. page_digest — SHA-256 этих байтов. Накопительный digest после каждой новой страницы равен SHA-256 от предыдущих 32 байт (начальное значение — 32 нулевых байта) и следующих 32 байт page_digest, склеенных в этом порядке. В финале записать в coin_stake_sets. Отдельно перед закрытием потоково сверить roster_digest из 033 с составом по position, независимо от размера страницы. Этот хеш связывает роли с финалом, page_digest защищает конкретные данные доставки. Перед назначением долей пересчитать цепочку по сохранённым строкам и неизменяемым операциям резервов, сравнить с записанным хешем. Хеш выявляет расхождения, доверие к отправителю даёт mTLS.
+Каноническая форма v1 — UTF-8, UUID в нижнем регистре с дефисами, целые десятичные без ведущих нулей. Первая строка содержит семь значений `challenge_id|mode|outcome|stake_amount|participant_count|winner_count|first_position`. Далее по строке на Member с четырьмя значениями через `|`. Каждая строка заканчивается LF. page_digest — SHA-256 этих байтов. Накопительный digest после каждой новой страницы равен SHA-256 от предыдущих 32 байт (начальное значение — 32 нулевых байта) и следующих 32 байт page_digest, склеенных в этом порядке. В финале записать в coin_stake_sets. Отдельно перед закрытием потоково сверить roster_digest из 033 по всем позициям. Для него использовать первые шесть значений без first_position и строки `user_id|role` согласно [формату 033](../033-challenge-results/spec.md#challenges). Этот хеш связывает роли с финалом, page_digest защищает конкретные данные доставки. Перед назначением долей пересчитать цепочку по сохранённым строкам и неизменяемым операциям резервов, сравнить с записанным хешем. Хеш выявляет расхождения, доверие к отправителю даёт mTLS.
 
 Пример в ProtoJSON для №1, поля int64 строками. Контрольная сумма вычислена по правилу выше.
 
 ```json
-{"resultId":"00000000-0000-4000-8000-000000000034","challengeId":"00000000-0000-4000-8000-000000000033","ruleVersion":1,"mode":"HEAD_TO_HEAD","outcome":"SINGLE_WINNER","stakeAmount":"100","participantCount":"2","winnerCount":"1","firstPosition":"1","members":[
+{"challengeId":"00000000-0000-4000-8000-000000000033","mode":"HEAD_TO_HEAD","outcome":"SINGLE_WINNER","stakeAmount":"100","participantCount":"2","winnerCount":"1","firstPosition":"1","members":[
   {"userId":"00000000-0000-4000-8000-000000000001","holdId":"00000000-0000-4000-8000-000000000011","joinOperationId":"00000000-0000-4000-8000-000000000021","role":"RECIPIENT"},
-  {"userId":"00000000-0000-4000-8000-000000000002","holdId":"00000000-0000-4000-8000-000000000012","joinOperationId":"00000000-0000-4000-8000-000000000022","role":"OTHER"}],"pageDigest":"rAp4HF9Vaqp/s96J3CF7qgoAjeaw5mVJIaD6kymOp9g=","rosterDigest":"qOwfAWmAvQqVAne+fjyG2yrk7f71BEs8+bZ8R24fYe0="}
+  {"userId":"00000000-0000-4000-8000-000000000002","holdId":"00000000-0000-4000-8000-000000000012","joinOperationId":"00000000-0000-4000-8000-000000000022","role":"OTHER"}],"pageDigest":"/Z0xTK4UXAdVLxti4Wl0TcBi+JSdM34sFbZOC0UcxRI=","rosterDigest":"e5Vhvj0beJqt/Vn64L1Ql29r8cxBsVSqtXp1kQWzp20="}
 ```
 
-Ответ после commit — `result_id` string UUID, `first_position` int64, `accepted_count` int32 **этой страницы**, `page_digest` bytes. Пример — `{"resultId":"00000000-0000-4000-8000-000000000034","firstPosition":"1","acceptedCount":2,"pageDigest":"rAp4HF9Vaqp/s96J3CF7qgoAjeaw5mVJIaD6kymOp9g="}`. Сверить четыре поля до продвижения очереди. Это подтверждает сохранение, о выплате сообщает отдельное чтение. Идентичный повтор возвращает тот же ответ даже после COMPLETED. Сравнить заголовок и строки по позициям с сохранёнными, сверяя join_operation_id по неизменяемому hold. Повтор не меняет digest.
+Ответ после commit — `challenge_id` string UUID, `first_position` int64, `accepted_count` int32 **этой страницы**, `page_digest` bytes. Пример — `{"challengeId":"00000000-0000-4000-8000-000000000033","firstPosition":"1","acceptedCount":2,"pageDigest":"/Z0xTK4UXAdVLxti4Wl0TcBi+JSdM34sFbZOC0UcxRI="}`. Сверить четыре поля до продвижения очереди. Это подтверждает сохранение, о выплате сообщает отдельное чтение. Идентичный повтор возвращает тот же ответ даже после COMPLETED. Ключ повтора — (challenge_id, first_position). Сравнить весь заголовок, включая roster_digest, и строки по позициям с сохранёнными, сверяя join_operation_id по неизменяемому hold. Повтор не меняет digest.
 
 | gRPC | Реакция |
 | --- | --- |
-| INVALID_ARGUMENT | Неизвестный формат, версия, пустая или неверная страница, хеш или состав ролей. Без записей, остановить и разобрать |
+| INVALID_ARGUMENT | Неизвестный формат, пустая или неверная страница, хеш или состав ролей. Без записей, остановить и разобрать |
 | UNAUTHENTICATED / PERMISSION_DENIED | Отказ соединения или метода, без изменений, восстановить доступ |
-| ALREADY_EXISTS | Другой результат того же турнира, подмена заголовка или повтор с изменённой страницей. Сохранить исходное, заблокировать конфликтующую доставку |
+| ALREADY_EXISTS | Для уже принятого challenge_id изменились исход, ставка, N, W, хеш состава, режим или данные принятой страницы. Сохранить исходное, заблокировать конфликтующую доставку |
 | FAILED_PRECONDITION | Пропущенная страница, неверный резерв, счётчик или отмена. Откат страницы, ручная сверка. Не перескакивать дальше |
 | UNAVAILABLE, DEADLINE_EXCEEDED, ABORTED, RESOURCE_EXHAUSTED, неизвестный исход | Повторить ровно ту же страницу по расписанию плана, включая потерю ответа после записи |
 
@@ -149,10 +151,10 @@ flowchart TD
 **1. Мой расчёт.** `GET /api/v1/coins/me/settlements/{challengeId}`. Без query. Только личная строка состава, включая проигравшего. Пример для №1 — `GET /api/v1/coins/me/settlements/00000000-0000-4000-8000-000000000033`.
 
 ```json
-{"challengeId":"00000000-0000-4000-8000-000000000033","resultId":"00000000-0000-4000-8000-000000000034","status":"COMPLETED","pool":200,"stake":100,"payout":200,"net":100,"postedAt":"2026-12-16T17:02:00Z"}
+{"challengeId":"00000000-0000-4000-8000-000000000033","status":"COMPLETED","pool":200,"stake":100,"payout":200,"net":100,"postedAt":"2026-12-16T17:02:00Z"}
 ```
 
-`status` — PROCESSING до общей сверки, BLOCKED при остановке Coins, COMPLETED после сверки. `pool?` — N×S после закрытия состава в Coins, `stake` — S. `postedAt?, payout?, net?` появляются вместе и только после личной проводки. До неё все три null, после неё возможна реальная нулевая выплата. До получения личной строки, при неизвестном турнире и чужом запросе один `404 settlement_not_found`. Только при наличии FINAL из 033 Flutter трактует отсутствие записи как ожидание и повторяет чтение. При несовпадении resultId не объединять ответы.
+`status` — PROCESSING до общей сверки, BLOCKED при остановке Coins, COMPLETED после сверки. `pool?` — N×S после закрытия состава в Coins, `stake` — S. `postedAt?, payout?, net?` появляются вместе и только после личной проводки. До неё все три null, после неё возможна реальная нулевая выплата. До получения личной строки, при неизвестном турнире и чужом запросе один `404 settlement_not_found`. Только при наличии FINAL из 033 Flutter трактует отсутствие записи как ожидание и повторяет чтение. Сопоставлять ответы по challengeId в рамках текущей сессии. Ответ для другого турнира или прошлого входа отбросить.
 
 **2. История.** `GET /api/v1/coins/transactions?limit=20`. Необязательные `limit` 20–100, default 20, `cursor` UUID последней записи. Проверять опору по своему user_id. Порядок (created_at DESC, id DESC), искать строго меньшую пару. Отдать до limit записей и `nextCursor?` по дополнительной строке. Новые движения видны с первой страницы. В примере на странице показана одна операция.
 
@@ -170,13 +172,11 @@ flowchart TD
 
 ### coin_settlements
 
-Одна строка на турнир. Вместе с составом служит журналом принятых страниц (Inbox) и хранит нераспределённую сумму.
+Одна строка на турнир. Вместе с составом служит журналом принятых страниц (Inbox) и хранит нераспределённую сумму. PK по challenge_id исключает второй расчёт даже при новой доставке. N и W фиксирует только Coins при приёме первой страницы, чтобы проверить полноту состава после перезапуска. В Challenge эти числа вычисляются.
 
 | Поле | Тип | NULL | DEFAULT | Назначение |
 | --- | --- | --- | --- | --- |
-| challenge_id | UUID | нет | нет | PK, FK coin_stake_sets.challenge_id |
-| result_id | UUID | нет | нет | UNIQUE, внешняя ссылка на финал 033 через mTLS |
-| rule_version | INTEGER | нет | нет | CHECK =1 |
+| challenge_id | UUID | нет | нет | PK, FK coin_stake_sets.challenge_id. Ссылка на турнир Challenge проверяется через mTLS и сверку состава, без межбазового FK |
 | mode | VARCHAR(32) | нет | нет | HEAD_TO_HEAD либо GROUP |
 | outcome | VARCHAR(32) | нет | нет | Исход 033, CHECK комбинаций с N и W по SubmitPage |
 | stake_amount | BIGINT | нет | нет | S >0 |
@@ -192,7 +192,7 @@ flowchart TD
 | next_attempt_at | TIMESTAMPTZ | да | NULL | Срок продолжения локальной работы |
 | created_at, updated_at | TIMESTAMPTZ каждое | нет | now() | Создание и последнее продвижение, при записи обновить updated_at |
 
-CHECK длины каждого из трёх байтовых полей. После RECEIVING обязательны received_count=N и seed, в RECEIVING seed отсутствует. В RECEIVING, ALLOCATING и COMPLETED остаток 0. next_attempt_at задан тогда и только тогда, когда нет блокировки и фаза ALLOCATING, COLLECTING или PAYING. В COMPLETED нельзя блокировать или продолжать. Стартовый пример после последней страницы — C,R,1,HEAD_TO_HEAD,SINGLE_WINNER,100,2,1,2,хеш страниц,хеш ролей,ALLOCATING,секретное значение,0,NULL,сейчас и обе даты. После F остаток 100, после V и W — 0.
+CHECK длины каждого из трёх байтовых полей. После RECEIVING обязательны received_count=N и seed, в RECEIVING seed отсутствует. В RECEIVING, ALLOCATING и COMPLETED остаток 0. next_attempt_at задан тогда и только тогда, когда нет блокировки и фаза ALLOCATING, COLLECTING или PAYING. В COMPLETED нельзя блокировать или продолжать. Стартовый пример после последней страницы — C,HEAD_TO_HEAD,SINGLE_WINNER,100,2,1,2,хеш страниц,хеш ролей,ALLOCATING,секретное значение,0,NULL,сейчас и обе даты. После F остаток 100, после V и W — 0.
 
 ### coin_settlement_members
 
@@ -227,8 +227,8 @@ PK, FK, отдельные CHECK и индексы не нужны. Строит
 
 | Владелец и таблица | Поля и связи | Эффект |
 | --- | --- | --- |
-| Challenge, [challenge_outbox](../../services/challenge-service/src/main/resources/db/changelog/changes/010-review-admission.sql) | event_id UUID PK = значение result_id при INSERT, event_type VARCHAR(128), schema_version INTEGER >0, aggregate_id UUID, payload JSONB, created_at TIMESTAMPTZ, published_at TIMESTAMPTZ? | Новая разновидность `challenge.settlement_requested` v1. aggregate_id=C, payload `{"afterSequence":0,"accepted":0,"attempt":0,"nextAt":"2026-12-16T17:01:00Z","blockedReason":null}`. Только прогресс и повтор. После последнего ACK ставим published_at, хранить для сверки |
-| Coins, [coin_stake_sets](../../services/coins-service/src/main/resources/db/changelog/changes/005-coin-stake-sets.sql) | challenge_id UUID PK, state VARCHAR(32), cancellation_id UUID?, set_version BIGINT?, digest BYTEA? 32 байта. Версия и хеш парой, OPEN без версии, SEALED и SETTLED с версией. CANCEL_DRAINING и CANCELLED требуют id отмены | C OPEN → SEALED с версией 1 и итоговым хешем → SETTLED. Состояния отмены несовместимы с выплатой |
+| Challenge, [challenge_outbox](../../services/challenge-service/src/main/resources/db/changelog/changes/010-review-admission.sql) | event_id UUID PK (для расчёта берём challenges.id при INSERT), event_type VARCHAR(128), schema_version INTEGER >0, aggregate_id UUID, payload JSONB, created_at TIMESTAMPTZ, published_at TIMESTAMPTZ? | Новая разновидность `challenge.settlement_requested` v1. event_id=aggregate_id=challenge_id. Один ключ для обычной отправки и переноса старого турнира, payload `{"afterSequence":0,"accepted":0,"attempt":0,"nextAt":"2026-12-16T17:01:00Z","blockedReason":null}`. Если страниц несколько, при первом подтверждении временно добавить в payload `participantCount` и `winnerCount`, чтобы не пересчитывать состав для каждой страницы. При последнем подтверждении убрать оба значения и поставить published_at. Сохранить событие для сверки |
+| Coins, [coin_stake_sets](../../services/coins-service/src/main/resources/db/changelog/changes/005-coin-stake-sets.sql) | challenge_id UUID PK, state VARCHAR(32), cancellation_id UUID?, set_version BIGINT?, digest BYTEA? 32 байта. Версия и хеш парой, OPEN без версии, SEALED и SETTLED с версией. CANCEL_DRAINING и CANCELLED требуют id отмены | C OPEN → SEALED с set_version=1 (номер набора ставок) и итоговым хешем → SETTLED. Состояния отмены несовместимы с выплатой |
 | Coins, [coin_holds](../../services/coins-service/src/main/resources/db/changelog/changes/003-create-coin-holds.sql) | id UUID PK, user_id UUID FK coin_wallets RESTRICT, challenge_id UUID, join_operation_id UUID UNIQUE, amount BIGINT >0, status VARCHAR(16) | H1 и H2 ACTIVE → SETTLED, в том числе при ничьей. Лишний H3 ACTIVE → RELEASED по прежней процедуре |
 | Coins, [coin_wallets](../../services/coins-service/src/main/resources/db/changelog/changes/001-create-coin-wallets.sql) | user_id UUID PK, available_balance и locked_balance BIGINT=0 с CHECK ≥0 | У Бори 400/100 → 600/0 |
 | Coins, [coin_ledger_entries](../../services/coins-service/src/main/resources/db/changelog/changes/002-create-daily-reward.sql) | id UUID PK, user_id UUID FK coin_wallets RESTRICT, operation_id UUID, entry_index INTEGER ≥0, entry_type VARCHAR(32) CHECK списка 002, available_delta и locked_delta BIGINT, challenge_id UUID?, reverses_entry_id UUID? FK на себя RESTRICT, created_at TIMESTAMPTZ | UNIQUE (operation_id,entry_index), хотя бы одна дельта ненулевая, только добавление. Для H1 строки (0,V,+100,−100) и (1,W,+100,0), для H2 (0,F,0,−100). Без ссылки отмены |
@@ -239,7 +239,7 @@ PK, FK, отдельные CHECK и индексы не нужны. Строит
 
 ## Критерии готовности
 
-- [ ] **C1** Старые и новые FINISHED доставляются полностью. Повтор и перестановка страниц не дублируют эффект. Подмена результата или резерва не проходит.
+- [ ] **C1** Старые и новые FINISHED доставляются полностью. Один challenge_id соответствует одному расчёту. Повтор и перестановка страниц не дублируют эффект. Подмена результата или резерва не проходит.
 - [ ] **C2** Восемь примеров сходятся на каждом commit. Случайный остаток неизменен, комиссия и эмиссия отсутствуют.
 - [ ] **C3** После сбоя, пересечения кошельков или возврата лишнего резерва нет двойного списания и выплаты. Незавершённый расчёт имеет путь восстановления.
 - [ ] **C4** Только владелец получает точный расчёт, баланс и историю по документированным контрактам. Flutter отличает ожидание, проведение, нулевую выплату и сбой.
