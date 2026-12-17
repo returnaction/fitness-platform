@@ -9,7 +9,7 @@
 
 Участник видит подтверждённое движение собственных монет. Каждый резерв подтверждённого состава закрывается ровно один раз, даже если итог пришёл повторно или сервис прервал расчёт.
 
-**Один расчёт на один challenge_id.** Challenge передаёт финал из существующей строки турнира и состав из участий. Coins использует этот же ключ для приёма страниц, проведения и повторного чтения. Для v1 действует единое правило распределения.
+**Один расчёт на один challenge_id.** Challenge передаёт финал из существующей строки турнира и состав из участий. Coins использует этот же ключ для приёма страниц, проведения и повторного чтения. Для v1 действует единое правило распределения. В Coins создаём одну постоянную таблицу `coin_settlements` для расчёта турнира. Роль и выплату игрока записываем в его существующий резерв `coin_holds`.
 
 ## Границы
 
@@ -40,6 +40,10 @@
 **Когда:** после шести и пяти отжиманий Challenge фиксирует победу Бори, а Coins получает обе строки.
 **Тогда:** у Вани остаётся 400, у Бори 600. На карточке Бори «Банк 200 · Получено 200 · Чистый выигрыш +100». Из выплаты 100 — его собственная ставка. Ваня видит «Получено 0 · Итог −100».
 
+### Сценарий: пять победителей из десяти
+
+Десять игроков поставили по 100 монет. К концу седьмого дня пятеро выполнили все задания. Challenge фиксирует MULTIPLE_WINNERS и передаёт роли и идентификаторы резервов всех десяти игроков. Coins создаёт один расчёт с N=10 и W=5. Банк равен 1000 монетам. В пяти строках `coin_holds` с ролью RECIPIENT сервис назначает по 200 монет, в пяти с OTHER — по 0. Каждый победитель получает свою ставку и ещё 100 монет выигрыша. При проведении Coins ставит SETTLED и заполняет posted_at у каждого из десяти участников.
+
 ### Ошибки и граничные случаи
 
 | Условие | Ожидаемое поведение для клиента |
@@ -61,7 +65,7 @@
 5. По проекту 35 Coins один раз сохраняет секретное случайное значение из 32 байт. При R>0 ранжирует получателей по `HMAC-SHA256(seed, UTF8("coins.remainder.v1|" + lowercaseUUID(userId)))` как беззнаковые байты, равенство разрешает порядок UUID PostgreSQL. Первые R получают добавку. Сохранить суммы до любых списаний. При R=0 сортировка не нужна. Контрольный вектор для байтов 00…1f и UUID вида `00000000-0000-4000-8000-000000000001` с хвостами 1, 2, 3 — префиксы 7b9dd12a, 539fb21c, 88ddacfa. При R=1 добавка у второго.
 6. Все суммы целые. До закрытия проверить P и возможные доли точной арифметикой (SQL NUMERIC, Java BigInteger или exact). При выходе за BIGINT остановить до списания. При каждом изменении под замком проверить достаточность locked и вместимость available, не допускать округления, отрицательного остатка и переполнения. Если за время расчёта баланс изменился и зачисление невозможно, пакет откатить, остаток сохранить для разбора. Не уменьшать выигрыш.
 
-### Проводки и восемь проверочных примеров
+### Проводки и девять проверочных примеров
 
 В ячейках `доступно/резерв` указаны значения на одного игрока. Старт каждого — 500/0, других движений в примерах нет. Все строки истории имеют challenge_id. Сокращения в таблице соответствуют реальным типам с префиксом `CHALLENGE_`.
 
@@ -82,6 +86,7 @@
 | 6. Все десять выбыли в день 1 | 10 × 500/0 → 400/100 | 1000 | Десять победителей по 033, каждый 100→100 L,V | 10 × 500/0, всего 5000 |
 | 7. Боря выиграл у Вани в A и проиграл Ане в B | 3 × 500/0 → Боря 300/200, остальные 400/100 | 200 + 200 раздельно | Боря 200→200 A:L,V,W(100) и B:L,F. Ваня 100→0 A:L,F. Аня 100→200 B:L,V,W(100) | Боря 500/0, Ваня 400/0, Аня 600/0, всего 1500 |
 | 8. К дуэли №1 добавился резерв Игоря без места | 3 × 500/0 → 400/100 | 200 | Как №1. Игорь 100→100 L,V отдельным возвратом, выплата из банка 0 | 600/0, 400/0, Игорь 400/100 → 500/0, всего 1500 на обоих этапах |
+| 9. Пятеро из десяти | 10 × 500/0 → 400/100 | 1000 | Пятеро 100→200 L,V,W(100). Пятеро 100→0 L,F | 5 × 600/0 и 5 × 400/0, всего 5000 |
 
 В №4 после семи F у кошельков суммарно 4300, ещё 700 временно учтены в расчёте Coins. При порядке Аня, Боря, Вера арифметические остатки внутри пакета — 466, 233 и 0. Все трое помещаются в один пакет, после его commit виден только ноль. V не расходует этот остаток. На каждом commit сумма available + locked всех игроков и нераспределённых остатков постоянна при отсутствии внешних движений. Подарок учитывается отдельно.
 
@@ -123,7 +128,7 @@ flowchart TD
   {"userId":"00000000-0000-4000-8000-000000000002","holdId":"00000000-0000-4000-8000-000000000012","joinOperationId":"00000000-0000-4000-8000-000000000022","role":"OTHER"}],"pageDigest":"/Z0xTK4UXAdVLxti4Wl0TcBi+JSdM34sFbZOC0UcxRI=","rosterDigest":"e5Vhvj0beJqt/Vn64L1Ql29r8cxBsVSqtXp1kQWzp20="}
 ```
 
-Ответ после commit — `challenge_id` string UUID, `first_position` int64, `accepted_count` int32 **этой страницы**, `page_digest` bytes. Пример — `{"challengeId":"00000000-0000-4000-8000-000000000033","firstPosition":"1","acceptedCount":2,"pageDigest":"/Z0xTK4UXAdVLxti4Wl0TcBi+JSdM34sFbZOC0UcxRI="}`. Сверить четыре поля до продвижения очереди. Это подтверждает сохранение, о выплате сообщает отдельное чтение. Идентичный повтор возвращает тот же ответ даже после COMPLETED. Ключ повтора — (challenge_id, first_position). Сравнить весь заголовок, включая roster_digest, и строки по позициям с сохранёнными, сверяя join_operation_id по неизменяемому hold. Повтор не меняет digest.
+Ответ после commit — `challenge_id` string UUID, `first_position` int64, `accepted_count` int32 **этой страницы**, `page_digest` bytes. Пример — `{"challengeId":"00000000-0000-4000-8000-000000000033","firstPosition":"1","acceptedCount":2,"pageDigest":"/Z0xTK4UXAdVLxti4Wl0TcBi+JSdM34sFbZOC0UcxRI="}`. Сверить четыре поля до продвижения очереди. Это подтверждает сохранение, о выплате сообщает отдельное чтение. Идентичный повтор возвращает тот же ответ даже после COMPLETED. Ключ повтора — (challenge_id, first_position). Сравнить весь заголовок, включая roster_digest, и каждую позицию с сохранёнными в `coin_holds` значениями id, user_id, join_operation_id и role. При повторе не перезаписывать резерв, даже если его статус уже SETTLED. Повтор не меняет digest.
 
 | gRPC | Реакция |
 | --- | --- |
@@ -140,7 +145,7 @@ flowchart TD
 | Метод | Обязательный вход → результат | Граница повтора |
 | --- | --- | --- |
 | ReserveCoinsForParticipation | join_operation_id, user_id, challenge_id (UUID-строки), amount int64. Пример (J,Боря,C,100) → J, outcome RESERVED и hold_id H. При INSUFFICIENT_FUNDS или ACTIVE_HOLD_EXISTS без hold_id | Прежний успех возвращает H и после закрытия. Для новой операции после SEALED/SETTLED — FAILED_PRECONDITION stake_set_sealed. При PENDING_RESERVE и закрытом составе Challenge завершает её FAILED / recruitment_closed, без фиктивного возврата |
-| ReleaseReservedCoins | release_operation_id, hold_id, challenge_id (UUID-строки), reason JOIN_NOT_CONFIRMED или CHALLENGE_CANCELLED. (K,Hлишний,C,JOIN_NOT_CONFIRMED) → K,Hлишний, RELEASED | Повтор K возвращает прежнее. Зафиксированная строка состава защищает H от Release. Лишний ACTIVE можно вернуть до, во время и после расчёта. NOT_FOUND hold_not_found, FAILED_PRECONDITION hold_challenge_mismatch или hold_not_releasable |
+| ReleaseReservedCoins | release_operation_id, hold_id, challenge_id (UUID-строки), reason JOIN_NOT_CONFIRMED или CHALLENGE_CANCELLED. (K,Hлишний,C,JOIN_NOT_CONFIRMED) → K,Hлишний, RELEASED | Повтор K возвращает прежнее. С момента приёма страницы заполненная position защищает H от Release, даже пока набор OPEN. Лишний ACTIVE можно вернуть до, во время и после расчёта. NOT_FOUND hold_not_found, FAILED_PRECONDITION hold_challenge_mismatch или hold_not_releasable |
 
 Для обоих неверное тело INVALID_ARGUMENT, иные данные по прежнему ключу ALREADY_EXISTS, транспортный сбой — повтор исходного ключа. Прежние подтверждённые RESERVE без места доводит до RELEASING и возврата [024](../024-challenge-discovery-and-join/spec.md). Беспричинно отклонять все вызовы до проверки прежней операции нельзя.
 
@@ -148,7 +153,7 @@ flowchart TD
 
 Два новых GET без тела от Flutter через [Gateway v1](../../contracts/openapi/gateway-v1.yaml) к [Coins v1](../../contracts/openapi/coins-wallet-v1.yaml). Bearer, AUTHENTICATED, точное разрешение метода в Coins, user_id только из доверенного sub, no-store. Gateway проверяет JWT и сессию. Coins разбирает claims. Доступ к внутреннему HTTP только через доверенный Gateway — условие выпуска. Поля обязательны, `?` означает nullable. Суммы — JSON int64, время UTC RFC 3339, идентификаторы UUID. Оба GET только читают текущий commit и допускают повтор.
 
-**1. Мой расчёт.** `GET /api/v1/coins/me/settlements/{challengeId}`. Без query. Только личная строка состава, включая проигравшего. Пример для №1 — `GET /api/v1/coins/me/settlements/00000000-0000-4000-8000-000000000033`.
+**1. Мой расчёт.** `GET /api/v1/coins/me/settlements/{challengeId}`. Без query. Читать `coin_settlements` по challenge_id вместе с `coin_holds` по тому же challenge_id, user_id из сессии и `position IS NOT NULL`. Проигравшего включать, лишний резерв исключать. Пример для №1 — `GET /api/v1/coins/me/settlements/00000000-0000-4000-8000-000000000033`.
 
 ```json
 {"challengeId":"00000000-0000-4000-8000-000000000033","status":"COMPLETED","pool":200,"stake":100,"payout":200,"net":100,"postedAt":"2026-12-16T17:02:00Z"}
@@ -168,11 +173,11 @@ flowchart TD
 
 ## Данные и конфиденциальность
 
-Предлагаются две таблицы в `fitness_coins.public`, владелец Coins. Они заменяют в этом черновике несколько отдельных ведомостей [модели 36](../../system-design/services/coins/36-coins-data-model.md). Только PK и UNIQUE создают индексы. FK локальные, ON DELETE RESTRICT. Финансовая история хранится без автоматического удаления. Ниже «нет» в DEFAULT означает явную установку при записи. Незаполненные необязательные поля имеют DEFAULT NULL.
+В `fitness_coins.public` владелец Coins создаёт только [coin_settlements](#coin_settlements) и расширяет [coin_holds](#coin_holds). Это упрощает [ранний проект модели 36](../../system-design/services/coins/36-coins-data-model.md). FK локальные, ON DELETE RESTRICT. Финансовая история хранится без автоматического удаления. Ниже «нет» в DEFAULT означает явную установку при записи. Незаполненные необязательные поля имеют DEFAULT NULL.
 
 ### coin_settlements
 
-Одна строка на турнир. Вместе с составом служит журналом принятых страниц (Inbox) и хранит нераспределённую сумму. PK по challenge_id исключает второй расчёт даже при новой доставке. N и W фиксирует только Coins при приёме первой страницы, чтобы проверить полноту состава после перезапуска. В Challenge эти числа вычисляются.
+Одна строка на турнир. Вместе с отмеченными резервами служит журналом принятых страниц (Inbox) и хранит нераспределённую сумму. PK по challenge_id исключает второй расчёт даже при новой доставке. N и W фиксирует только Coins при приёме первой страницы, чтобы проверить полноту состава после перезапуска. В Challenge эти числа вычисляются.
 
 | Поле | Тип | NULL | DEFAULT | Назначение |
 | --- | --- | --- | --- | --- |
@@ -194,21 +199,29 @@ flowchart TD
 
 CHECK длины каждого из трёх байтовых полей. После RECEIVING обязательны received_count=N и seed, в RECEIVING seed отсутствует. В RECEIVING, ALLOCATING и COMPLETED остаток 0. next_attempt_at задан тогда и только тогда, когда нет блокировки и фаза ALLOCATING, COLLECTING или PAYING. В COMPLETED нельзя блокировать или продолжать. Стартовый пример после последней страницы — C,HEAD_TO_HEAD,SINGLE_WINNER,100,2,1,2,хеш страниц,хеш ролей,ALLOCATING,секретное значение,0,NULL,сейчас и обе даты. После F остаток 100, после V и W — 0.
 
-### coin_settlement_members
+### coin_holds
 
-Одна строка участника служит одновременно подтверждением приёма, назначенной долей и признаком исполнения.
+В [существующую таблицу резервов](../../services/coins-service/src/main/resources/db/changelog/changes/003-create-coin-holds.sql) добавить четыре поля. Входной hold_id равен `coin_holds.id`. Игрок, турнир, операция вступления и ставка уже есть в этой строке. До приёма страницы все четыре поля равны NULL, в том числе у старых резервов. При расчёте обновляем эти же строки.
 
-| Поле | Тип | NULL | DEFAULT | Назначение |
+| Новое поле | Тип | NULL | DEFAULT | Назначение |
 | --- | --- | --- | --- | --- |
-| challenge_id | UUID | нет | нет | FK coin_settlements.challenge_id |
-| position | BIGINT | нет | нет | CHECK >0, номер в передаче без пропусков |
-| user_id | UUID | нет | нет | FK coin_wallets.user_id, владелец |
-| hold_id | UUID | нет | нет | UNIQUE FK coin_holds.id, ключ ставки |
-| role | VARCHAR(16) | нет | нет | CHECK RECIPIENT или OTHER |
-| payout | BIGINT | да | NULL | NULL до назначения, 0 для OTHER, положительная доля для RECIPIENT |
-| posted_at | TIMESTAMPTZ | да | NULL | Время общей транзакции личных проводок |
+| position | BIGINT | да | NULL | Номер участника в передаче от 1 до N. Заполняется при приёме страницы |
+| role | VARCHAR(16) | да | NULL | Одновременно с position записать RECIPIENT или OTHER из сообщения Challenge |
+| payout | BIGINT | да | NULL | Назначенная выплата. До распределения NULL, у OTHER 0, у RECIPIENT не меньше собственной ставки |
+| posted_at | TIMESTAMPTZ | да | NULL | Время проведения, включая проигрыш. Заполняется вместе с переходом в SETTLED |
 
-PK (challenge_id, position), UNIQUE (challenge_id, user_id). CHECK на знак payout по role при заполнении, posted_at возможен только при заполненной payout. Соответствие hold владельцу, операции и турниру проверяется по локальной строке на границе приёма. Пример после проведения — (C,1,Боря,H1,RECIPIENT,200,17:02) и (C,2,Ваня,H2,OTHER,0,17:01:30). После присвоения не менять сумму, после проведения не менять строку. В журнале operation_id = hold_id, entry_index 0 для V либо F, 1 для W. LOCK уже использует другой ключ — id создания или вступления. При конфликте UNIQUE откатить и разобрать, не считать чужую запись подтверждением.
+**Состав расчёта.** Для конкретного challenge_id участвуют только резервы с `position IS NOT NULL`. Позиция и роль неизменны после приёма, сумма — после назначения. Проверять уникальность двумя частичными уникальными индексами на `(challenge_id, position)` и `(challenge_id, user_id)`, оба с условием `WHERE position IS NOT NULL`. Так один игрок не получит две доли, а прошлый возврат не помешает его действующей ставке. Связь с расчётом обеспечивает транзакция приёма. Общий FK из coin_holds на coin_settlements не подходит, поскольку резерв появляется раньше расчёта.
+
+**CHECK.** Разрешены только состояния ниже. Явно проверять IS NULL и IS NOT NULL. Пока position пуста, остальные три поля тоже пусты. Существующие записи сохраняются как есть. В новых расчётах переход в SETTLED разрешён только вместе с posted_at для принятого резерва.
+
+| Состояние | status | position и role | payout | posted_at |
+| --- | --- | --- | --- | --- |
+| Вне расчёта | ACTIVE или RELEASED, также допустим прежний SETTLED | Оба NULL | NULL | NULL |
+| Страница принята | ACTIVE | position > 0, роль из двух допустимых | NULL | NULL |
+| Доля назначена | ACTIVE | Те же | 0 для OTHER, ≥ amount для RECIPIENT | NULL |
+| Проведено | SETTLED | Те же | Назначенная сумма | Заполнено |
+
+При проведении в одной транзакции обновить резерв, кошелёк, журнал и остаток расчёта. После проведения не менять строку. Пример №1 после выплаты — H1 (Боря, 1, RECIPIENT, 200, 17:02), H2 (Ваня, 2, OTHER, 0, 17:01:30). У лишнего H3 в №8 все четыре поля остаются NULL даже после возврата. В журнале operation_id = hold_id, entry_index 0 для V либо F, 1 для W. LOCK уже использует другой ключ — id создания или вступления. При конфликте UNIQUE откатить и разобрать, не считать чужую запись подтверждением.
 
 ### settlement_ranks
 
@@ -223,13 +236,13 @@ PK, FK, отдельные CHECK и индексы не нужны. Строит
 
 ### Записи в существующих таблицах
 
-Изменений DDL нет. Ниже `?` означает NULL, всё остальное NOT NULL, без `=` нет явного DEFAULT. Оригинальные CHECK и внешние ключи сохраняются. Общие для кошелька, набора и резерва поля `created_at, updated_at TIMESTAMPTZ = now()` означают создание и последнее изменение. Обновлять время при изменении.
+В таблице приведены исходные поля. Из перечисленных таблиц меняется только схема `coin_holds`. Знак `?` означает NULL, всё остальное NOT NULL, без `=` нет явного DEFAULT. Оригинальные CHECK и внешние ключи сохраняются. Общие для кошелька, набора и резерва поля `created_at, updated_at TIMESTAMPTZ = now()` означают создание и последнее изменение. Обновлять время при изменении.
 
 | Владелец и таблица | Поля и связи | Эффект |
 | --- | --- | --- |
 | Challenge, [challenge_outbox](../../services/challenge-service/src/main/resources/db/changelog/changes/010-review-admission.sql) | event_id UUID PK (для расчёта берём challenges.id при INSERT), event_type VARCHAR(128), schema_version INTEGER >0, aggregate_id UUID, payload JSONB, created_at TIMESTAMPTZ, published_at TIMESTAMPTZ? | Новая разновидность `challenge.settlement_requested` v1. event_id=aggregate_id=challenge_id. Один ключ для обычной отправки и переноса старого турнира, payload `{"afterSequence":0,"accepted":0,"attempt":0,"nextAt":"2026-12-16T17:01:00Z","blockedReason":null}`. Если страниц несколько, при первом подтверждении временно добавить в payload `participantCount` и `winnerCount`, чтобы не пересчитывать состав для каждой страницы. При последнем подтверждении убрать оба значения и поставить published_at. Сохранить событие для сверки |
 | Coins, [coin_stake_sets](../../services/coins-service/src/main/resources/db/changelog/changes/005-coin-stake-sets.sql) | challenge_id UUID PK, state VARCHAR(32), cancellation_id UUID?, set_version BIGINT?, digest BYTEA? 32 байта. Версия и хеш парой, OPEN без версии, SEALED и SETTLED с версией. CANCEL_DRAINING и CANCELLED требуют id отмены | C OPEN → SEALED с set_version=1 (номер набора ставок) и итоговым хешем → SETTLED. Состояния отмены несовместимы с выплатой |
-| Coins, [coin_holds](../../services/coins-service/src/main/resources/db/changelog/changes/003-create-coin-holds.sql) | id UUID PK, user_id UUID FK coin_wallets RESTRICT, challenge_id UUID, join_operation_id UUID UNIQUE, amount BIGINT >0, status VARCHAR(16) | H1 и H2 ACTIVE → SETTLED, в том числе при ничьей. Лишний H3 ACTIVE → RELEASED по прежней процедуре |
+| Coins, [coin_holds](../../services/coins-service/src/main/resources/db/changelog/changes/003-create-coin-holds.sql) | id UUID PK, user_id UUID FK coin_wallets RESTRICT, challenge_id UUID, join_operation_id UUID UNIQUE, amount BIGINT >0, status VARCHAR(16) | [Поля расчёта](#coin_holds). H1 и H2 ACTIVE → SETTLED, в том числе при ничьей. Лишний H3 ACTIVE → RELEASED по прежней процедуре |
 | Coins, [coin_wallets](../../services/coins-service/src/main/resources/db/changelog/changes/001-create-coin-wallets.sql) | user_id UUID PK, available_balance и locked_balance BIGINT=0 с CHECK ≥0 | У Бори 400/100 → 600/0 |
 | Coins, [coin_ledger_entries](../../services/coins-service/src/main/resources/db/changelog/changes/002-create-daily-reward.sql) | id UUID PK, user_id UUID FK coin_wallets RESTRICT, operation_id UUID, entry_index INTEGER ≥0, entry_type VARCHAR(32) CHECK списка 002, available_delta и locked_delta BIGINT, challenge_id UUID?, reverses_entry_id UUID? FK на себя RESTRICT, created_at TIMESTAMPTZ | UNIQUE (operation_id,entry_index), хотя бы одна дельта ненулевая, только добавление. Для H1 строки (0,V,+100,−100) и (1,W,+100,0), для H2 (0,F,0,−100). Без ссылки отмены |
 
@@ -239,8 +252,8 @@ PK, FK, отдельные CHECK и индексы не нужны. Строит
 
 ## Критерии готовности
 
-- [ ] **C1** Старые и новые FINISHED доставляются полностью. Один challenge_id соответствует одному расчёту. Повтор и перестановка страниц не дублируют эффект. Подмена результата или резерва не проходит.
-- [ ] **C2** Восемь примеров сходятся на каждом commit. Случайный остаток неизменен, комиссия и эмиссия отсутствуют.
+- [ ] **C1** Старые и новые FINISHED доставляются полностью. Один challenge_id соответствует одному расчёту. Повтор и перестановка страниц не дублируют эффект. Подмена результата или резерва не проходит. Каждому участнику соответствует ровно один существующий резерв. Лишняя ставка не даёт доступа к выплате.
+- [ ] **C2** Девять примеров сходятся на каждом commit. Случайный остаток неизменен, комиссия и эмиссия отсутствуют.
 - [ ] **C3** После сбоя, пересечения кошельков или возврата лишнего резерва нет двойного списания и выплаты. Незавершённый расчёт имеет путь восстановления.
 - [ ] **C4** Только владелец получает точный расчёт, баланс и историю по документированным контрактам. Flutter отличает ожидание, проведение, нулевую выплату и сбой.
 - [ ] **C5** Путь с Samsung через Gateway, повтор после commit и сверка обеих БД приняты.
